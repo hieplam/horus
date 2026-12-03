@@ -105,7 +105,7 @@ jobs:
         shell: bash
         run: |
           python tests/mcp_contract.py --server-cmd "$GITHUB_WORKSPACE/bin/horus${{ runner.os == 'Windows' && '.exe' || '' }}" mcp | tee contract.log
-          grep -q "contract: 68 of 68 passed" contract.log
+          grep -q "contract: 69 of 69 passed" contract.log
 
   stack-contract:
     # tests/mcp_contract.py over stdio into the stack horus_test (docker exec -i horus_test-api horus mcp), then over
@@ -162,14 +162,14 @@ jobs:
           # The test starts its fake ComfyUI, and waits until horus ready exits 0 (the 4 dependencies are up).
           python tests/mcp_contract.py --stack horus_test --port 18188 --listen 0.0.0.0 --shared-dir "$RUNNER_TEMP/shared" \
             --models-dir "$RUNNER_TEMP/models" --workflows-dir "$RUNNER_TEMP/workflows" | tee stack-contract.log
-          grep -q "contract: 37 of 37 passed" stack-contract.log
+          grep -q "contract: 38 of 38 passed" stack-contract.log
       - name: Contract test over HTTP to /mcp of the stack
         shell: bash
         run: |
           # The same checks over Streamable HTTP, with the token of HORUS_API_TOKEN in the environment of the test.
           python tests/mcp_contract.py --stack horus_test --http http://127.0.0.1:18190/mcp --port 18188 --listen 0.0.0.0 --shared-dir "$RUNNER_TEMP/shared" \
             --models-dir "$RUNNER_TEMP/models" --workflows-dir "$RUNNER_TEMP/workflows" | tee stack-contract-http.log
-          grep -q "contract: 37 of 37 passed" stack-contract-http.log
+          grep -q "contract: 38 of 38 passed" stack-contract-http.log
       - name: The logs of the stack
         if: failure()
         shell: bash

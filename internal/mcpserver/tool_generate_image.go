@@ -9,8 +9,14 @@ import (
 	"github.com/hieplam/horus/internal/generate"
 )
 
-// ImageResult is the result of generate_image, in the key order that the tool shows.
-type ImageResult = generate.Result
+// ImageResult is the result of generate_image, in the key order that the
+// tool shows: the result of the image service, then download_url.
+type ImageResult struct {
+	generate.Result
+	// DownloadURL is the URL of the download route for the job, for a call
+	// over HTTP (ADR 0046). nil over stdio and on the direct path.
+	DownloadURL *string `json:"download_url"`
+}
 
 // generateImage is the tool. With q (the stack), the call goes through the
 // job queue (queue.go). Without q, the direct path calls the image service.
@@ -22,7 +28,8 @@ func generateImage(images Images, q *Queue) tool {
 			"done (often 3 to 8 minutes; the first call after a cold start takes longer) and reports progress. " +
 			"The subject is the whole prompt: what the picture shows and how it looks (style, palette, light, " +
 			"composition). horus sends it to the model exactly as written and adds nothing. The result has the absolute path of the PNG; open " +
-			"it and check it. The same subject and seed give the same image.",
+			"it and check it. When that path is not on your machine, download the PNG from download_url with the header " +
+			"Authorization: Bearer <your HORUS_API_TOKEN>. The same subject and seed give the same image.",
 		annotations: &mcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: ptr(false), IdempotentHint: false, OpenWorldHint: ptr(false)},
 		args: []field{
 			f("workflow", tString).d("Name from list_workflows, for example 'it-illustration'."),
@@ -38,7 +45,7 @@ func generateImage(images Images, q *Queue) tool {
 		output: envelope("ImageResult", obj{
 			"ImageResult": model("ImageResult",
 				f("workflow", tString),
-				f("path", tString).d("Absolute path of the PNG on this machine."),
+				f("path", tString).d("Absolute path of the PNG on the machine of horus. When it is not on your machine, download the PNG from download_url."),
 				f("bytes", tInt),
 				f("width", tInt),
 				f("height", tInt),
@@ -49,6 +56,8 @@ func generateImage(images Images, q *Queue) tool {
 				f("job_id", tString).d("The id of the job: the horus job id in the stack, else the id of the job in the backend."),
 				f("backend_job_id", tString).d("The id of the job in the backend (ComfyUI)."),
 				f("queue_seconds", tNumber).null().d("Time the job waited in the horus queue before its run. Null: no horus queue."),
+				f("download_url", tString).null().d("Over HTTP: the URL of the PNG. Send GET with the header Authorization: Bearer <your HORUS_API_TOKEN>, "+
+					"and write the answer to a file. Null: the call did not come over HTTP, so path is on your machine."),
 			),
 		}),
 		body: func(ctx context.Context, c *call) (any, error) {
@@ -67,7 +76,7 @@ func generateImage(images Images, q *Queue) tool {
 			if err != nil {
 				return nil, err
 			}
-			return res, nil
+			return &ImageResult{Result: *res}, nil
 		},
 	}
 }

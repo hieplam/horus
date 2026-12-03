@@ -13,7 +13,8 @@
 //     session, cancels the job: a queued job never runs, and the worker stops
 //     a running one.
 //  5. It gives the result of the job with the host path, or the error of the
-//     job.
+//     job. A call over HTTP also gets download_url: the download route of
+//     the job at the Host header of the call (ADR 0046).
 package mcpserver
 
 import (
@@ -153,7 +154,16 @@ func (q *Queue) generate(ctx context.Context, images Images, c *call) (any, erro
 		}
 		return nil, err
 	}
-	return q.result(done, hostOut, t0)
+	return q.result(done, hostOut, callHost(c), t0)
+}
+
+// callHost gives the Host header of the HTTP request of the call, as NewHTTP
+// passes it, or "" for a call over stdio.
+func callHost(c *call) string {
+	if c.req == nil || c.req.Extra == nil || c.req.Extra.Header == nil {
+		return ""
+	}
+	return c.req.Extra.Header.Get(hostHeader)
 }
 
 // rising gives the reports of r with progress values that only rise, as MCP
@@ -237,8 +247,9 @@ func queueFull(e *jobs.QueueFullError) *herr.Error {
 }
 
 // result gives the result of the job that ended, with the host path of the
-// PNG, or the error of the job.
-func (q *Queue) result(j jobdata.Job, host string, t0 time.Time) (any, error) {
+// PNG and the download_url at the Host header callHost ("": none), or the
+// error of the job.
+func (q *Queue) result(j jobdata.Job, host, callHost string, t0 time.Time) (any, error) {
 	switch j.State {
 	case jobdata.Succeeded:
 		var r generate.Result
@@ -257,7 +268,7 @@ func (q *Queue) result(j jobdata.Job, host string, t0 time.Time) (any, error) {
 			s := graph.Round1(j.StartedAt.Sub(j.CreatedAt).Seconds())
 			r.QueueSeconds = &s
 		}
-		return &r, nil
+		return &ImageResult{Result: r, DownloadURL: downloadURL(callHost, j.ID)}, nil
 	case jobdata.Expired:
 		return nil, herr.New("GENERATION_TIMEOUT", fmt.Sprintf("the job waited in the horus queue longer than %s s and never started", wholeSeconds(q.QueueTimeout)),
 			map[string]any{"phase": "queued", "job_id": j.ID, "queue_timeout_seconds": json.Number(wholeSeconds(q.QueueTimeout))})

@@ -327,7 +327,7 @@ it starts ComfyUI, and `horus stop-comfyui` reads it.
 | `describe_workflow(workflow)` | One workflow in full, with its `kind`. An image workflow shows size limits and how to write the subject (rules and examples). A speech workflow shows `text` (limits), `voices`, `default_voice`, `tags` and `formats`, and no graph. Both show the license and the state of each model file. | No |
 | `install_workflow(workflow, accept_license=false, accept_setup=false)` | Downloads and verifies the model files. Without `accept_license=true` it returns `LICENSE_CONFIRMATION_REQUIRED` with the license, the size and the steps of the plan (`details.steps`: one step for each model file to download, with its folder). When the machine needs a setup step (ComfyUI for an image workflow; Python 3.12, FFmpeg or the speech venv for a speech workflow), it first runs the setup plan: without `accept_setup=true` it returns `SETUP_CONFIRMATION_REQUIRED` with the steps. In the stack, the plan holds only model files, in `HORUS_MODELS_DIR` ([the model files in the stack](#the-model-files-in-the-stack)). | Yes: downloads GB, installs ComfyUI, a venv and a system package |
 | `uninstall_workflow(workflow, confirm=false, remove_shared=false)` | Deletes the model files of an image workflow or a speech workflow. Without `confirm=true` it returns `CONFIRMATION_REQUIRED` with the plan. A file that another workflow of the same kind lists is kept unless `remove_shared=true`. In the stack, it deletes only model files in `HORUS_MODELS_DIR`. | Yes: deletes files |
-| `generate_image(workflow, subject, out_path?, seed?, width?, height?, overwrite=false, idempotency_key?)` | Makes one PNG and waits until it is on disk. Returns the absolute path, the seed, `job_id`, `backend_job_id` and `queue_seconds`. | Writes one PNG |
+| `generate_image(workflow, subject, out_path?, seed?, width?, height?, overwrite=false, idempotency_key?)` | Makes one PNG and waits until it is on disk. Returns the absolute path, the seed, `job_id`, `backend_job_id`, `queue_seconds` and `download_url`. | Writes one PNG |
 | `generate_speech(workflow, text, voice?, out_path?, overwrite=false)` | Makes one audio file and waits until it is on disk. Returns the absolute path and the transcript. | Writes one audio file |
 
 The install state (`install_state`: `installed`, `partially_installed` or `not_installed`) counts the parts that the workflow needs. An image workflow has its model files in the model folders of ComfyUI. A speech workflow has its parts in the speech folder (ADR 0032): the speech venv, each model file of `models.json` at `<speech folder>/models/<folder>/<file>` with its size, and the programs `ffmpeg` and `ffprobe` on the PATH. `install_state` is `installed` only when `generate_speech` finds each part. `describe_workflow` shows each model file as `present`, `missing` or `wrong_size`.
@@ -348,12 +348,21 @@ must be in a shared folder: see [`generate_image` in the stack](#generate_image-
 
 The result of `generate_image` has `workflow`, `path`, `bytes`, `width`,
 `height`, `seed`, `seconds`, `backend_seconds`, `started_backend`, `job_id`,
-`backend_job_id` and `queue_seconds`. `backend_job_id` is the id of the job in
+`backend_job_id`, `queue_seconds` and `download_url`. `backend_job_id` is the id of the job in
 ComfyUI. On this machine without the stack, `job_id` is that id too, and
 `queue_seconds` is `null`. In the stack, `job_id` is the horus job id, and
 `queue_seconds` is the wait in the horus queue. `idempotency_key` is an
 optional key of the request: in the stack, horus keeps it with the job. Each
 call makes a new image, also with the same key.
+
+`path` is a path of the machine of horus. `download_url` is the URL of the PNG
+for a call over HTTP: `http://<Host header of the call>/files/<job_id>`, on the
+main listener and on [the LAN listener](#the-lan-listener). Over stdio and on
+this machine without the stack, `download_url` is `null`, and `path` is on the
+machine of the agent. An agent whose machine does not have `path` (an agent on
+another device) sends `GET download_url` with the header
+`Authorization: Bearer <HORUS_API_TOKEN>`, and writes the answer to a file of
+its own disk ([the download route](#the-download-route)).
 
 ### `generate_speech`
 
@@ -618,7 +627,7 @@ only on the Unix socket. A `pg_isready` without `-h` asks the Unix socket, so
 and `docker compose up -d --wait` can end with exit code 1.
 
 - `horus ready` runs the 4 checks and prints one `ok` or `FAIL` line for each. Its exit code is 0 only when all pass. It needs `HORUS_DATABASE_URL`, so run it in the stack: `docker exec horus-api horus ready`. `-only <dependency>` runs one check.
-- `horus api` is the main process of `horus-api`. It serves [`/mcp`](#mcp-over-http-mcp): the tools over HTTP. With `-lan-listen`, it also serves [the LAN listener](#the-lan-listener): only `/mcp`, for the home network. It serves `GET /readyz`: the report as JSON, with 200 when horus is ready, else 503. It serves `GET /livez`: 200 while it runs. It serves [the Horus UI](#the-horus-ui) at `/`. It writes the report to its log when the readiness changes (`docker logs horus-api`).
+- `horus api` is the main process of `horus-api`. It serves [`/mcp`](#mcp-over-http-mcp): the tools over HTTP, and [the download route](#the-download-route) `GET /files/<job id>`. With `-lan-listen`, it also serves [the LAN listener](#the-lan-listener): only `/mcp` and the download route, for the home network. It serves `GET /readyz`: the report as JSON, with 200 when horus is ready, else 503. It serves `GET /livez`: 200 while it runs. It serves [the Horus UI](#the-horus-ui) at `/`. It writes the report to its log when the readiness changes (`docker logs horus-api`).
 - `horus mcp` with `HORUS_DATABASE_URL` runs the 4 checks at its start. In the stack, the agent starts it with `docker exec -i horus-api horus mcp`. When a check fails, `horus mcp` writes the report to the standard error and exits 1, so the session does not start.
 - In an open session, each call runs the 4 checks first. A call while a dependency is down gets `NOT_READY`, with the names of the dependencies that are down in `details.down`. When the dependency is up again, the next call runs. horus needs no action.
 - On the host without `HORUS_DATABASE_URL`, `horus mcp` makes no readiness check (the direct path).
@@ -738,15 +747,16 @@ Terms:
 
 - **Home network:** the devices behind one router, for example the PC and a Mac on one Wi-Fi.
 - **LAN address:** the IPv4 address of the PC on the home network, for example `192.168.1.20`.
-- **Main listener:** the listener of `horus api` on `HORUS_API_PORT` (`-listen`). It serves `/mcp`, the Horus UI, `/readyz` and `/livez`.
-- **LAN listener:** the listener of `horus api` on `HORUS_API_LAN_PORT` (`-lan-listen`). It serves only `/mcp`.
+- **Main listener:** the listener of `horus api` on `HORUS_API_PORT` (`-listen`). It serves `/mcp`, the download route, the Horus UI, `/readyz` and `/livez`.
+- **LAN listener:** the listener of `horus api` on `HORUS_API_LAN_PORT` (`-lan-listen`). It serves only `/mcp` and the download route.
+- **Download route:** `GET /files/<job id>` on both listeners. It sends the PNG of one job of `generate_image` that succeeded.
 - **Listed host:** a name in `HORUS_API_HOSTS`, for example the LAN address of the PC.
 
 | | Main listener | LAN listener |
 |---|---|---|
 | Port in the container and on the host | `HORUS_API_PORT` (8190) | `HORUS_API_LAN_PORT` (8191) |
 | `compose.yaml` publishes it on | `127.0.0.1`, always | `HORUS_API_LAN_BIND`: `127.0.0.1` by default, `0.0.0.0` to open it |
-| Routes | `/mcp`, the Horus UI, `/api/summary`, `/api/events`, `/readyz`, `/livez` | `/mcp` only. Each other path gets 404. |
+| Routes | `/mcp`, `/files/<job id>`, the Horus UI, `/api/summary`, `/api/events`, `/readyz`, `/livez` | `/mcp` and `/files/<job id>` only. Each other path gets 404. |
 | `Host` header | `127.0.0.1:<port>` or `localhost:<port>` | `<listed host>:<HORUS_API_LAN_PORT>` |
 | `Origin` header | absent, or the origin of the main listener | absent, or `http://<listed host>:<HORUS_API_LAN_PORT>` |
 | Bearer token | `HORUS_API_TOKEN` | the same `HORUS_API_TOKEN` |
@@ -778,6 +788,52 @@ sequenceDiagram
   T-->>M: the envelope, the same as on the main listener
   M->>L: GET /, any Host header
   L-->>M: 404: the LAN listener has no Horus UI
+```
+
+### The download route
+
+`GET /files/<job id>` sends the PNG of one job of `generate_image`, so that an
+agent on another device gets the PNG on its own disk
+([ADR 0046](adr/0046-give-a-png-to-a-client-on-another-device-through-a-download-route.md)).
+The `download_url` of the result names it. `horus api` serves it on the main
+listener and on the LAN listener.
+
+- **The checks of the listener first.** The route runs the checks of `/mcp` of its listener, in the same order: the `Host` header (403), the `Origin` header (403), the bearer token of `HORUS_API_TOKEN` (401, with `WWW-Authenticate: Bearer`). It has no readiness gate.
+- **A job id, never a path.** The job id must have the form of a horus job id: a UUIDv7 in lower case. Each other value gets 404, and horus reads no file. The route never lists a folder.
+- **The job.** The job must exist, be a job of `generate_image`, and be `succeeded`. Else 404, with a text that says which. A job that waits or runs gets 404 until it succeeds. `horus worker` deletes a job after `HORUS_JOB_RETENTION_DAYS`: then its route gets 404.
+- **The path.** horus reads the container path from the result of the job. After the clean of the path, it must be in a shared folder of `HORUS_SHARED_DIRS`. Else 404, and horus reads no file. A file that is not on the disk gets 404.
+- **The job store.** When `horus-db` does not answer, the route gets 503.
+- **The answer.** `200`, with `Content-Type: image/png`, `Content-Length`, `Cache-Control: no-store` and `Content-Disposition: attachment; filename="<file name>"`. The body is the PNG that the worker wrote, byte for byte.
+
+An agent on another device downloads the PNG with one request, for example
+with `curl` in a shell. The token comes from the environment of the agent,
+never from a command line:
+
+```sh
+# macOS or Linux: the header comes from standard input, so the token is not on the command line.
+printf 'Authorization: Bearer %s\n' "$HORUS_API_TOKEN" | curl -sf -H @- -o cover.png "<download_url>"
+```
+
+```powershell
+# Windows PowerShell
+Invoke-WebRequest -Uri "<download_url>" -Headers @{ Authorization = "Bearer $env:HORUS_API_TOKEN" } -OutFile cover.png
+```
+
+```mermaid
+sequenceDiagram
+  participant M as Agent (other device)
+  participant L as LAN listener of horus api (:8191)
+  participant S as Job store (horus-db)
+  participant D as Shared folder (disk of the PC)
+  M->>L: POST /mcp tools/call generate_image, Host 192.168.1.20:8191
+  L-->>M: result: path (a host path of the PC), job_id, download_url
+  M->>L: GET /files/<job id>, Authorization: Bearer token
+  L->>L: 1 listed Host, 2 Origin, 3 token, 4 the form of the job id
+  L->>S: read the job: generate_image, succeeded, the container path
+  L->>L: the container path is in a shared folder
+  L->>D: open the PNG
+  L-->>M: 200, image/png, the bytes of the PNG
+  M->>M: write the PNG to its own disk
 ```
 
 ### `generate_image` in the stack
@@ -816,11 +872,11 @@ sequenceDiagram
   W->>W: write the PNG at the container path
   W->>S: move running to succeeded, with the result
   P->>S: read the result
-  P-->>A: the host path of the PNG, job_id, backend_job_id, queue_seconds
+  P-->>A: the host path of the PNG, job_id, backend_job_id, queue_seconds, download_url
 ```
 
 - **The shared folders.** `HORUS_SHARED_DIRS` holds pairs `<host folder>=<container folder>`, with `;` between two pairs. Each container folder is one folder under `/shared/`. Without the setting, the one pair is the output folder of horus on the host and `/shared/outputs`. `horus stack-mounts`, in the clone, writes `compose.override.yaml` next to `compose.yaml`: one mount of each pair into `horus-api` and `horus-worker`, and the settings `HORUS_SHARED_DIRS`, `HORUS_OUTPUT_DIR` and `HORUS_HOST_OS` of the two containers. `docker compose up -d` reads that file ([ADR 0039](adr/0039-generate-image-in-the-stack-uses-shared-folders-of-host-paths.md)). After a change of `HORUS_SHARED_DIRS`, run `horus stack-mounts` again, then `docker compose up -d`.
-- **The paths.** The API process changes the host path of `out_path` to its container path, and the job row holds the container path. The result gives the host path. A call without `out_path` writes its PNG into the first shared folder. An `out_path` outside the shared folders gets `INVALID_ARGUMENT`, and `details.shared_dirs` lists the host folders. A stack without a shared folder gets `BACKEND_NOT_INSTALLED`, and `next_step` names `horus stack-mounts`.
+- **The paths.** The API process changes the host path of `out_path` to its container path, and the job row holds the container path. The result gives the host path. Over HTTP, the result also gives `download_url`: an agent on another device downloads the PNG there ([the download route](#the-download-route)). An agent on another device gives no `out_path`, or a host path of a shared folder of the PC. A call without `out_path` writes its PNG into the first shared folder. An `out_path` outside the shared folders gets `INVALID_ARGUMENT`, and `details.shared_dirs` lists the host folders. A stack without a shared folder gets `BACKEND_NOT_INSTALLED`, and `next_step` names `horus stack-mounts`.
 - **The queue.** A call gets `QUEUE_FULL` at once when `HORUS_QUEUE_MAX` jobs wait, or when the estimated start of its job is after the deadline. A job waits up to `HORUS_QUEUE_TIMEOUT`. A job after its deadline never starts, and its call gets `GENERATION_TIMEOUT` with `details.phase` `queued`. `HORUS_GENERATE_TIMEOUT` counts from the start of the run: then `details.phase` is `running`.
 - **Progress.** While the job waits, the progress text is `waiting in the horus queue, position P of T, start in about M min`. While it runs, the text is the text of the run: `rendering, step 9 of 15, 42 s` with the [step of the sampler node](#the-step-of-a-running-job) that ComfyUI reports, else `rendering, 42 s`. The first message is the place of the job at its insert, also when a free worker starts the job at once. Then the API process sends one message every 5 s.
 - **Cancel.** A cancel of the call, or the end of the session (the agent leaves), cancels the job. A queued job moves to `cancelled` at once and never reaches ComfyUI. The worker stops a running job, and ComfyUI gets the cancel of the job.
@@ -1035,8 +1091,8 @@ failure of the worker, the test starts the server two more times, with the
 fake worker in the modes `die` and `error`.
 
 It ends with `contract: N of M passed` and exits 0 only when all pass. The total
-M is 41 server checks of the image tools, the kind and the code table, plus 16 speech checks,
-plus 7 checks of the speech setup, the install and the uninstall, plus 2 for each shipped workflow (68 with the 2 shipped workflows). The second check of a workflow depends on its
+M is 42 server checks of the image tools, the kind and the code table, plus 16 speech checks,
+plus 7 checks of the speech setup, the install and the uninstall, plus 2 for each shipped workflow (69 with the 2 shipped workflows). The second check of a workflow depends on its
 kind: an image workflow has no style words in its graph, and a speech workflow
 has no graph, no subject and no output. `--report <file>` also writes each
 check, and the answers of the server to the speech checks, as JSON. The goal
@@ -1085,7 +1141,7 @@ The fake answers with HTTP/1.1, and keeps a connection open for the next
 request. With HTTP/1.0, some requests that a container sends through
 `host.docker.internal` hang until their time limit.
 
-Each run on the stack has 37 checks, over stdio and over HTTP. Two checks
+Each run on the stack has 38 checks, over stdio and over HTTP. Two checks
 are new. **The stack ran the call**: the PNG of `generate_image` is at the
 host path in the shared folder. The job row in `horus-db` is `succeeded`, it
 has the id of a worker, and its `backend_job_id` is the id of the job that the
@@ -1095,6 +1151,12 @@ and fails this check. **The stack mounts the models folder of the test**: a
 marker file that the test writes into `--models-dir` can be read in
 `<name>-api` at `HORUS_MODELS_DIR`. Without it, the test deletes no model file
 and fails the uninstall checks.
+
+The check of `download_url` depends on the transport. Over HTTP (`--http`),
+`download_url` must be `http://<host of --http>/files/<job_id>`, and a `GET`
+with the token must give the PNG of the call, byte for byte (the same
+SHA-256). Over stdio, `download_url` must be in the result, with the value
+`null`.
 
 The install and uninstall checks are the same on the host and on the stack.
 One of them removes one stand-in model file: `list_workflows` then shows

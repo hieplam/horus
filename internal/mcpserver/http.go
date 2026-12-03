@@ -14,7 +14,9 @@
 //
 // A call in an open session runs the readiness gate of each call, as over
 // stdio: NOT_READY when a dependency is down. The token never reaches a tool:
-// the handler removes the Authorization header after the check.
+// the handler removes the Authorization header after the check. The Host
+// header that passed the check goes to the tool generate_image, for the
+// download_url of its result (ADR 0046).
 //
 // A call that waits for a job holds its POST open for minutes, with a progress
 // message every 5 s. When the client goes away (it closes the connection of
@@ -66,6 +68,11 @@ const sessionHeader = "Mcp-Session-Id"
 // handler. Only NewHTTP sets it: it replaces each value of the client.
 const linkHeader = "Horus-Call-Link"
 
+// hostHeader carries the Host header of the request of a call to its tool
+// handler: the host of download_url. Only NewHTTP sets it: it replaces each
+// value of the client.
+const hostHeader = "Horus-Call-Host"
+
 // linkKeep is how long a link stays after its POST ended, for a call that
 // starts after the client went away.
 const linkKeep = time.Minute
@@ -87,7 +94,7 @@ func NewHTTP(images Images, setup Setup, o Options, c HTTPConfig) http.Handler {
 	sdk := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, sdkOpts)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		if code, why := refuse(r, c); code != 0 {
+		if code, why := refuse(r, c, "/mcp"); code != 0 {
 			if code == http.StatusUnauthorized {
 				w.Header().Set("WWW-Authenticate", `Bearer realm="horus"`)
 			}
@@ -95,6 +102,7 @@ func NewHTTP(images Images, setup Setup, o Options, c HTTPConfig) http.Handler {
 			return
 		}
 		r.Header.Del("Authorization")
+		r.Header.Set(hostHeader, r.Host)
 		if r.Header.Get(sessionHeader) == "" && o.Ready != nil {
 			if report := o.Ready(r.Context()); !report.Ready {
 				body, _ := json.MarshalIndent(report, "", " ")
@@ -110,17 +118,18 @@ func NewHTTP(images Images, setup Setup, o Options, c HTTPConfig) http.Handler {
 
 // refuse gives the status code and the text of the first check that fails,
 // or 0 when the request passes the checks of the Host header, the Origin
-// header and the bearer token.
-func refuse(r *http.Request, c HTTPConfig) (int, string) {
-	if code, why := refuseHost(r, c); code != 0 {
+// header and the bearer token. route names the route in the text: /mcp or
+// the download route.
+func refuse(r *http.Request, c HTTPConfig, route string) (int, string) {
+	if code, why := refuseHost(r, c, route); code != 0 {
 		return code, why
 	}
 	switch {
 	case c.Token == "":
-		return http.StatusUnauthorized, "horus api: HORUS_API_TOKEN is not set in the .env of the stack, so /mcp refuses each request. " +
+		return http.StatusUnauthorized, "horus api: HORUS_API_TOKEN is not set in the .env of the stack, so " + route + " refuses each request. " +
 			"Set it, run docker compose up -d, and give the agent the same variable"
 	case !httpguard.BearerMatches(r.Header.Get("Authorization"), c.Token):
-		return http.StatusUnauthorized, "horus api: /mcp needs the header Authorization: Bearer <HORUS_API_TOKEN>"
+		return http.StatusUnauthorized, "horus api: " + route + " needs the header Authorization: Bearer <HORUS_API_TOKEN>"
 	}
 	return 0, ""
 }
@@ -128,8 +137,8 @@ func refuse(r *http.Request, c HTTPConfig) (int, string) {
 // refuseHost runs the checks of the Host header and the Origin header of the
 // listener of c, and gives the status code and the text of the first check
 // that fails, or 0.
-func refuseHost(r *http.Request, c HTTPConfig) (int, string) {
-	const foreign = "horus api: /mcp refuses a request from a web page of another origin"
+func refuseHost(r *http.Request, c HTTPConfig, route string) (int, string) {
+	foreign := "horus api: " + route + " refuses a request from a web page of another origin"
 	origin := r.Header.Get("Origin")
 	if l := c.LAN; l != nil {
 		switch {
@@ -146,7 +155,7 @@ func refuseHost(r *http.Request, c HTTPConfig) (int, string) {
 	}
 	switch {
 	case !httpguard.HostAllowed(r.Host, c.Ports):
-		return http.StatusForbidden, "horus api: /mcp answers only to the Host 127.0.0.1:<port> or localhost:<port>"
+		return http.StatusForbidden, "horus api: " + route + " answers only to the Host 127.0.0.1:<port> or localhost:<port>"
 	case !httpguard.OriginAllowed(origin, c.Ports):
 		return http.StatusForbidden, foreign
 	}

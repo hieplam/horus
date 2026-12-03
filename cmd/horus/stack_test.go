@@ -311,7 +311,7 @@ func TestAPIServesLAN(t *testing.T) {
 		stopWorker()
 		<-workerDone
 		log := alog.String()
-		wantLine := "horus api: the LAN listener serves only /mcp on http://" + lanAddr + ", to the Host <name>:" + lanPort +
+		wantLine := "horus api: the LAN listener serves only /mcp and the download route /files/<job id> on http://" + lanAddr + ", to the Host <name>:" + lanPort +
 			" for the names of HORUS_API_HOSTS: 192.168.1.20, horus-pc.lan; HORUS_API_TOKEN is set"
 		if hosts == "" {
 			wantLine = "horus api: the LAN listener on http://" + lanAddr + " refuses each request with 403, because HORUS_API_HOSTS is empty; HORUS_API_TOKEN is set"
@@ -332,7 +332,80 @@ func TestLANLine(t *testing.T) {
 		t.Errorf("no -lan-listen: %q", got)
 	}
 	got := lanLine("0.0.0.0:8191", mcpserver.LANConfig{Hosts: []string{"192.168.1.20"}, Port: 8191}, false)
-	if want := "horus api: the LAN listener serves only /mcp on http://0.0.0.0:8191, to the Host <name>:8191 for the names of HORUS_API_HOSTS: 192.168.1.20; HORUS_API_TOKEN is not set, so it refuses each request with 401"; got != want {
+	if want := "horus api: the LAN listener serves only /mcp and the download route /files/<job id> on http://0.0.0.0:8191, to the Host <name>:8191 for the names of HORUS_API_HOSTS: 192.168.1.20; HORUS_API_TOKEN is not set, so it refuses each request with 401"; got != want {
 		t.Errorf("no token:\n got %q\nwant %q", got, want)
+	}
+}
+
+// TestAPIServesFiles: horus api serves the download route /files/<job id>
+// on the main listener and on the LAN listener (ADR 0046), behind the checks
+// of its listener, and the route reads the job store: an unknown job id
+// gets 404 with the text of the job store, a request without the token 401,
+// and the Host of the main listener on the LAN listener 403.
+func TestAPIServesFiles(t *testing.T) {
+	pgtest.Need(t)
+	url := pgtest.URL(t)
+	imageEnv(t)
+	token := rand.Text()
+	addr, lanAddr := freeAddr(t), freeAddr(t)
+	mainPort, lanPort := strings.Split(addr, ":")[1], strings.Split(lanAddr, ":")[1]
+	t.Setenv("HORUS_DATABASE_URL", url)
+	t.Setenv("HORUS_API_PORT", mainPort)
+	t.Setenv("HORUS_API_LAN_PORT", lanPort)
+	t.Setenv("HORUS_API_HOSTS", "192.168.1.20")
+	t.Setenv("HORUS_API_TOKEN", token)
+	settings.Reset()
+	// The worker applies the schema horus to the test database.
+	wctx, stopWorker := context.WithCancel(context.Background())
+	workerDone := make(chan error, 1)
+	go func() { workerDone <- runWorker(wctx, io.Discard) }()
+	actx, stopAPI := context.WithCancel(context.Background())
+	var alog lockedBuffer
+	apiDone := make(chan error, 1)
+	go func() { apiDone <- runAPI(actx, addr, lanAddr, &alog) }()
+	defer func() {
+		stopAPI()
+		<-apiDone
+		stopWorker()
+		<-workerDone
+	}()
+	get := func(server, path, host, bearer string) (int, string) {
+		req, err := http.NewRequest(http.MethodGet, "http://"+server+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Host = host
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return 0, err.Error()
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	unknown := "/files/01a1f866-0d00-7fff-bfff-ffffffffffff"
+	listed := "192.168.1.20:" + lanPort
+	eventually(t, "the LAN listener reads the job store", 15*time.Second, func() bool {
+		code, _ := get(lanAddr, unknown, listed, token)
+		return code == http.StatusNotFound
+	})
+	for _, c := range []struct {
+		name, server, host, bearer string
+		want                       int
+		text                       string
+	}{
+		{"main listener, an unknown job id", addr, "127.0.0.1:" + mainPort, token, http.StatusNotFound, "no job has the id"},
+		{"main listener, no token", addr, "127.0.0.1:" + mainPort, "", http.StatusUnauthorized, "the download route needs the header Authorization"},
+		{"main listener, a LAN host", addr, "192.168.1.20:" + mainPort, token, http.StatusForbidden, "answers only to the Host 127.0.0.1"},
+		{"LAN listener, an unknown job id", lanAddr, listed, token, http.StatusNotFound, "no job has the id"},
+		{"LAN listener, no token", lanAddr, listed, "", http.StatusUnauthorized, "the download route needs the header Authorization"},
+		{"LAN listener, the Host of the main listener", lanAddr, "127.0.0.1:" + mainPort, token, http.StatusForbidden, "the LAN listener answers only to the Host"},
+	} {
+		if code, body := get(c.server, unknown, c.host, c.bearer); code != c.want || !strings.Contains(body, c.text) {
+			t.Errorf("%s: %d %.200s, want %d that says %q", c.name, code, body, c.want, c.text)
+		}
 	}
 }

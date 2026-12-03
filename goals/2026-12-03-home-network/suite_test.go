@@ -9,10 +9,4 @@
 // Mac by hand (the spec, "The steps of the owner").
 package goal
 
-import "testing"
-
-// The task that builds the outcome of a row gives the row its oracle.
-
-func TestPngToClient(t *testing.T) {
-	t.Fatal("not built: the download route GET /files/<job id>, download_url in the result of generate_image, and the 4 bad downloads")
-}
+// Each row has its oracle in its own file: <row>_test.go.

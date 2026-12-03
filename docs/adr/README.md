@@ -34,7 +34,7 @@ record. You do not need to remember it:
 |---|---|---|
 | [0001](0001-go-one-binary-per-platform.md) | Write horus in Go, one program file for each platform | Accepted; the Python goal tool is superseded by 0021 |
 | [0002](0002-port-first-then-restructure.md) | Port first with the same behaviour, then restructure | Accepted; the child process is superseded by 0006 |
-| [0003](0003-stdio-transport-http-later.md) | Use the stdio transport. The HTTP transport comes later | Accepted; "no daemon" is superseded by 0025, "the only transport" by 0030 |
+| [0003](0003-stdio-transport-http-later.md) | Use the stdio transport. The HTTP transport comes later | Accepted; "no daemon" is superseded by 0025, "the only transport" by 0030, "binds 127.0.0.1" by 0045 for the LAN listener |
 | [0004](0004-direct-rest-and-separate-processes.md) | Call the ComfyUI REST API directly. Run comfy-cli and comfy-mcp only as separate processes | Accepted; the image path is Proposed |
 | [0005](0005-only-download-reads-the-token.md) | Only the download code reads `HF_TOKEN` | Accepted |
 | [0006](0006-design-rules-and-three-layers.md) | Five design rules, three layers, and a test with no allow list | Accepted |
@@ -76,3 +76,5 @@ record. You do not need to remember it:
 | [0042](0042-the-health-check-of-horus-db-asks-over-tcp.md) | The health check of `horus-db` asks over TCP, and horus waits for no database at its start | Accepted |
 | [0043](0043-the-horus-ui-shows-the-times-of-the-browser-and-host-paths.md) | The Horus UI shows the clock times of the time zone of the browser, counts today from its 00:00, and shows host paths | Accepted |
 | [0044](0044-horus-reads-the-step-of-a-job-from-the-websocket-of-comfyui.md) | Read the step of a running job from the WebSocket of ComfyUI, and write it to the job row | Accepted |
+| [0045](0045-serve-the-home-network-on-a-second-listener-without-the-horus-ui.md) | Serve the home network on a second listener of `horus api` that has only `/mcp` and the download route | Accepted |
+| [0046](0046-give-a-png-to-a-client-on-another-device-through-a-download-route.md) | Give a PNG to a client on another device through a download route of `horus api`, and `download_url` in the result | Accepted |

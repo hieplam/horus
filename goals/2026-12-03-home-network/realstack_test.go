@@ -113,6 +113,24 @@ func lanAddress(t *testing.T) string {
 	return addr
 }
 
+// comfyDir is the folder where the suite runs horus start-comfyui and horus
+// stop-comfyui: the main checkout of the repo. horus reads the .env of the
+// folder where it runs, and a git worktree or a clean clone has no .env,
+// because .env is not in git. The main checkout is the parent folder of the
+// git common folder. In a clean clone, it is the clone itself: then the
+// runner sets HORUS_COMFYUI_DIR (docs/mcp.md#the-home-network-suite). The
+// suite never reads the .env: it holds the token.
+func comfyDir() string {
+	out, err := exec.Command("git", "-C", suiteDir, "rev-parse", "--path-format=absolute", "--git-common-dir").Output()
+	if err != nil {
+		return suiteDir
+	}
+	return filepath.Dir(strings.TrimSpace(string(out)))
+}
+
+// comfyDirHint is the text that a failure of horus start-comfyui adds.
+const comfyDirHint = "The suite runs horus start-comfyui in the main checkout of the repo, which holds the .env. If this is a clean clone with no .env, set HORUS_COMFYUI_DIR to the install folder of ComfyUI for the run (docs/mcp.md#the-home-network-suite)."
+
 // comfyStarted tells if the suite started the ComfyUI on port 8188. Then
 // TestMain stops it at the end.
 var (
@@ -139,8 +157,8 @@ func needReady(t *testing.T) {
 		t.Fatalf("the real stack is not ready, and the suite starts only ComfyUI:\n%s", out)
 	}
 	t.Log("ComfyUI does not answer: the suite starts it with horus start-comfyui, and stops it at the end")
-	if code, out := runProgram(t, suiteDir, nil, "horus", "start-comfyui"); code != 0 {
-		t.Fatalf("horus start-comfyui: exit code %d\n%s", code, out)
+	if code, out := runProgram(t, comfyDir(), nil, "horus", "start-comfyui"); code != 0 {
+		t.Fatalf("horus start-comfyui: exit code %d\n%s\n%s", code, out, comfyDirHint)
 	}
 	comfyStarted = true
 	deadline := time.Now().Add(3 * time.Minute)
@@ -160,7 +178,7 @@ func TestMain(m *testing.M) {
 	code := m.Run()
 	if comfyStarted {
 		cmd := exec.Command("horus", "stop-comfyui")
-		cmd.Dir = suiteDir
+		cmd.Dir = comfyDir()
 		out, err := cmd.CombinedOutput()
 		fmt.Printf("horus stop-comfyui (the suite started ComfyUI): %s %v\n", strings.TrimSpace(string(out)), err)
 	}

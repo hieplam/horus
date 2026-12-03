@@ -21,6 +21,9 @@
 //	claude mcp add --scope user --transport http horus <url> --header "Authorization: Bearer ${HORUS_API_TOKEN}"
 //	codex mcp add horus --url <url> --bearer-token-env-var HORUS_API_TOKEN
 //
+// With -url, the address is the one that the caller gives (a PC on the home
+// network, for example http://192.168.1.20:8191/mcp), checked by CheckMCPURL.
+//
 // Claude Code reads the variable of its own environment in the header when it
 // connects, and Codex reads the variable that bearer_token_env_var names.
 package provision
@@ -29,8 +32,10 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/hieplam/horus/internal/platform"
 )
@@ -128,6 +133,9 @@ func Register(ctx context.Context, programs Programs, o RegisterOptions) error {
 	}
 	command := []string{o.HorusPath, "mcp"}
 	if o.URL != "" {
+		if err := CheckMCPURL(o.URL); err != nil {
+			return err
+		}
 		if o.TokenVar == "" {
 			return fmt.Errorf("the name of the variable of the bearer token is empty (a bug of the caller)")
 		}
@@ -203,6 +211,36 @@ func checkRoot(root string) error {
 	}
 	if fi, err := os.Stat(filepath.Join(root, "workflows")); err != nil || !fi.IsDir() {
 		return fmt.Errorf("%s has no workflows folder, so it is not the horus repo. Run horus register inside the repo, or pass -root <repo folder>.", root)
+	}
+	return nil
+}
+
+// CheckMCPURL checks the address that horus register -http -url gives. The
+// address must be absolute, with the scheme http or https and a host. It must
+// have no user part, no query and no fragment, because a token can hide there
+// (ADR 0040: the config of a client names only the variable of the token).
+// Each refusal names the part that is wrong.
+func CheckMCPURL(raw string) error {
+	if !strings.Contains(raw, "://") {
+		return fmt.Errorf("the URL %q is not absolute: it has no scheme. Write it as http://<host>:<port>/mcp.", raw)
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("the URL %q does not parse: %v.", raw, err)
+	}
+	switch {
+	case u.Scheme == "":
+		return fmt.Errorf("the URL %q is not absolute: it has no scheme. Write it as http://<host>:<port>/mcp.", raw)
+	case u.Scheme != "http" && u.Scheme != "https":
+		return fmt.Errorf("the scheme %q of the URL is not allowed. Use http or https.", u.Scheme)
+	case u.Hostname() == "":
+		return fmt.Errorf("the URL %q has no host.", raw)
+	case u.User != nil:
+		return fmt.Errorf("the URL has a user part. Remove it: a token can hide there, and the token goes only in the variable.")
+	case u.RawQuery != "" || u.ForceQuery:
+		return fmt.Errorf("the URL has a query. Remove it: a token can hide there, and the token goes only in the variable.")
+	case u.Fragment != "" || strings.Contains(raw, "#"):
+		return fmt.Errorf("the URL has a fragment. Remove it: a token can hide there, and the token goes only in the variable.")
 	}
 	return nil
 }

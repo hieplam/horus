@@ -195,3 +195,40 @@ func TestRegisterTakesRootFromTheSettings(t *testing.T) {
 		t.Fatalf("bad flag: exit %d", code)
 	}
 }
+
+// TestRegisterHTTPWithURL: -url puts the LAN address into the arguments of
+// both clients, and the config names the variable of the token.
+func TestRegisterHTTPWithURL(t *testing.T) {
+	const u = "http://192.168.1.20:8191/mcp"
+	for client, want := range map[string]string{
+		"claude": "/bin/claude mcp get horus\n/bin/claude mcp add --scope user --transport http horus " + u + " --header Authorization: Bearer ${HORUS_API_TOKEN}",
+		"codex":  "/bin/codex mcp get horus\n/bin/codex mcp add horus --url " + u + " --bearer-token-env-var HORUS_API_TOKEN",
+	} {
+		f := &fakePrograms{claude: "/bin/claude", codex: "/bin/codex"}
+		var out, errOut bytes.Buffer
+		if code := Register(context.Background(), []string{"-client", client, "-http", "-url", u}, &out, &errOut, f); code != 0 {
+			t.Fatalf("%s: exit %d: %s", client, code, errOut.String())
+		}
+		if f.commands() != want {
+			t.Fatalf("%s: commands:\n%s\nwant:\n%s", client, f.commands(), want)
+		}
+	}
+}
+
+// TestRegisterURLNeedsHTTPAndAGoodURL: -url without -http exits 2, a bad URL
+// exits 2 and runs nothing.
+func TestRegisterURLNeedsHTTPAndAGoodURL(t *testing.T) {
+	for _, args := range [][]string{
+		{"-url", "http://192.168.1.20:8191/mcp"},
+		{"-http", "-url", "http://user@192.168.1.20:8191/mcp"},
+		{"-http", "-url", "http://192.168.1.20:8191/mcp?t=x"},
+		{"-http", "-url", "http://192.168.1.20:8191/mcp#x"},
+		{"-http", "-url", "192.168.1.20:8191/mcp"},
+	} {
+		f := &fakePrograms{claude: "/bin/claude"}
+		var out, errOut bytes.Buffer
+		if code := Register(context.Background(), args, &out, &errOut, f); code != 2 || len(f.runs) != 0 {
+			t.Fatalf("%v: exit %d, runs %d: %s", args, code, len(f.runs), errOut.String())
+		}
+	}
+}

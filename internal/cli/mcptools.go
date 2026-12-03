@@ -83,8 +83,13 @@ func Register(ctx context.Context, args []string, out, errOut io.Writer, program
 	docker := fs.Bool("docker", false, "register horus mcp in the stack: docker exec -i <stack>-api horus mcp (no -root, no -horus-path)")
 	stack := fs.String("stack", settings.Stack(), "with -docker: the name of the stack (HORUS_STACK); the container is <stack>-api")
 	overHTTP := fs.Bool("http", false, "register /mcp of horus api in the stack: http://127.0.0.1:<HORUS_API_PORT>/mcp, with the bearer token of the variable "+settings.APITokenVar+" (the config names the variable, not the token)")
+	urlFlag := fs.String("url", "", "with -http: the address of /mcp of horus api on another device, for example http://192.168.1.20:8191/mcp (default: http://127.0.0.1:<HORUS_API_PORT>/mcp). No user part, no query and no fragment.")
 	if code, done := parse(fs, args); done {
 		return code
+	}
+	if *urlFlag != "" && !*overHTTP {
+		fmt.Fprintln(errOut, "horus register: -url works only with -http.")
+		return 2
 	}
 	if *client != provision.ClientClaude && *client != provision.ClientCodex {
 		fmt.Fprintf(errOut, "horus register: unknown client %q. The clients are: %s.\n", *client, provision.ClientNames)
@@ -104,7 +109,13 @@ func Register(ctx context.Context, args []string, out, errOut io.Writer, program
 		fmt.Fprintln(errOut, "horus register: -docker and -http are two ways in to the stack. Give one of them.")
 		return 2
 	}
-	if *overHTTP {
+	if *overHTTP && *urlFlag != "" {
+		if err := provision.CheckMCPURL(*urlFlag); err != nil {
+			fmt.Fprintln(errOut, "horus register:", err)
+			return 2
+		}
+		o.URL, o.TokenVar, o.Root, o.HorusPath = *urlFlag, settings.APITokenVar, "", ""
+	} else if *overHTTP {
 		port, err := settings.APIPort()
 		if err != nil {
 			fmt.Fprintln(errOut, "horus register:", err)

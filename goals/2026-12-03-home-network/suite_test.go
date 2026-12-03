@@ -24,7 +24,3 @@ func TestLanGuard(t *testing.T) {
 func TestPngToClient(t *testing.T) {
 	t.Fatal("not built: the download route GET /files/<job id>, download_url in the result of generate_image, and the 4 bad downloads")
 }
-
-func TestRegisterRemote(t *testing.T) {
-	t.Fatal("not built: horus register -http -url for Claude Code and Codex")
-}

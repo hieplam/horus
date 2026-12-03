@@ -252,3 +252,29 @@ func TestRegisterRefusesAnotherClientName(t *testing.T) {
 		t.Fatalf("err: %v", err)
 	}
 }
+
+// TestCheckMCPURL: each refusal names the part that is wrong.
+func TestCheckMCPURL(t *testing.T) {
+	for _, c := range []struct{ url, part string }{
+		{"http://192.168.1.20:8191/mcp", ""},
+		{"https://horus.example:8191/mcp", ""},
+		{"/mcp", "no scheme"},
+		{"192.168.1.20:8191/mcp", "no scheme"},
+		{"ftp://192.168.1.20/mcp", "scheme"},
+		{"http:///mcp", "no host"},
+		{"http://u@192.168.1.20:8191/mcp", "user part"},
+		{"http://u:p@192.168.1.20:8191/mcp", "user part"},
+		{"http://192.168.1.20:8191/mcp?t=x", "query"},
+		{"http://192.168.1.20:8191/mcp?", "query"},
+		{"http://192.168.1.20:8191/mcp#x", "fragment"},
+		{"http://192.168.1.20:8191/mcp#", "fragment"},
+	} {
+		err := CheckMCPURL(c.url)
+		if c.part == "" && err != nil {
+			t.Errorf("%q refused: %v", c.url, err)
+		}
+		if c.part != "" && (err == nil || !strings.Contains(err.Error(), c.part)) {
+			t.Errorf("%q: error %v, want a mention of %q", c.url, err, c.part)
+		}
+	}
+}

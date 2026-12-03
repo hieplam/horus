@@ -677,6 +677,44 @@ it again. The jobs stay in the volume `horus-db-data`. When a dependency is
 down, a new session does not start, and a call gets `NOT_READY`. When the
 dependency is up again, horus serves again with no action on horus.
 
+## Serve the home network
+
+horus can serve another device on the home network, for example a Mac that runs
+Claude Code. The PC runs the stack. The other device registers horus at the
+LAN address of the PC. The spec: [`docs/specs/2026-12-03-home-network.md`](specs/2026-12-03-home-network.md).
+
+### On the other device
+
+1. Install horus. Use the install line of the [README](../README.md#install-horus).
+   The program must have `horus register -url`: `horus register -h` lists `-url`.
+2. Put the value of `HORUS_API_TOKEN` of the `.env` of the PC into the
+   environment of your user. The token never goes on a command line. Copy the
+   line `HORUS_API_TOKEN=...` of the `.env` of the PC into a file on this
+   device, for example `horus-token.env`, then run one command:
+
+   ```
+   # macOS (Terminal): a line in ~/.zshrc, from the file
+   echo "export $(grep '^HORUS_API_TOKEN=' horus-token.env)" >> ~/.zshrc
+   # Windows (PowerShell): a variable of your user, from the file
+   $t = (Get-Content horus-token.env | Where-Object { $_ -like 'HORUS_API_TOKEN=*' }) -replace '^HORUS_API_TOKEN=', ''; [Environment]::SetEnvironmentVariable('HORUS_API_TOKEN', "$t", 'User')
+   ```
+
+   Delete the file `horus-token.env` after the command.
+3. Register horus at the LAN address of the PC. The port is `HORUS_API_LAN_PORT`
+   of the PC (default `8191`):
+
+   ```
+   horus register -http -url http://192.168.1.20:8191/mcp
+   ```
+
+   Add `-client codex` for Codex. The config of the client names the variable
+   `HORUS_API_TOKEN`, not its value. `-url` works only with `-http`. The URL
+   must be absolute, with the scheme `http` or `https` and a host. horus
+   refuses a URL with a user part, a query or a fragment, because a token can
+   hide there. Each refusal names the part, and the command registers nothing.
+4. Open a new terminal, then restart `claude` (or `codex`). Check it with
+   `claude mcp get horus`.
+
 ## For developers: work in a clone
 
 Use this path only when you change the code of horus, or when you build a new

@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.1.10](https://github.com/hieplam/horus/compare/v0.1.9...v0.1.10) (2026-12-03)
+
+
+### Features
+
+* **api:** the download route GET /files/&lt;job id&gt;, and download_url in the result of generate_image ([#291](https://github.com/hieplam/horus/issues/291)) ([1b3bd98](https://github.com/hieplam/horus/commit/1b3bd98df489b990a930857a4446df6b188dbe54))
+* **api:** the LAN listener of horus api: HORUS_API_HOSTS, HORUS_API_LAN_BIND and HORUS_API_LAN_PORT ([#290](https://github.com/hieplam/horus/issues/290)) ([f0c2b04](https://github.com/hieplam/horus/commit/f0c2b04df6e73e6a35bc7c17f0020cf314f47273))
+* **cli:** horus register -http -url registers horus at a LAN URL ([#289](https://github.com/hieplam/horus/issues/289)) ([253469b](https://github.com/hieplam/horus/commit/253469b14248ff52d8081fb5fbad9b6364efea55))
+
+
+### Bug Fixes
+
+* **goals:** the home network suite prints no LAN address when the LAN listener does not answer ([#295](https://github.com/hieplam/horus/issues/295)) ([#297](https://github.com/hieplam/horus/issues/297)) ([fc00571](https://github.com/hieplam/horus/commit/fc00571ec4c239818ff8d11aca00d52d10468177))
+* **goals:** the home network suite starts ComfyUI from the main checkout, so a worktree works ([#293](https://github.com/hieplam/horus/issues/293)) ([d7281c8](https://github.com/hieplam/horus/commit/d7281c83eb583a0b030ccbf5ab9e76770f9d7dc6))
+* **postgres:** TestStubNoSkipLocked accepts a message that comes 2 or more times ([#287](https://github.com/hieplam/horus/issues/287)) ([159a814](https://github.com/hieplam/horus/commit/159a814d3e827e3303bcf16c127464259aa12100))
+
 ## [0.1.9](https://github.com/hieplam/horus/compare/v0.1.8...v0.1.9) (2026-11-25)
 
 

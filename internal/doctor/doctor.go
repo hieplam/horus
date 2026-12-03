@@ -22,7 +22,12 @@
 //     entry with the paths of the venv passes when the files exist.
 //  6. horus is on the PATH.
 //  7. The horus entry of .mcp.json points at a program that exists.
-//  8. macOS only: a path of the setup is inside a TCC folder (a folder that
+//  8. The install folder and the repo root do not overlap: neither is the
+//     same folder as the other, or inside it. This check gives one result of
+//     level Warn, and only in a clone, with ComfyUI checked. Without a clone,
+//     the line "horus repo" (level Pass) says that there is no horus repo, so
+//     checks 3, 4, 5 and 7 do not apply.
+//  9. macOS only: a path of the setup is inside a TCC folder (a folder that
 //     macOS protects, platform.InTCCFolder). This check gives one result of
 //     level Warn for each such path, and nothing on another OS.
 //
@@ -170,6 +175,12 @@ func (s *Service) Check(ctx context.Context, o Options) []Result {
 		}
 	}
 
+	// Outside a clone, one line says why checks 3, 4, 5 and 7 do not run. It
+	// is a Pass: a user machine has no clone, and that is not a fault.
+	if o.RepoRoot == "" {
+		add(true, "horus repo", "no horus repo here (no HORUS_ROOT, and the current folder is not in a clone), so the checks of comfy-mcp and .mcp.json do not apply")
+	}
+
 	// 3, 4, 5 and 7 check the tools of a clone: the comfy MCP server and
 	// .mcp.json. A user machine has no clone (RepoRoot is empty), and the
 	// agent there uses only the horus MCP server, so they do not run.
@@ -264,8 +275,43 @@ func (s *Service) Check(ctx context.Context, o Options) []Result {
 
 	}
 
-	// 8. The TCC check.
+	// 8. The install folder and the repo root do not overlap.
+	if !o.NoComfyUI {
+		rs = append(rs, o.overlapWarning(dir)...)
+	}
+
+	// 9. The TCC check.
 	return append(rs, o.tccWarnings(dir)...)
+}
+
+// overlapWarning gives one Warn when the install folder dir and the repo
+// root are the same folder, or one is inside the other. A ComfyUI install in
+// the repo, or a repo in the install folder, mixes the files of both: on
+// macOS the default install folder is ~/horus, so a clone in ~/horus does
+// this. There is no result without a clone.
+func (o Options) overlapWarning(dir string) []Result {
+	if o.RepoRoot == "" || dir == "" {
+		return nil
+	}
+	abs := func(p string) string {
+		if a, err := filepath.Abs(p); err == nil {
+			return a
+		}
+		return p
+	}
+	repo, inst := abs(o.RepoRoot), abs(dir)
+	var how string
+	switch {
+	case platform.Nested(inst, repo):
+		how = "the install folder is the repo root or inside it"
+	case platform.Nested(repo, inst):
+		how = "the repo root is inside the install folder"
+	default:
+		return nil
+	}
+	return []Result{{Name: "folders overlap", Level: Warn, Detail: fmt.Sprintf(
+		"the install folder %s and the repo root %s overlap: %s. "+
+			"Fix: set HORUS_COMFYUI_DIR to a folder outside the repo, or clone the repo into another folder.", inst, repo, how)}}
 }
 
 // tccWarnings gives one Warn for each path of the setup that is inside a

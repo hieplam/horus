@@ -124,3 +124,41 @@ func TestInTCCFolder(t *testing.T) {
 		t.Errorf("InTCCFolder = %q %v, want the answer of %s: %q %v", f, ok, runtime.GOOS, wf, wok)
 	}
 }
+
+// TestNested: a path is nested when it is the same folder as the other, or
+// inside it. A name with the same start, a parent and a sibling are not
+// nested. Case counts on Linux and not on Windows and macOS. The paths are
+// cleaned first. Nested follows the OS of this build.
+func TestNested(t *testing.T) {
+	cases := []struct {
+		inner, outer string
+		linux, other bool // other: Windows and macOS
+	}{
+		{"/a/horus", "/a/horus", true, true},
+		{"/a/horus/ComfyUI", "/a/horus", true, true},
+		{"/a/horus/ComfyUI/", "/a/horus/", true, true},
+		{"/a/horus/x/../ComfyUI", "/a/horus", true, true},
+		{"/a/horus", "/a/horus/ComfyUI", false, false},
+		{"/a/horus2", "/a/horus", false, false},
+		{"/a/horus", "/a/horus2", false, false},
+		{"/a/horus/../horus2", "/a/horus", false, false},
+		{"/a/b", "/a/c", false, false},
+		{"/a/Horus/ComfyUI", "/a/horus", false, true},
+		{"/A/HORUS", "/a/horus", false, true},
+		{"/a", "/", true, true},
+		{"", "/a", false, false},
+		{"/a", "", false, false},
+		{"", "", false, false},
+	}
+	for _, c := range cases {
+		in, out := filepath.FromSlash(c.inner), filepath.FromSlash(c.outer)
+		for goos, want := range map[string]bool{"linux": c.linux, "windows": c.other, "darwin": c.other} {
+			if got := nested(goos, in, out); got != want {
+				t.Errorf("%s: nested(%q, %q) = %v, want %v", goos, c.inner, c.outer, got, want)
+			}
+		}
+	}
+	if got, want := Nested(filepath.FromSlash("/a/horus/x"), filepath.FromSlash("/a/horus")), true; got != want {
+		t.Errorf("Nested = %v, want %v", got, want)
+	}
+}

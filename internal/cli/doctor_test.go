@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -246,5 +247,67 @@ func TestDoctorUsesHorusComfyUIURLWithoutTheFlag(t *testing.T) {
 	settings.Reset()
 	if f := run(); f.place.ServerURL != "http://127.0.0.1:8188" || f.opts.ServerURL != "http://127.0.0.1:8188" {
 		t.Errorf("no HORUS_COMFYUI_URL: the doctor asks %q, its line names %q; want http://127.0.0.1:8188", f.place.ServerURL, f.opts.ServerURL)
+	}
+}
+
+// stubServer, stubInstall and stubPrograms are the fakes of the real doctor
+// service in TestDoctorOutsideAClone.
+type stubServer struct{}
+
+func (stubServer) Version(context.Context) (string, error) { return "0.9.9", nil }
+
+type stubInstall struct{ dir string }
+
+func (s stubInstall) Installed() (string, bool) { return s.dir, true }
+
+type stubPrograms struct{}
+
+func (stubPrograms) LookPath(name string) (string, error) { return "/bin/" + name, nil }
+
+// TestDoctorOutsideAClone (#154): with a temporary home folder, no
+// HORUS_ROOT and a current folder outside a clone that holds a broken
+// .mcp.json, horus doctor prints no FAIL line for .mcp.json. It prints
+// exactly one line that says there is no horus repo here, and that line is
+// not a FAIL line.
+func TestDoctorOutsideAClone(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("HORUS_ROOT", "")
+	t.Setenv("HORUS_HOME", filepath.Join(home, "horus-user"))
+	work := t.TempDir()
+	if err := os.WriteFile(filepath.Join(work, ".mcp.json"), []byte("{broken"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(work)
+	settings.Reset()
+	t.Cleanup(settings.Reset)
+	if settings.Root() != "" {
+		t.Fatalf("the test folder %s is inside a clone: %s", work, settings.Root())
+	}
+
+	at := func(DoctorPlace) (Doctor, Setup) {
+		return doctor.New(stubServer{}, stubInstall{dir: filepath.Join(home, "comfy")}, stubPrograms{}), &fakeSetup{res: &provision.Result{}}
+	}
+	var out, errOut bytes.Buffer
+	code := RunDoctor(context.Background(), "doctor", nil, &out, &errOut, at)
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	noRepo := 0
+	for _, l := range lines {
+		if strings.HasPrefix(l, "FAIL  .mcp.json") {
+			t.Errorf("a FAIL line for .mcp.json outside a clone: %s", l)
+		}
+		if strings.Contains(l, "no horus repo") {
+			noRepo++
+			if strings.HasPrefix(l, "FAIL") {
+				t.Errorf("the no-repo line is a FAIL line: %s", l)
+			}
+		}
+	}
+	if noRepo != 1 {
+		t.Errorf("%d lines say that there is no horus repo, want 1:\n%s", noRepo, out.String())
+	}
+	if code != 0 || !strings.HasSuffix(out.String(), "All checks passed.\n") {
+		t.Errorf("exit %d, want 0 and All checks passed.:\n%s", code, out.String())
 	}
 }

@@ -86,6 +86,21 @@ folders, and a clone, outside the three folders.
 folder of ComfyUI on macOS. Clone the repo into another folder, for example
 `~/src/horus`.
 
+### The install folder and the repo root
+
+In a clone, `horus doctor` also checks that the ComfyUI install folder and the
+repo root do not overlap. They overlap when they are the same folder, or when
+one is inside the other. A clone in `~/horus` on macOS does this, because the
+default install folder is `~/horus`. In that case it prints one line like this:
+
+```
+WARN  folders overlap - the install folder /Users/you/horus and the repo root /Users/you/horus overlap: the install folder is the repo root or inside it. Fix: set HORUS_COMFYUI_DIR to a folder outside the repo, or clone the repo into another folder.
+```
+
+A `WARN` line does not change the exit code. To remove it, set
+`HORUS_COMFYUI_DIR` to a folder outside the repo, or clone the repo into
+another folder.
+
 ## Prerequisites
 
 Check each item before step 0. A developer of this repo needs more: see
@@ -453,6 +468,15 @@ horus doctor -workflow it-illustration -quick     # also the size of each model 
 horus doctor -workflow vi-speech                  # the speech venv, ffmpeg, ffprobe and each model file; no ComfyUI check
 horus setup it-illustration                       # what this machine still needs for the workflow (changes nothing)
 ```
+
+Outside a clone, `horus doctor` prints one line that says there is no horus
+repo, so the checks of comfy-mcp and `.mcp.json` do not apply:
+
+```
+PASS  horus repo - no horus repo here (no HORUS_ROOT, and the current folder is not in a clone), so the checks of comfy-mcp and .mcp.json do not apply
+```
+
+That line is not a `FAIL` line.
 
 `horus doctor` exits with code 0 only if no check fails. With `-workflow` it
 reads all 11 GB of the model files: in the Mac test run (Apple M4) that took

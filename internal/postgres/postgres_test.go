@@ -2,6 +2,7 @@ package postgres_test
 
 import (
 	"context"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -282,8 +283,10 @@ func TestStubNoSkipLocked(t *testing.T) {
 	release()
 
 	got := <-result
-	if len(got) == 0 || !strings.Contains(got[0], "came 2 times, want 1") {
-		t.Errorf("a claim without SKIP LOCKED: the failures %q, want a message that came 2 times", got)
+	// A message that comes 2 or more times proves that two consumers share it.
+	// The visibility time (1 s) can also give it a third time before the ack.
+	if len(got) == 0 || !cameAgain.MatchString(got[0]) {
+		t.Errorf("a claim without SKIP LOCKED: the failures %q, want a message that came 2 or more times", got)
 	}
 }
 
@@ -418,3 +421,6 @@ WHERE datname = current_database() AND query = 'LISTEN horus_events'`)
 		}
 	}
 }
+
+// cameAgain matches the failure of a message that came 2 or more times.
+var cameAgain = regexp.MustCompile(`came ([2-9]|[1-9][0-9]+) times, want 1`)

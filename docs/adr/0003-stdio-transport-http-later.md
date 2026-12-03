@@ -1,6 +1,6 @@
 # 0003. Use the stdio transport. The HTTP transport comes later
 
-- **Status:** Accepted; "horus has no daemon" is superseded by 0025, and "the only transport" by 0030
+- **Status:** Accepted; "horus has no daemon" is superseded by 0025, and "the only transport" by 0030, and "binds 127.0.0.1" by 0045 for the LAN listener
 - **Date:** 2026-11-15
 - **Deciders:** the owner
 - **Old ids in issue #4:** D2, D3, D55, risks R6 and R7

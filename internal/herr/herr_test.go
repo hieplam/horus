@@ -8,10 +8,6 @@ import (
 	"testing"
 )
 
-// allowedNextStep is the one difference from the golden table: a next_step that
-// named a .ps1 script names the horus subcommand.
-var allowedNextStep = strings.NewReplacer("scripts/start-comfyui.ps1", "horus start-comfyui")
-
 type goldenRow struct {
 	Code      string `json:"code"`
 	Retryable bool   `json:"retryable"`
@@ -79,7 +75,7 @@ func TestCodesMatchPython(t *testing.T) {
 		if goRow.ActionBy != py.ActionBy {
 			t.Errorf("%s: action_by %s, Python %s", py.Code, goRow.ActionBy, py.ActionBy)
 		}
-		if want := allowedNextStep.Replace(py.NextStep); goRow.NextStep != want {
+		if want := py.NextStep; goRow.NextStep != want {
 			t.Errorf("%s: next_step\n got %q\nwant %q", py.Code, goRow.NextStep, want)
 		}
 		if strings.Contains(goRow.NextStep, ".ps1") {
@@ -156,5 +152,17 @@ func TestTableJSON(t *testing.T) {
 	text := string(TableJSON())
 	if strings.Index(text, `"INVALID_ARGUMENT"`) > strings.Index(text, `"INTERNAL"`) {
 		t.Fatal("codes are not in table order")
+	}
+}
+
+// TestNextStepNeedsNoClone: a machine with only the horus program has no horus
+// repo and no docs folder, so no next_step sends the user there.
+func TestNextStepNeedsNoClone(t *testing.T) {
+	for _, s := range Codes {
+		for _, bad := range []string{"horus repo", "docs/setup.md", ".ps1"} {
+			if strings.Contains(s.NextStep, bad) {
+				t.Errorf("%s: next_step names %q: %q", s.Code, bad, s.NextStep)
+			}
+		}
 	}
 }

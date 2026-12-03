@@ -444,11 +444,11 @@ The single source is the Go package `internal/herr`. It has 25 codes. `horus err
 | `SETUP_CONFIRMATION_REQUIRED` | no | human | Show each step in `details.steps` to the user. When the user agrees, call `install_workflow` again with `accept_setup=true`. |
 | `CONFIRMATION_REQUIRED` | no | human | Show the plan in `details.files` to the user. When the user agrees, call again with `confirm=true`. |
 | `OUTPUT_EXISTS` | no | caller | Pass another `out_path`, or pass `overwrite=true`. |
-| `BACKEND_UNAVAILABLE` | yes | human | ComfyUI does not answer and horus could not start it. The user runs `horus start-comfyui` and reads [`setup.md`](setup.md). |
-| `BACKEND_NOT_INSTALLED` | no | human | The user sets up horus on this PC: [`setup.md`](setup.md). |
+| `BACKEND_UNAVAILABLE` | yes | human | ComfyUI does not answer and horus could not start it. The user runs `horus start-comfyui`, then the caller calls again. |
+| `BACKEND_NOT_INSTALLED` | no | human | The caller calls `install_workflow`, which shows the setup steps and asks the user for consent. Or the user runs `horus setup <workflow> -yes`. |
 | `BACKEND_RESTART_REQUIRED` | yes | human | ComfyUI must restart to see new model files. The user restarts it, then the caller calls again. |
 | `NODE_PACK_MISSING` | no | human | ComfyUI lacks a custom node pack that the workflow needs (`details.missing`). The user installs it. |
-| `HF_TOKEN_INVALID` | no | human | Hugging Face answered HTTP 401. The user puts a valid Read token in `HF_TOKEN` in `.env`. |
+| `HF_TOKEN_INVALID` | no | human | Hugging Face answered HTTP 401. The user puts a valid Read token in `HF_TOKEN` in `<home>/horus/.env` (`<home>` is `%USERPROFILE%` on Windows and `~` on macOS), or in the `.env` of the repo when horus runs in a clone. |
 | `LICENSE_NOT_ACCEPTED` | no | human | Hugging Face answered HTTP 403. The user opens `details.license_url` and accepts the license. |
 | `DISK_FULL` | no | human | Not enough free disk space. The user frees space. |
 | `FILE_CONFLICT` | no | human | A different file with the same name is on disk (`details.path`). horus never overwrites or deletes it. The user moves or deletes it. |

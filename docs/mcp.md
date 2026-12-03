@@ -1091,8 +1091,8 @@ failure of the worker, the test starts the server two more times, with the
 fake worker in the modes `die` and `error`.
 
 It ends with `contract: N of M passed` and exits 0 only when all pass. The total
-M is 41 server checks of the image tools, the kind and the code table, plus 16 speech checks,
-plus 7 checks of the speech setup, the install and the uninstall, plus 2 for each shipped workflow (68 with the 2 shipped workflows). The second check of a workflow depends on its
+M is 42 server checks of the image tools, the kind and the code table, plus 16 speech checks,
+plus 7 checks of the speech setup, the install and the uninstall, plus 2 for each shipped workflow (69 with the 2 shipped workflows). The second check of a workflow depends on its
 kind: an image workflow has no style words in its graph, and a speech workflow
 has no graph, no subject and no output. `--report <file>` also writes each
 check, and the answers of the server to the speech checks, as JSON. The goal
@@ -1141,7 +1141,7 @@ The fake answers with HTTP/1.1, and keeps a connection open for the next
 request. With HTTP/1.0, some requests that a container sends through
 `host.docker.internal` hang until their time limit.
 
-Each run on the stack has 37 checks, over stdio and over HTTP. Two checks
+Each run on the stack has 38 checks, over stdio and over HTTP. Two checks
 are new. **The stack ran the call**: the PNG of `generate_image` is at the
 host path in the shared folder. The job row in `horus-db` is `succeeded`, it
 has the id of a worker, and its `backend_job_id` is the id of the job that the
@@ -1151,6 +1151,12 @@ and fails this check. **The stack mounts the models folder of the test**: a
 marker file that the test writes into `--models-dir` can be read in
 `<name>-api` at `HORUS_MODELS_DIR`. Without it, the test deletes no model file
 and fails the uninstall checks.
+
+The check of `download_url` depends on the transport. Over HTTP (`--http`),
+`download_url` must be `http://<host of --http>/files/<job_id>`, and a `GET`
+with the token must give the PNG of the call, byte for byte (the same
+SHA-256). Over stdio, `download_url` must be in the result, with the value
+`null`.
 
 The install and uninstall checks are the same on the host and on the stack.
 One of them removes one stand-in model file: `list_workflows` then shows

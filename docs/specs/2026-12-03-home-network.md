@@ -8,6 +8,23 @@ and
 This work builds on the stack of
 [`2026-11-19-job-queue.md`](2026-11-19-job-queue.md), whose suite is frozen.
 
+> **Record of a finished phase.** All 4 goal rows passed on 2026-12-04 on
+> `main` at commit 847a84b, on the PC, with the real stack and the real
+> ComfyUI. The real stack is open to the home network: the LAN listener
+> answers on `0.0.0.0:8191`. The test on the Mac is not done. The owner said on
+> 2026-12-04: "no need i test it later assume it work"
+> ([the decision](https://github.com/hieplam/horus/issues/284#issuecomment-7387334007)),
+> so the owner does the test later, with release `v0.1.10` and the steps of
+> [`docs/setup.md`](../setup.md#serve-the-home-network). No agent has seen an
+> image made for the Mac. The loop added 3 issues to the epic:
+> [#286](https://github.com/hieplam/horus/issues/286),
+> [#292](https://github.com/hieplam/horus/issues/292) and
+> [#295](https://github.com/hieplam/horus/issues/295). One follow-up is outside
+> the epic: [#294](https://github.com/hieplam/horus/issues/294). A problem that
+> the test on the Mac finds becomes a new issue. The suite
+> `goals/2026-12-03-home-network/` is frozen: nobody edits it. A change to this
+> work gets a new spec and a new suite.
+
 ## What this work delivers
 
 The PC has the GPU, and the stack of horus runs on it. Another device of the

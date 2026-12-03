@@ -19,6 +19,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -260,7 +261,7 @@ func openSession(url, token string) (*mcpSession, error) {
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("no HTTP answer: %w", err)
+		return nil, fmt.Errorf("no HTTP answer: %w", withoutURL(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -280,7 +281,7 @@ func openSession(url, token string) (*mcpSession, error) {
 	}
 	resp2, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("notifications/initialized: no HTTP answer: %w", err)
+		return nil, fmt.Errorf("notifications/initialized: no HTTP answer: %w", withoutURL(err))
 	}
 	resp2.Body.Close()
 	if resp2.StatusCode != http.StatusAccepted {
@@ -299,7 +300,7 @@ func (s *mcpSession) request(method string, params any) (json.RawMessage, error)
 	}
 	resp, err := (&http.Client{Timeout: 60 * time.Second}).Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("%s: no HTTP answer: %w", method, err)
+		return nil, fmt.Errorf("%s: no HTTP answer: %w", method, withoutURL(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -320,4 +321,14 @@ func (s *mcpSession) close() {
 	if resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req); err == nil {
 		resp.Body.Close()
 	}
+}
+
+// withoutURL gives the cause of an error of http.Client without the URL of
+// the request, so that no output of the suite has the LAN address.
+func withoutURL(err error) error {
+	var u *url.Error
+	if errors.As(err, &u) {
+		return fmt.Errorf("%s: %w", u.Op, u.Err)
+	}
+	return err
 }

@@ -36,39 +36,32 @@ the PC. Without the new settings, horus behaves as today.
 - **Download route:** `GET /files/<job id>` on both listeners. It sends the PNG of one job that succeeded.
 - **`download_url`:** a new field of the result of `generate_image`: the URL of the download route for the job. It is `null` when the call did not come over HTTP.
 - **Other device:** a machine of the home network that is not the PC.
+- **Real stack:** the stack `horus` of the owner on the PC, with the ComfyUI of the owner on port 8188. The goal suite tests the real stack.
 
 ## Ratified goal (owner, 2026-12-03)
 
 | Row | Outcome | Oracle | Threshold | Ratchet |
 |---|---|---|---|---|
-| `lan-session` | An agent on another device uses horus at the LAN address of the PC: the same tools and the same results as on the PC. | End-to-end run on the test stack `horus_test` with the fake ComfyUI and the LAN listener open: `tests/mcp_contract.py --http http://<LAN address>:<LAN port>/mcp`. | All checks pass | Contract checks that pass at the LAN address: 0 → all |
-| `lan-guard` | On the home network, only a client with the token and a listed host gets in, and the Horus UI is never served there. Without the new settings, the home network gets no answer. | End-to-end run on the test stack: one connection to the LAN address with the default settings, then 7 requests to the open LAN listener: no token, a wrong token, a host that is not listed, a foreign `Origin`, the Horus UI, the Horus UI with the header `Host: 127.0.0.1:<port>`, and a right request. | No answer, then 401, 401, 403, 403, 404, 404, 200 | Requests with the right answer: 0 → 8 |
-| `png-to-client` | An agent on another device gets the PNG on its own disk, byte for byte the file that horus wrote on the PC. | End-to-end run on the test stack: `generate_image` over the LAN listener, then `GET download_url` with the token into a scratch folder, then the SHA-256 of both files. Then 4 bad downloads: no token, an unknown job id, a job id with path characters, and a job that did not succeed. | The same SHA-256. 4 of 4 bad downloads refused, with no byte of a PNG. | PNG files that reach a client through the download route: 0 → 1 |
+| `lan-session` | An agent on another device uses horus at the LAN address of the PC: the same tools and the same results as on the PC. | End-to-end run on the real stack with the LAN listener open: the suite sends `tools/list`, `list_workflows` and `describe_workflow` of `it-illustration` to the main listener and to the LAN address, and compares the answers. | The 3 answers are equal on both listeners | Answers that are equal at the LAN address: 0 → 3 |
+| `lan-guard` | On the home network, only a client with the token and a listed host gets in, and the Horus UI is never served there. Without the new settings, the home network gets no answer. | `docker compose config` without `HORUS_API_LAN_BIND`, then 7 requests to the LAN listener of the real stack: no token, a wrong token, a host that is not listed, a foreign `Origin`, the Horus UI, the Horus UI with the header `Host: 127.0.0.1:<port>`, and a right request. | The LAN port is published on `127.0.0.1` only. Then 401, 401, 403, 403, 404, 404, 200. | Checks with the right result: 0 → 8 |
+| `png-to-client` | An agent on another device gets the PNG on its own disk, byte for byte the file that horus wrote on the PC. | End-to-end run on the real stack with the real ComfyUI: `generate_image` of `it-illustration` over the LAN listener, then `GET download_url` with the token into a scratch folder, then the SHA-256 of both files. Then 4 bad downloads: no token, an unknown job id, a job id with path characters, and a job that has not succeeded (for example a job that still runs). | The same SHA-256. 4 of 4 bad downloads refused, with no byte of a PNG. | PNG files that reach a client through the download route: 0 → 1 |
 | `register-remote` | On another device, one horus command adds horus at a LAN URL to Claude Code or Codex. The config names the variable of the token, never the token. | A Go test of `horus register -http -url` with a fake `claude` and a fake `codex` that record their arguments. | The exact argument list of both clients. A URL with a user part, a query or a fragment is refused. | Clients that register a LAN URL: 0 → 2 |
-| `mac-real-run` | Claude Code on the Mac makes one image with the GPU of the PC and opens the PNG on the Mac. | A real `claude -p` session on the Mac, with horus registered by `horus register -http -url`. The row test runs on the Mac and checks the file. | 1 valid PNG on the Mac disk, with the SHA-256 of a second download from `download_url`. The agent describes the image. | Images made for the Mac: 0 → 1 |
 
-The LAN address of a test is the address of the default route of the PC, or
-`HORUS_TEST_LAN_ADDR` when it is set. A test reaches the LAN listener at that
-address from the PC itself, so it needs no second machine. The row
-`mac-real-run` is the only row that needs the Mac: on another system its test
-calls `t.Skip` and names what it needs.
+The suite tests the real stack of the PC from the outside:
 
-**Done** means: the rows `lan-session`, `lan-guard`, `png-to-client` and
-`register-remote` pass from
-`go test -tags goal -v ./goals/2026-12-03-home-network` on the PC. The row
-`mac-real-run` passes from the same command on the Mac. Two agent acceptances
-find no open defect:
+- It reads the token with `docker exec horus-api printenv HORUS_API_TOKEN`, and it never prints the token.
+- The LAN address is the address of the default route of the PC, or `HORUS_TEST_LAN_ADDR` when it is set. The suite reaches the LAN listener at that address from the PC itself, so it needs no second machine.
+- The row `png-to-client` needs the ComfyUI on port 8188. When that ComfyUI does not answer, the suite starts it with `horus start-comfyui`, and stops it with `horus stop-comfyui` at the end.
 
-- On the PC: the stack `horus` with the LAN listener open and a second
-  ComfyUI on port 8189. A real `claude -p` session at the LAN address calls
-  `list_workflows` and `generate_image`, and downloads the PNG. The Horus UI
-  is not served on the LAN listener.
-- On the Mac: a real `claude -p` session makes one image and opens it, with
-  the steps of `docs/setup.md` only.
+**Done** means:
 
-After this ratification, the owner is not asked to verify or decide anything.
-A finding becomes an issue that blocks the task that it threatens. The owner
-does only the steps that need a person: see [The steps of the owner](#the-steps-of-the-owner).
+1. The 4 rows pass from `go test -tags goal -v ./goals/2026-12-03-home-network` on `main`, on the PC.
+2. The real stack stays open to the home network, with the settings of this spec.
+3. The owner accepts the result on the Mac: Claude Code on the Mac makes one image with the GPU of the PC, and the PNG opens on the Mac. The owner writes the result as a comment on the last task issue.
+
+After this ratification, the owner does only the steps of
+[The steps of the owner](#the-steps-of-the-owner). One of them is the test on
+the Mac. A finding becomes an issue that blocks the task that it threatens.
 
 ## The design
 
@@ -203,24 +196,34 @@ documents the 3 new settings.
 
 ### The steps of the owner
 
-Only these steps need a person. Only the task of the acceptance on the Mac
-waits for them:
+Only these steps need a person. Only the last task of the epic waits for them.
 
-1. Add one inbound rule to the Windows firewall of the PC, for TCP on
+On the PC:
+
+1. Add one inbound rule to the Windows firewall, for TCP on
    `HORUS_API_LAN_PORT`, the Private profile only. This needs an
-   administrator.
-2. Put the value of `HORUS_API_TOKEN` into the environment of the user on
-   the Mac. The token is a secret.
-3. Give the PC a DHCP reservation in the router, so that its LAN address does
-   not change. This step is a recommendation.
-4. Start the loop prompt on the Mac.
+   administrator. `docs/setup.md` gives the command.
+2. Recommended: give the PC a DHCP reservation in the router, so that its LAN
+   address does not change.
+
+On the Mac:
+
+3. Install a horus with `register -url`: the install line of the README, or
+   `go install ./cmd/horus` in the clone.
+4. Put the value of `HORUS_API_TOKEN` of the `.env` of the PC into the
+   environment of the user, with the command of `docs/setup.md`. The token
+   never goes on a command line.
+5. Run `horus register -http -url http://<LAN address of the PC>:8191/mcp`,
+   then start `claude` again.
+6. Ask Claude Code for one image. Check that the PNG opens on the Mac.
+7. Write the result as a comment on the last task issue of the epic.
 
 ## Scope
 
 - In: the LAN listener, `HORUS_API_LAN_BIND`, `HORUS_API_LAN_PORT`,
   `HORUS_API_HOSTS`, the download route, `download_url`,
-  `horus register -http -url`, the docs, the goal suite, an acceptance on the
-  PC and on the Mac.
+  `horus register -http -url`, the docs, the goal suite, and the test of the
+  owner on the Mac.
 - Out, each one a follow-up outside the epic:
   - HTTPS on the home network;
   - access from outside the home network, for example through Tailscale;
@@ -234,17 +237,17 @@ waits for them:
 
 ## Standing rules
 
-- The ComfyUI of the owner on port 8188 gets no job from a test and is never
-  stopped. A test points the stack at the fake ComfyUI, or at a second ComfyUI
-  on the host on port 8189.
-- A GPU run first reads `nvidia-smi` and the queue of the ComfyUI of the owner,
-  and it waits while that ComfyUI runs a job.
+- The tests use the real stack `horus` and the ComfyUI of the owner on port
+  8188. Only one task at a time uses the real stack.
+- A task that changes the stack rebuilds the real stack with the code of its
+  branch (`docker compose up -d --build --wait`) to run the rows. After the
+  merge, it rebuilds the real stack from `main`.
+- When the ComfyUI on port 8188 does not answer, start it with
+  `horus start-comfyui`. Stop only a ComfyUI that the task started, with
+  `horus stop-comfyui`.
 - The model files are never deleted, moved or downloaded.
-- A test stack uses the compose project name `horus_test`, its own volumes,
-  and the ports 18190 and 18191. A test never stops a container that it did
-  not start.
-- Only the acceptance tasks start the stack `horus`. They set its LAN
-  settings, and the settings stay after the epic.
+- The token is never printed, written to a log, put on a command line or put
+  in a URL.
 - A test never changes the Windows firewall, the router or the environment of
   the user.
 - The repository, the issues and the pull requests hold no real LAN address,

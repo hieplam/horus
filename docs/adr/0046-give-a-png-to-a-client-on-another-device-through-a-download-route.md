@@ -7,7 +7,7 @@
 ## Context
 
 The spec: [`2026-12-03-home-network.md`](../specs/2026-12-03-home-network.md),
-the goal rows `png-to-client` and `mac-real-run`.
+the goal row `png-to-client` and the test of the owner on the Mac.
 
 - In the stack, `generate_image` returns a host path of the PC
   ([ADR 0039](0039-generate-image-in-the-stack-uses-shared-folders-of-host-paths.md)).

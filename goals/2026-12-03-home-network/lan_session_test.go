@@ -60,7 +60,7 @@ func TestLanSession(t *testing.T) {
 			t.Errorf("%s at the LAN address: %v", r.name, err)
 			continue
 		}
-		a, b := canonical(t, onMain), canonical(t, onLAN)
+		a, b := sortedJSON(t, onMain), sortedJSON(t, onLAN)
 		if !bytes.Equal(a, b) {
 			at := 0
 			for at < min(len(a), len(b)) && a[at] == b[at] {
@@ -75,8 +75,8 @@ func TestLanSession(t *testing.T) {
 	t.Logf("answers that are equal at the LAN address: %d of %d", equal, len(requests))
 }
 
-// canonical gives raw as JSON with the keys of each object in order.
-func canonical(t *testing.T, raw json.RawMessage) []byte {
+// sortedJSON gives raw as JSON with the keys of each object in order.
+func sortedJSON(t *testing.T, raw json.RawMessage) []byte {
 	t.Helper()
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()

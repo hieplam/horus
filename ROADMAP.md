@@ -60,6 +60,24 @@ queue and one worker, so ComfyUI never gets more jobs than the worker has
 slots. horus serves only when its 4 dependencies are up. Agents connect over
 stdio or over HTTP. A read-only page, the Horus UI, shows the queue.
 
+## Now: horus serves the home network
+
+[Epic #277](https://github.com/hieplam/horus/issues/277), spec
+[`2026-12-03-home-network.md`](docs/specs/2026-12-03-home-network.md). An agent
+on another device of the home network, for example a Mac that is too weak to
+make images, uses horus on the PC
+([how to set it up](docs/setup.md#serve-the-home-network)).
+
+- `horus api` has a second listener, the LAN listener, on port 8191. It serves
+  only `/mcp` and the download route, never the Horus UI. It accepts only the
+  host names of `HORUS_API_HOSTS` and the bearer token of `HORUS_API_TOKEN`.
+  `compose.yaml` publishes it on `127.0.0.1` until `HORUS_API_LAN_BIND=0.0.0.0`
+  opens it.
+- The result of `generate_image` has `download_url`. The agent downloads the
+  PNG from `GET /files/<job id>` to its own disk.
+- `horus register -http -url http://<LAN address of the PC>:8191/mcp` adds
+  horus at the LAN address to Claude Code or Codex.
+
 ## Later
 
 - **`generate_speech` through the job queue.** The stack makes images only

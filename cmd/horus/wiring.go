@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/hieplam/horus/internal/backend"
@@ -423,9 +424,12 @@ const readyEvery = 5 * time.Second
 // runAPI is horus api: the HTTP server of horus-api on listen until ctx ends:
 // /mcp (internal/mcpserver: the MCP tools over Streamable HTTP, with the
 // bearer token of HORUS_API_TOKEN), and the routes of internal/webui (the
-// Horus UI, /readyz and /livez). It writes one log line when it starts, when
-// the readiness changes, and when it stops. The log never has the token.
-func runAPI(ctx context.Context, listen string, out io.Writer) error {
+// Horus UI, /readyz and /livez). With lanListen, a second server, the LAN
+// listener (ADR 0045), serves only /mcp to the home network, with the checks
+// of HORUS_API_HOSTS and HORUS_API_LAN_PORT. It writes one log line when it
+// starts, one for the LAN listener, one when the readiness changes, and one
+// when it stops. The log never has the token.
+func runAPI(ctx context.Context, listen, lanListen string, out io.Writer) error {
 	if settings.DatabaseURL() == "" {
 		return errors.New("HORUS_DATABASE_URL is not set: horus api serves horus in the stack (docs/setup.md#run-horus-as-a-stack)")
 	}
@@ -440,6 +444,12 @@ func runAPI(ctx context.Context, listen string, out io.Writer) error {
 	limit, err := settings.GenerateTimeout()
 	if err != nil {
 		return err
+	}
+	lan := mcpserver.LANConfig{Hosts: settings.APIHosts()}
+	if lanListen != "" {
+		if lan.Port, err = settings.APILANPort(); err != nil {
+			return err
+		}
 	}
 	opts, stack, done, err := stackParts(ctx, "")
 	if err != nil {
@@ -469,24 +479,49 @@ func runAPI(ctx context.Context, listen string, out io.Writer) error {
 			Paths: opts.Queue.Paths},
 	}))
 	// Each request ends when ctx ends, so that a stream of events does not
-	// hold the stop, and a call of /mcp cancels its job. The server has no
+	// hold the stop, and a call of /mcp cancels its job. The servers have no
 	// write time limit: a call of generate_image holds its POST open for
 	// minutes.
-	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
+	newServer := func(h http.Handler) *http.Server {
+		return &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
+	}
+	type server struct {
+		srv *http.Server
+		ln  net.Listener
+	}
+	servers := []server{{newServer(mux), ln}}
+	lanAddr := ""
+	if lanListen != "" {
+		lln, err := net.Listen("tcp", lanListen)
+		if err != nil {
+			ln.Close()
+			return err
+		}
+		lanAddr = lln.Addr().String()
+		lanMCP := mcpserver.NewHTTP(stackImages(), setup, opts, mcpserver.HTTPConfig{Token: token, LAN: &lan})
+		servers = append(servers, server{newServer(lanRoutes(lanMCP)), lln})
+	}
 	fmt.Fprintf(out, "horus api: serves /mcp, the Horus UI, /readyz and /livez on http://%s\n", ln.Addr())
 	if token == "" {
 		fmt.Fprintf(out, "horus api: %s is not set, so /mcp refuses each request with 401. Set it in the .env of the stack, then run docker compose up -d\n", settings.APITokenVar)
 	} else {
 		fmt.Fprintf(out, "horus api: /mcp needs the bearer token of %s\n", settings.APITokenVar)
 	}
-	errc := make(chan error, 1)
-	go func() { errc <- srv.Serve(ln) }()
+	fmt.Fprintln(out, lanLine(lanAddr, lan, token != ""))
+	errc := make(chan error, len(servers))
+	for _, s := range servers {
+		go func() { errc <- s.srv.Serve(s.ln) }()
+	}
 	tick := time.NewTicker(readyEvery)
 	defer tick.Stop()
 	last := ""
 	for {
 		select {
 		case err := <-errc:
+			// One server stopped: stop the other one too.
+			for _, s := range servers {
+				_ = s.srv.Close()
+			}
 			return err
 		case <-tick.C:
 			r := stack.Ready(ctx)
@@ -501,7 +536,41 @@ func runAPI(ctx context.Context, listen string, out io.Writer) error {
 	}
 	sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	err = srv.Shutdown(sctx)
+	for _, s := range servers {
+		err = errors.Join(err, s.srv.Shutdown(sctx))
+	}
 	fmt.Fprintln(out, "horus api: stopped")
 	return err
+}
+
+// lanRoutes gives the routes of the LAN listener (ADR 0045): only /mcp. Each
+// other path gets 404, so no Host header reaches the Horus UI, /api/summary,
+// /api/events, /readyz or /livez from the home network.
+func lanRoutes(mcp http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/mcp" {
+			http.NotFound(w, r)
+			return
+		}
+		mcp.ServeHTTP(w, r)
+	})
+}
+
+// lanLine is the log line of the LAN listener at the start of horus api: its
+// address (empty: no LAN listener), its listed hosts and its port, and
+// whether the token is set. It never has the token.
+func lanLine(addr string, lan mcpserver.LANConfig, tokenSet bool) string {
+	if addr == "" {
+		return "horus api: no LAN listener, because horus api got no -lan-listen"
+	}
+	token := settings.APITokenVar + " is set"
+	if !tokenSet {
+		token = settings.APITokenVar + " is not set, so it refuses each request with 401"
+	}
+	if len(lan.Hosts) == 0 {
+		return fmt.Sprintf("horus api: the LAN listener on http://%s refuses each request with 403, because %s is empty; %s",
+			addr, settings.APIHostsVar, token)
+	}
+	return fmt.Sprintf("horus api: the LAN listener serves only /mcp on http://%s, to the Host <name>:%d for the names of %s: %s; %s",
+		addr, lan.Port, settings.APIHostsVar, strings.Join(lan.Hosts, ", "), token)
 }

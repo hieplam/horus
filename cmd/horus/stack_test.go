@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/hieplam/horus/internal/jobdata"
+	"github.com/hieplam/horus/internal/mcpserver"
 	"github.com/hieplam/horus/internal/postgres/pgtest"
 	"github.com/hieplam/horus/internal/settings"
 )
@@ -55,7 +56,7 @@ func TestReadinessOnPostgres(t *testing.T) {
 	defer stopAPI()
 	var alog lockedBuffer
 	apiDone := make(chan error, 1)
-	go func() { apiDone <- runAPI(actx, addr, &alog) }()
+	go func() { apiDone <- runAPI(actx, addr, "", &alog) }()
 
 	stack, done := stackOf(context.Background(), localAPI())
 	defer done()
@@ -128,7 +129,7 @@ func TestAPIServesMCP(t *testing.T) {
 		actx, stopAPI := context.WithCancel(context.Background())
 		var alog lockedBuffer
 		apiDone := make(chan error, 1)
-		go func() { apiDone <- runAPI(actx, addr, &alog) }()
+		go func() { apiDone <- runAPI(actx, addr, "", &alog) }()
 
 		initialize := func(bearer string) (int, string) {
 			body := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}`
@@ -200,7 +201,138 @@ func TestReadyWithoutTheDatabase(t *testing.T) {
 		t.Errorf("no HORUS_DATABASE_URL: %+v", r.Checks)
 	}
 	var out bytes.Buffer
-	if err := runAPI(context.Background(), "127.0.0.1:0", &out); err == nil || !strings.Contains(err.Error(), "HORUS_DATABASE_URL is not set") {
+	if err := runAPI(context.Background(), "127.0.0.1:0", "", &out); err == nil || !strings.Contains(err.Error(), "HORUS_DATABASE_URL is not set") {
 		t.Errorf("horus api without HORUS_DATABASE_URL: %v", err)
+	}
+}
+
+// TestAPIServesLAN: with -lan-listen, horus api serves a second listener
+// that has only /mcp (ADR 0045). /mcp there answers only to a listed host
+// and the LAN port, with the token. Each other path gets 404, also with the
+// Host header of the main listener. The main listener does not change. The
+// log names the LAN listener and its listed hosts, and never has the token.
+// With an empty HORUS_API_HOSTS, the LAN listener refuses each request with
+// 403, and the text and the log name the setting.
+func TestAPIServesLAN(t *testing.T) {
+	pgtest.Need(t)
+	url := pgtest.URL(t)
+	imageEnv(t)
+	token := rand.Text()
+	for _, hosts := range []string{"192.168.1.20, horus-pc.lan", ""} {
+		addr, lanAddr := freeAddr(t), freeAddr(t)
+		mainPort, lanPort := strings.Split(addr, ":")[1], strings.Split(lanAddr, ":")[1]
+		t.Setenv("HORUS_DATABASE_URL", url)
+		t.Setenv("HORUS_API_PORT", mainPort)
+		t.Setenv("HORUS_API_LAN_PORT", lanPort)
+		t.Setenv("HORUS_API_HOSTS", hosts)
+		t.Setenv("HORUS_API_TOKEN", token)
+		settings.Reset()
+		wctx, stopWorker := context.WithCancel(context.Background())
+		workerDone := make(chan error, 1)
+		go func() { workerDone <- runWorker(wctx, io.Discard) }()
+		actx, stopAPI := context.WithCancel(context.Background())
+		var alog lockedBuffer
+		apiDone := make(chan error, 1)
+		go func() { apiDone <- runAPI(actx, addr, lanAddr, &alog) }()
+
+		// send makes one request to the server at server, with the Host
+		// header host. A POST is initialize.
+		send := func(method, server, path, host, bearer string) (int, string) {
+			var body io.Reader
+			if method == http.MethodPost {
+				body = strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}`)
+			}
+			req, err := http.NewRequest(method, "http://"+server+path, body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Host = host
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept", "application/json, text/event-stream")
+			if bearer != "" {
+				req.Header.Set("Authorization", "Bearer "+bearer)
+			}
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				return 0, err.Error()
+			}
+			defer resp.Body.Close()
+			b, _ := io.ReadAll(resp.Body)
+			return resp.StatusCode, string(b)
+		}
+		listed := "192.168.1.20:" + lanPort
+		if hosts != "" {
+			eventually(t, "the LAN listener answers initialize with 200", 15*time.Second, func() bool {
+				code, _ := send(http.MethodPost, lanAddr, "/mcp", listed, token)
+				return code == http.StatusOK
+			})
+			for _, c := range []struct {
+				name, method, path, host, bearer string
+				want                             int
+			}{
+				{"the right request", http.MethodPost, "/mcp", listed, token, http.StatusOK},
+				{"the second listed host", http.MethodPost, "/mcp", "horus-pc.lan:" + lanPort, token, http.StatusOK},
+				{"no token", http.MethodPost, "/mcp", listed, "", http.StatusUnauthorized},
+				{"a host that is not listed", http.MethodPost, "/mcp", "evil.example:" + lanPort, token, http.StatusForbidden},
+				{"the Host of the main listener on /mcp", http.MethodPost, "/mcp", "127.0.0.1:" + mainPort, token, http.StatusForbidden},
+				{"the Horus UI", http.MethodGet, "/", listed, token, http.StatusNotFound},
+				{"the Horus UI with the Host of the main listener", http.MethodGet, "/", "127.0.0.1:" + mainPort, token, http.StatusNotFound},
+				{"the summary of the page", http.MethodGet, "/api/summary", "127.0.0.1:" + mainPort, token, http.StatusNotFound},
+				{"the events of the page", http.MethodGet, "/api/events", "127.0.0.1:" + mainPort, token, http.StatusNotFound},
+				{"readyz", http.MethodGet, "/readyz", listed, token, http.StatusNotFound},
+				{"livez", http.MethodGet, "/livez", listed, token, http.StatusNotFound},
+				{"a path under /mcp", http.MethodPost, "/mcp/", listed, token, http.StatusNotFound},
+			} {
+				if code, body := send(c.method, lanAddr, c.path, c.host, c.bearer); code != c.want {
+					t.Errorf("LAN listener, %s: %d %.200s, want %d", c.name, code, body, c.want)
+				}
+			}
+			// The main listener does not change: the Horus UI, and no LAN
+			// host on /mcp.
+			if code, _ := send(http.MethodGet, addr, "/", "127.0.0.1:"+mainPort, ""); code != http.StatusOK {
+				t.Errorf("main listener, the Horus UI: %d, want 200", code)
+			}
+			if code, _ := send(http.MethodPost, addr, "/mcp", "192.168.1.20:"+mainPort, token); code != http.StatusForbidden {
+				t.Errorf("main listener, /mcp with a LAN host: %d, want 403", code)
+			}
+		} else {
+			eventually(t, "the LAN listener serves", 15*time.Second, func() bool {
+				code, _ := send(http.MethodPost, lanAddr, "/mcp", listed, token)
+				return code != 0
+			})
+			for _, host := range []string{listed, "127.0.0.1:" + lanPort} {
+				if code, body := send(http.MethodPost, lanAddr, "/mcp", host, token); code != http.StatusForbidden || !strings.Contains(body, "HORUS_API_HOSTS is empty") {
+					t.Errorf("an empty HORUS_API_HOSTS, Host %s: %d %s, want 403 that names HORUS_API_HOSTS", host, code, body)
+				}
+			}
+		}
+		stopAPI()
+		<-apiDone
+		stopWorker()
+		<-workerDone
+		log := alog.String()
+		wantLine := "horus api: the LAN listener serves only /mcp on http://" + lanAddr + ", to the Host <name>:" + lanPort +
+			" for the names of HORUS_API_HOSTS: 192.168.1.20, horus-pc.lan; HORUS_API_TOKEN is set"
+		if hosts == "" {
+			wantLine = "horus api: the LAN listener on http://" + lanAddr + " refuses each request with 403, because HORUS_API_HOSTS is empty; HORUS_API_TOKEN is set"
+		}
+		if !strings.Contains(log, wantLine+"\n") {
+			t.Errorf("the log of horus api has no line %q:\n%s", wantLine, log)
+		}
+		if strings.Contains(log, token) {
+			t.Error("the log of horus api has the token")
+		}
+	}
+}
+
+// TestLANLine: the log line of the LAN listener without -lan-listen, and
+// without the token. It never has the token.
+func TestLANLine(t *testing.T) {
+	if got := lanLine("", mcpserver.LANConfig{Hosts: []string{"192.168.1.20"}, Port: 8191}, true); got != "horus api: no LAN listener, because horus api got no -lan-listen" {
+		t.Errorf("no -lan-listen: %q", got)
+	}
+	got := lanLine("0.0.0.0:8191", mcpserver.LANConfig{Hosts: []string{"192.168.1.20"}, Port: 8191}, false)
+	if want := "horus api: the LAN listener serves only /mcp on http://0.0.0.0:8191, to the Host <name>:8191 for the names of HORUS_API_HOSTS: 192.168.1.20; HORUS_API_TOKEN is not set, so it refuses each request with 401"; got != want {
+		t.Errorf("no token:\n got %q\nwant %q", got, want)
 	}
 }

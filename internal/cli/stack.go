@@ -75,9 +75,9 @@ func Ready(ctx context.Context, args []string, out, errOut io.Writer, ready Read
 }
 
 // API is horus api: the main process of the container horus-api. serve runs
-// the HTTP server on the address listen until ctx ends, and writes its log
-// lines to out.
-func API(ctx context.Context, args []string, out, errOut io.Writer, serve func(ctx context.Context, listen string, out io.Writer) error) int {
+// the HTTP server on the address listen, and the LAN listener on lanListen
+// when it is not empty, until ctx ends, and writes its log lines to out.
+func API(ctx context.Context, args []string, out, errOut io.Writer, serve func(ctx context.Context, listen, lanListen string, out io.Writer) error) int {
 	fs := newFlags("horus api", errOut)
 	port, err := settings.APIPort()
 	if err != nil {
@@ -85,9 +85,11 @@ func API(ctx context.Context, args []string, out, errOut io.Writer, serve func(c
 		return 1
 	}
 	listen := fs.String("listen", "127.0.0.1:"+strconv.Itoa(port), "the address of the HTTP server. In the stack: 0.0.0.0:8190 in the container, and compose.yaml publishes it only on 127.0.0.1 of the host")
+	lanListen := fs.String("lan-listen", "", "the address of the LAN listener, which serves only /mcp to the home network. Empty: no LAN listener. "+
+		"In the stack: 0.0.0.0:<HORUS_API_LAN_PORT> in the container, and compose.yaml publishes it on HORUS_API_LAN_BIND of the host (default 127.0.0.1)")
 	fs.Usage = func() {
 		w := fs.Output()
-		fmt.Fprintln(w, "Usage: horus api [-listen <host:port>]")
+		fmt.Fprintln(w, "Usage: horus api [-listen <host:port>] [-lan-listen <host:port>]")
 		fmt.Fprintln(w, "")
 		fmt.Fprintln(w, "Serves the HTTP routes of horus in the stack, until Ctrl+C or a stop signal:")
 		fmt.Fprintln(w, "  /mcp              the 6 horus tools over Streamable HTTP (MCP), with the bearer token of HORUS_API_TOKEN")
@@ -100,6 +102,11 @@ func API(ctx context.Context, args []string, out, errOut io.Writer, serve func(c
 		fmt.Fprintln(w, "localhost:<port>, for the port of HORUS_API_PORT or of -listen. /mcp also refuses a foreign")
 		fmt.Fprintln(w, "Origin header (403), a request without the token (401), and a new session while horus is")
 		fmt.Fprintln(w, "not ready (503). Without HORUS_API_TOKEN, /mcp refuses each request.")
+		fmt.Fprintln(w, "")
+		fmt.Fprintln(w, "With -lan-listen, a second listener serves the home network: only /mcp, with the same")
+		fmt.Fprintln(w, "checks, and 404 for each other path. It answers only to the Host <name>:<HORUS_API_LAN_PORT>,")
+		fmt.Fprintln(w, "for a name of HORUS_API_HOSTS (names with , between them). Without HORUS_API_HOSTS, it")
+		fmt.Fprintln(w, "refuses each request with 403.")
 		fmt.Fprintln(w, "It needs HORUS_DATABASE_URL: the job store and the broker in Postgres.")
 		fmt.Fprintln(w, "")
 		fs.PrintDefaults()
@@ -111,7 +118,7 @@ func API(ctx context.Context, args []string, out, errOut io.Writer, serve func(c
 		fmt.Fprintf(errOut, "horus api: no arguments allowed, got %q\n", fs.Args())
 		return 2
 	}
-	if err := serve(ctx, *listen, out); err != nil && ctx.Err() == nil {
+	if err := serve(ctx, *listen, *lanListen, out); err != nil && ctx.Err() == nil {
 		fmt.Fprintf(errOut, "horus api: %v\n", err)
 		return 1
 	}

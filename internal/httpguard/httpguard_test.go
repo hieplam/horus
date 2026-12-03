@@ -65,3 +65,54 @@ func TestBearerMatches(t *testing.T) {
 		t.Error("an empty token must never match")
 	}
 }
+
+// TestLANHostAllowed: the LAN listener accepts only <listed host>:<LAN port>.
+// The host of the main listener, another port, a host that is not listed and
+// an empty list are refused.
+func TestLANHostAllowed(t *testing.T) {
+	hosts := []string{"192.168.1.20", "horus-pc.lan"}
+	for host, want := range map[string]bool{
+		"192.168.1.20:8191":  true,
+		"HORUS-PC.lan:8191":  true,
+		"192.168.1.20:8190":  false,
+		"192.168.1.20":       false,
+		"192.168.1.21:8191":  false,
+		"127.0.0.1:8191":     false,
+		"localhost:8191":     false,
+		"evil.example:8191":  false,
+		"192.168.1.20:81911": false,
+		":8191":              false,
+		"":                   false,
+	} {
+		if got := LANHostAllowed(host, hosts, 8191); got != want {
+			t.Errorf("LANHostAllowed(%q) = %v, want %v", host, got, want)
+		}
+	}
+	for _, empty := range [][]string{nil, {}, {""}} {
+		if LANHostAllowed("192.168.1.20:8191", empty, 8191) || LANHostAllowed(":8191", empty, 8191) {
+			t.Errorf("the list %q accepts a Host header", empty)
+		}
+	}
+}
+
+// TestLANOriginAllowed: no Origin header, or the origin of the LAN listener
+// itself.
+func TestLANOriginAllowed(t *testing.T) {
+	hosts := []string{"192.168.1.20"}
+	for origin, want := range map[string]bool{
+		"":                          true,
+		"http://192.168.1.20:8191":  true,
+		"https://192.168.1.20:8191": false,
+		"http://192.168.1.20:8190":  false,
+		"http://127.0.0.1:8190":     false,
+		"http://evil.example":       false,
+		"null":                      false,
+	} {
+		if got := LANOriginAllowed(origin, hosts, 8191); got != want {
+			t.Errorf("LANOriginAllowed(%q) = %v, want %v", origin, got, want)
+		}
+	}
+	if LANOriginAllowed("http://192.168.1.20:8191", nil, 8191) {
+		t.Error("an empty list accepts an Origin header")
+	}
+}

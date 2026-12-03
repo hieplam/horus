@@ -532,6 +532,9 @@ Each setting is an environment variable or a line in `.env`. The environment win
 | `HORUS_JOB_RETENTION_DAYS` | `30` | `horus worker` deletes a job and its events this many days after the job ended. |
 | `HORUS_API_PORT` | `8190` | The port of `horus api` on 127.0.0.1: [`/mcp`](#mcp-over-http-mcp), the [Horus UI](#the-horus-ui), `/readyz` and `/livez`. In the stack, `horus api` listens on this port in the container, and `compose.yaml` publishes the same port only on 127.0.0.1 of the host. `/mcp` and the Horus UI answer only to a `Host` header with this port. |
 | `HORUS_API_TOKEN` | none | The bearer token of [`/mcp`](#mcp-over-http-mcp). Put it in the `.env` of the stack: `compose.yaml` gives it only to `horus-api`. An agent over HTTP gets the same value in its environment. Without it, `/mcp` refuses each request. horus never writes it to a log, a URL or a command line. |
+| `HORUS_API_LAN_PORT` | `8191` | The port of [the LAN listener](#the-lan-listener) of `horus api`: in the container, and on the host. The `Host` header of a request to the LAN listener names this port. Only `horus-api` gets it. |
+| `HORUS_API_HOSTS` | none | The listed hosts of [the LAN listener](#the-lan-listener): the names that a device of the home network uses for the PC, for example its LAN address, with `,` between two names. Only `horus-api` gets it. Without it, the LAN listener refuses each request with 403. |
+| `HORUS_API_LAN_BIND` | `127.0.0.1` | Only for `docker compose`: the host address of the published LAN port. `127.0.0.1` keeps the LAN listener on the PC. `0.0.0.0` opens it to the home network. |
 | `HORUS_STACK` | `horus` | The name of the stack in `compose.yaml`: its containers are `<name>-api`, `<name>-worker` and `<name>-db`, its volume `<name>-db-data`, its image `<name>:local`. `horus register -docker` uses it for the name of the container. |
 | `HORUS_DB_PASSWORD` | none | Only for `docker compose`: the password of the database in `horus-db`. `compose.yaml` gives it to the containers as `PGPASSWORD`. |
 | `HORUS_QUEUE_MAX` | `20` | In the stack: the count of queued jobs at which a new call gets `QUEUE_FULL`. |
@@ -615,7 +618,7 @@ only on the Unix socket. A `pg_isready` without `-h` asks the Unix socket, so
 and `docker compose up -d --wait` can end with exit code 1.
 
 - `horus ready` runs the 4 checks and prints one `ok` or `FAIL` line for each. Its exit code is 0 only when all pass. It needs `HORUS_DATABASE_URL`, so run it in the stack: `docker exec horus-api horus ready`. `-only <dependency>` runs one check.
-- `horus api` is the main process of `horus-api`. It serves [`/mcp`](#mcp-over-http-mcp): the tools over HTTP. It serves `GET /readyz`: the report as JSON, with 200 when horus is ready, else 503. It serves `GET /livez`: 200 while it runs. It serves [the Horus UI](#the-horus-ui) at `/`. It writes the report to its log when the readiness changes (`docker logs horus-api`).
+- `horus api` is the main process of `horus-api`. It serves [`/mcp`](#mcp-over-http-mcp): the tools over HTTP. With `-lan-listen`, it also serves [the LAN listener](#the-lan-listener): only `/mcp`, for the home network. It serves `GET /readyz`: the report as JSON, with 200 when horus is ready, else 503. It serves `GET /livez`: 200 while it runs. It serves [the Horus UI](#the-horus-ui) at `/`. It writes the report to its log when the readiness changes (`docker logs horus-api`).
 - `horus mcp` with `HORUS_DATABASE_URL` runs the 4 checks at its start. In the stack, the agent starts it with `docker exec -i horus-api horus mcp`. When a check fails, `horus mcp` writes the report to the standard error and exits 1, so the session does not start.
 - In an open session, each call runs the 4 checks first. A call while a dependency is down gets `NOT_READY`, with the names of the dependencies that are down in `details.down`. When the dependency is up again, the next call runs. horus needs no action.
 - On the host without `HORUS_DATABASE_URL`, `horus mcp` makes no readiness check (the direct path).
@@ -722,6 +725,61 @@ Another harness needs a Streamable HTTP server entry with the URL and the
 header `Authorization: Bearer <HORUS_API_TOKEN>`. Use the way of that harness
 to read the token from a variable, so that no config file holds the token.
 
+### The LAN listener
+
+`horus api` serves a second HTTP listener for the home network, the LAN
+listener ([ADR 0045](adr/0045-serve-the-home-network-on-a-second-listener-without-the-horus-ui.md),
+the spec [`2026-12-03-home-network.md`](specs/2026-12-03-home-network.md)).
+An agent on another device uses horus at
+`http://<LAN address of the PC>:<HORUS_API_LAN_PORT>/mcp`. The GPU of the PC
+makes the image. [setup](setup.md#serve-the-home-network) tells how to open it.
+
+Terms:
+
+- **Home network:** the devices behind one router, for example the PC and a Mac on one Wi-Fi.
+- **LAN address:** the IPv4 address of the PC on the home network, for example `192.168.1.20`.
+- **Main listener:** the listener of `horus api` on `HORUS_API_PORT` (`-listen`). It serves `/mcp`, the Horus UI, `/readyz` and `/livez`.
+- **LAN listener:** the listener of `horus api` on `HORUS_API_LAN_PORT` (`-lan-listen`). It serves only `/mcp`.
+- **Listed host:** a name in `HORUS_API_HOSTS`, for example the LAN address of the PC.
+
+| | Main listener | LAN listener |
+|---|---|---|
+| Port in the container and on the host | `HORUS_API_PORT` (8190) | `HORUS_API_LAN_PORT` (8191) |
+| `compose.yaml` publishes it on | `127.0.0.1`, always | `HORUS_API_LAN_BIND`: `127.0.0.1` by default, `0.0.0.0` to open it |
+| Routes | `/mcp`, the Horus UI, `/api/summary`, `/api/events`, `/readyz`, `/livez` | `/mcp` only. Each other path gets 404. |
+| `Host` header | `127.0.0.1:<port>` or `localhost:<port>` | `<listed host>:<HORUS_API_LAN_PORT>` |
+| `Origin` header | absent, or the origin of the main listener | absent, or `http://<listed host>:<HORUS_API_LAN_PORT>` |
+| Bearer token | `HORUS_API_TOKEN` | the same `HORUS_API_TOKEN` |
+| Readiness gate of a new session | yes | yes |
+
+`/mcp` of the LAN listener runs the 4 checks of `/mcp` in the same order:
+`Host` (403), `Origin` (403), the token (401), then the readiness of a new
+session (503). The tools, the envelope and the results are the same as on
+the main listener.
+
+- A client on the home network can send any `Host` header, also `127.0.0.1:8190`. So the LAN listener has no route to the Horus UI: no header can reach the page from the home network. The Horus UI stays on the PC.
+- With an empty `HORUS_API_HOSTS`, the LAN listener refuses each request with 403, and the text names the setting. With an empty `HORUS_API_TOKEN`, it refuses each request with 401.
+- A listed host compares without case. Give each name that a device uses for the PC: an address, or a name of the router.
+- At its start, `horus api` writes one log line with the state of the LAN listener: its address, its listed hosts and its port, and whether the token is set. It never writes the token. Read it with `docker logs horus-api`.
+- The token goes over the home network without encryption (no HTTPS). Open the LAN listener only on a home network that you trust.
+- `compose.yaml` publishes the LAN listener on `127.0.0.1` when `HORUS_API_LAN_BIND` is not set. Then a device of the home network gets no answer, as before.
+- The Windows firewall must allow TCP on `HORUS_API_LAN_PORT` for the Private profile. A request from the PC itself to its LAN address does not need the rule.
+
+```mermaid
+sequenceDiagram
+  participant M as Agent (other device)
+  participant L as LAN listener of horus api (:8191)
+  participant T as The tools (the same as stdio)
+  M->>L: POST /mcp initialize, Host 192.168.1.20:8191, Authorization: Bearer token
+  L->>L: 1 listed Host, 2 Origin, 3 token, 4 readiness (a new session)
+  L-->>M: 200, Mcp-Session-Id
+  M->>L: POST /mcp tools/call list_workflows, Mcp-Session-Id
+  L->>T: the call
+  T-->>M: the envelope, the same as on the main listener
+  M->>L: GET /, any Host header
+  L-->>M: 404: the LAN listener has no Horus UI
+```
+
 ### `generate_image` in the stack
 
 With `HORUS_DATABASE_URL`, the API process never calls ComfyUI for a job
@@ -814,7 +872,10 @@ The goal suite `goals/2026-11-19-job-queue` starts its own test stack
 `horus_test` (`HORUS_STACK=horus_test`, host port 18190) with a fake ComfyUI
 on 127.0.0.1 of the host, and removes the stack and its volume at the end. It
 names its compose files with `COMPOSE_FILE`, so it never reads a
-`compose.override.yaml` of the owner. It needs Docker Desktop: Docker Desktop
+`compose.override.yaml` of the owner. Its LAN port is `HORUS_API_LAN_PORT` of
+the environment of the test. When the stack `horus` runs with its LAN
+listener, set `HORUS_API_LAN_PORT=18191` for the run: two stacks cannot
+publish the same port, and the test stack does not start. It needs Docker Desktop: Docker Desktop
 gives a container the loopback of the host at `host.docker.internal`. The rows
 of `generate_image` in the stack also run the peak tool: they need the Python
 of the test tools (`HORUS_TEST_PYTHON`, else `.scratch/test-venv` of the repo,

@@ -683,6 +683,64 @@ horus can serve another device on the home network, for example a Mac that runs
 Claude Code. The PC runs the stack. The other device registers horus at the
 LAN address of the PC. The spec: [`docs/specs/2026-12-03-home-network.md`](specs/2026-12-03-home-network.md).
 
+### On the PC
+
+The stack runs first ([run horus as a stack](#run-horus-as-a-stack)), with
+`HORUS_API_TOKEN` in `.env`. Then open its LAN listener: a second port of
+`horus-api` that serves only `/mcp`, never the Horus UI
+([the LAN listener](mcp.md#the-lan-listener)).
+
+1. Find the LAN address of the PC: the IPv4 address of its Wi-Fi or Ethernet
+   adapter. On Windows, `ipconfig` shows it. On macOS, `ipconfig getifaddr en0`.
+2. Put two settings in `.env` at the repo root, with the LAN address of the PC:
+
+   ```
+   HORUS_API_LAN_BIND=0.0.0.0
+   HORUS_API_HOSTS=192.168.1.20
+   ```
+
+   `HORUS_API_LAN_BIND=0.0.0.0` publishes the LAN port to the home network.
+   Without it, the port is only on `127.0.0.1` of the PC. `HORUS_API_HOSTS`
+   lists each name that a device uses for the PC, with `,` between two
+   names. The LAN listener refuses another `Host` header with 403.
+   `HORUS_API_LAN_PORT` changes the port (default `8191`).
+3. Start the stack again, from the repo root:
+
+   ```
+   docker compose up -d --wait
+   ```
+
+4. Check the log line of the LAN listener. It names the listed hosts, and
+   never the token:
+
+   ```
+   docker logs horus-api
+   ```
+
+   The line starts with `horus api: the LAN listener serves only /mcp`, and
+   ends with `HORUS_API_TOKEN is set`. A line with `refuses each request`
+   names the setting to fix.
+5. Allow the port in the Windows firewall, for the Private profile only. Run
+   this command one time, in a PowerShell window that you started as an
+   administrator:
+
+   ```
+   New-NetFirewallRule -DisplayName "horus LAN listener" -Direction Inbound -Protocol TCP -LocalPort 8191 -Profile Private -Action Allow
+   ```
+
+   The network of the PC must have the profile Private: `Get-NetConnectionProfile`
+   shows `NetworkCategory`. A request from the PC itself to its LAN address
+   does not need the rule. On macOS, allow Docker Desktop when the firewall
+   of macOS asks.
+6. Recommended: give the PC a DHCP reservation in the router (the router page
+   calls it "DHCP reservation" or "static lease"). Then the LAN address of the
+   PC does not change. A new address needs a new `HORUS_API_HOSTS` on the PC
+   and a new `horus register` on each device.
+
+The token goes over the home network without encryption. Open the LAN
+listener only on a home network that you trust. To close it, remove the line
+`HORUS_API_LAN_BIND` from `.env`, then run `docker compose up -d --wait`.
+
 ### On the other device
 
 1. Install horus. Use the install line of the [README](../README.md#install-horus).

@@ -97,7 +97,7 @@ func TestMCPStartsOnlyWhenReady(t *testing.T) {
 func TestAPIListen(t *testing.T) {
 	t.Setenv("HORUS_API_PORT", "18199")
 	var got string
-	serve := func(_ context.Context, listen string, _ io.Writer) error { got = listen; return nil }
+	serve := func(_ context.Context, listen, _ string, _ io.Writer) error { got = listen; return nil }
 	var out, errOut bytes.Buffer
 	if code := API(context.Background(), nil, &out, &errOut, serve); code != 0 || got != "127.0.0.1:18199" {
 		t.Errorf("default: exit %d, listen %q", code, got)
@@ -105,7 +105,7 @@ func TestAPIListen(t *testing.T) {
 	if code := API(context.Background(), []string{"-listen", "0.0.0.0:8190"}, &out, &errOut, serve); code != 0 || got != "0.0.0.0:8190" {
 		t.Errorf("-listen: exit %d, listen %q", code, got)
 	}
-	fail := func(context.Context, string, io.Writer) error { return errors.New("address in use") }
+	fail := func(context.Context, string, string, io.Writer) error { return errors.New("address in use") }
 	if code := API(context.Background(), nil, &out, &errOut, fail); code != 1 || !strings.Contains(errOut.String(), "address in use") {
 		t.Errorf("a failed server: exit %d, %s", code, errOut.String())
 	}
@@ -189,5 +189,24 @@ func TestRegisterHTTP(t *testing.T) {
 	var out, errOut bytes.Buffer
 	if code := Register(context.Background(), []string{"-http", "-docker"}, &out, &errOut, f); code != 2 || len(f.runs) != 0 {
 		t.Errorf("-http and -docker: exit %d, %s, %d runs; want 2 and no run", code, errOut.String(), len(f.runs))
+	}
+}
+
+// TestAPILANListen: horus api has no LAN listener by default, and gives the
+// address of -lan-listen to the server when it is given.
+func TestAPILANListen(t *testing.T) {
+	t.Setenv("HORUS_API_PORT", "18199")
+	var main, lan string
+	serve := func(_ context.Context, listen, lanListen string, _ io.Writer) error {
+		main, lan = listen, lanListen
+		return nil
+	}
+	var out, errOut bytes.Buffer
+	if code := API(context.Background(), nil, &out, &errOut, serve); code != 0 || main != "127.0.0.1:18199" || lan != "" {
+		t.Errorf("default: exit %d, listen %q, lan-listen %q", code, main, lan)
+	}
+	args := []string{"-listen", "0.0.0.0:8190", "-lan-listen", "0.0.0.0:8191"}
+	if code := API(context.Background(), args, &out, &errOut, serve); code != 0 || main != "0.0.0.0:8190" || lan != "0.0.0.0:8191" {
+		t.Errorf("-lan-listen: exit %d, listen %q, lan-listen %q", code, main, lan)
 	}
 }

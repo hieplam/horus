@@ -253,12 +253,40 @@ func JobRetentionDays() (int, error) { return positive("HORUS_JOB_RETENTION_DAYS
 // /readyz), on 127.0.0.1. Default 8190. In the stack, horus api listens on
 // HORUS_API_PORT in its container, and compose.yaml publishes the same port
 // on 127.0.0.1 of the host.
-func APIPort() (int, error) {
-	n, err := positive("HORUS_API_PORT", "8190")
+func APIPort() (int, error) { return port("HORUS_API_PORT", "8190") }
+
+// port reads the setting name as a port from 1 to 65535.
+func port(name, def string) (int, error) {
+	n, err := positive(name, def)
 	if err == nil && n > 65535 {
-		return 0, fmt.Errorf("HORUS_API_PORT must be a port from 1 to 65535: %d", n)
+		return 0, fmt.Errorf("%s must be a port from 1 to 65535: %d", name, n)
 	}
 	return n, err
+}
+
+// APILANPort is HORUS_API_LAN_PORT: the port of the LAN listener of horus
+// api (ADR 0045). Default 8191. The Host header of a request to the LAN
+// listener names this port. In the stack, horus api listens on this port in
+// its container, and compose.yaml publishes the same port on the address
+// HORUS_API_LAN_BIND of the host.
+func APILANPort() (int, error) { return port("HORUS_API_LAN_PORT", "8191") }
+
+// APIHostsVar is the name of the setting that holds the listed hosts of the
+// LAN listener.
+const APIHostsVar = "HORUS_API_HOSTS"
+
+// APIHosts is HORUS_API_HOSTS: the listed hosts of the LAN listener, for
+// example the LAN address of the PC. The value has "," between two names.
+// APIHosts drops the spaces around a name and an empty name. Empty: the LAN
+// listener refuses each request with 403.
+func APIHosts() []string {
+	var out []string
+	for _, name := range strings.Split(Get(APIHostsVar, ""), ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // APITokenVar is the name of the setting that holds the bearer token of /mcp.

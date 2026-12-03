@@ -488,3 +488,41 @@ func TestParseSharedDirs(t *testing.T) {
 		}
 	}
 }
+
+// TestLANSettings: the defaults of HORUS_API_LAN_PORT and HORUS_API_HOSTS, a
+// value from .env, a value from the environment, and a port that is not a
+// port.
+func TestLANSettings(t *testing.T) {
+	sandbox(t, "HORUS_API_HOSTS=192.168.1.20\n")
+	// An empty variable reads the line of .env: the machine does not count.
+	t.Setenv("HORUS_API_LAN_PORT", "")
+	t.Setenv("HORUS_API_HOSTS", "")
+	if n, err := APILANPort(); err != nil || n != 8191 {
+		t.Errorf("APILANPort default: %d, %v", n, err)
+	}
+	if got := APIHosts(); !reflect.DeepEqual(got, []string{"192.168.1.20"}) {
+		t.Errorf("APIHosts from .env: %q", got)
+	}
+	t.Setenv("HORUS_API_LAN_PORT", "18191")
+	t.Setenv("HORUS_API_HOSTS", " 192.168.1.20 ,, horus-pc.lan ,")
+	if n, err := APILANPort(); err != nil || n != 18191 {
+		t.Errorf("APILANPort: %d, %v", n, err)
+	}
+	if got := APIHosts(); !reflect.DeepEqual(got, []string{"192.168.1.20", "horus-pc.lan"}) {
+		t.Errorf("APIHosts: %q", got)
+	}
+	t.Setenv("HORUS_API_HOSTS", " , ")
+	if got := APIHosts(); len(got) != 0 {
+		t.Errorf("APIHosts of only commas and spaces: %q", got)
+	}
+	for v, want := range map[string]string{
+		"0":     "HORUS_API_LAN_PORT must be a whole number of 1 or more",
+		"eight": "HORUS_API_LAN_PORT must be a whole number of 1 or more",
+		"65536": "HORUS_API_LAN_PORT must be a port from 1 to 65535",
+	} {
+		t.Setenv("HORUS_API_LAN_PORT", v)
+		if _, err := APILANPort(); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("APILANPort %q: %v, want %q", v, err, want)
+		}
+	}
+}

@@ -86,15 +86,25 @@ services:
   horus-api:
     <<: *horus
     container_name: ${HORUS_STACK:-horus}-api
-    command: ["horus", "api", "-listen", "0.0.0.0:${HORUS_API_PORT:-8190}"]
+    # The main listener on HORUS_API_PORT, and the LAN listener on
+    # HORUS_API_LAN_PORT: only /mcp, for the home network (ADR 0045).
+    command: ["horus", "api", "-listen", "0.0.0.0:${HORUS_API_PORT:-8190}", "-lan-listen", "0.0.0.0:${HORUS_API_LAN_PORT:-8191}"]
     environment:
       <<: *env
       # The bearer token of /mcp. Only horus-api gets it. Without it, /mcp
       # refuses each request.
       HORUS_API_TOKEN: ${HORUS_API_TOKEN}
-    # Only on 127.0.0.1 of the host.
+      # The listed hosts of the LAN listener, with , between two names.
+      # Empty: the LAN listener refuses each request with 403.
+      HORUS_API_HOSTS: ${HORUS_API_HOSTS:-}
+      # The port that the Host header of a request to the LAN listener names.
+      HORUS_API_LAN_PORT: ${HORUS_API_LAN_PORT:-8191}
+    # The main listener only on 127.0.0.1 of the host. The LAN listener on
+    # HORUS_API_LAN_BIND: 127.0.0.1 by default, 0.0.0.0 opens it to the home
+    # network.
     ports:
       - "127.0.0.1:${HORUS_API_PORT:-8190}:${HORUS_API_PORT:-8190}"
+      - "${HORUS_API_LAN_BIND:-127.0.0.1}:${HORUS_API_LAN_PORT:-8191}:${HORUS_API_LAN_PORT:-8191}"
     depends_on:
       horus-db:
         condition: service_healthy

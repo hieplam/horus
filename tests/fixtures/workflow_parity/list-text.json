@@ -18,7 +18,7 @@
     "  Text in, image out. The picture is 1536x1024. The model is FLUX 3 Image Klein (int8 build) running in ComfyUI. This is the first horus example.",
     "  Models: 3 file(s), 0 GB (diffusion, text_encoder, vae). Installed: yes (size check).",
     "",
-    "Install: horus workflow install <name>    Check: horus workflow check <name>"
+    "Set up: horus setup <name>    Check: horus doctor -workflow <name>"
    ]
   }
  ],

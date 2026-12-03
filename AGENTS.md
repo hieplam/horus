@@ -244,6 +244,7 @@ title.
 
 Merge a pull request with squash (`gh pr merge <n> --squash`). The title then
 becomes the one commit on `main`. The release tool (release-please) reads those
-commits: a `feat` raises the minor version, a `fix` raises the patch version,
-and the other types make no release. Versions stay `0.x`. The commits inside a
-branch can have any subject.
+commits. Versions stay `0.x`, and before 1.0 a `feat` and a `fix` both raise
+the patch version (`bump-patch-for-minor-pre-major`). A breaking change (`!`)
+raises the minor version (`bump-minor-pre-major`). The other types make no
+release. The commits inside a branch can have any subject.

@@ -85,7 +85,7 @@ func API(ctx context.Context, args []string, out, errOut io.Writer, serve func(c
 		return 1
 	}
 	listen := fs.String("listen", "127.0.0.1:"+strconv.Itoa(port), "the address of the HTTP server. In the stack: 0.0.0.0:8190 in the container, and compose.yaml publishes it only on 127.0.0.1 of the host")
-	lanListen := fs.String("lan-listen", "", "the address of the LAN listener, which serves only /mcp to the home network. Empty: no LAN listener. "+
+	lanListen := fs.String("lan-listen", "", "the address of the LAN listener, which serves only /mcp and the download route /files/<job id> to the home network. Empty: no LAN listener. "+
 		"In the stack: 0.0.0.0:<HORUS_API_LAN_PORT> in the container, and compose.yaml publishes it on HORUS_API_LAN_BIND of the host (default 127.0.0.1)")
 	fs.Usage = func() {
 		w := fs.Output()
@@ -93,6 +93,8 @@ func API(ctx context.Context, args []string, out, errOut io.Writer, serve func(c
 		fmt.Fprintln(w, "")
 		fmt.Fprintln(w, "Serves the HTTP routes of horus in the stack, until Ctrl+C or a stop signal:")
 		fmt.Fprintln(w, "  /mcp              the 6 horus tools over Streamable HTTP (MCP), with the bearer token of HORUS_API_TOKEN")
+		fmt.Fprintln(w, "  GET /files/<id>   the PNG of a job of generate_image that succeeded (the download_url of its result),")
+		fmt.Fprintln(w, "                    with the checks and the token of /mcp")
 		fmt.Fprintln(w, "  GET /             the Horus UI: a read-only page of the queue, the jobs, the worker and the workflows")
 		fmt.Fprintln(w, "  GET /api/summary  the data of the page as JSON")
 		fmt.Fprintln(w, "  GET /api/events   a stream of Server-Sent Events: one event for each change of a job")
@@ -103,7 +105,7 @@ func API(ctx context.Context, args []string, out, errOut io.Writer, serve func(c
 		fmt.Fprintln(w, "Origin header (403), a request without the token (401), and a new session while horus is")
 		fmt.Fprintln(w, "not ready (503). Without HORUS_API_TOKEN, /mcp refuses each request.")
 		fmt.Fprintln(w, "")
-		fmt.Fprintln(w, "With -lan-listen, a second listener serves the home network: only /mcp, with the same")
+		fmt.Fprintln(w, "With -lan-listen, a second listener serves the home network: only /mcp and /files/<id>, with the same")
 		fmt.Fprintln(w, "checks, and 404 for each other path. It answers only to the Host <name>:<HORUS_API_LAN_PORT>,")
 		fmt.Fprintln(w, "for a name of HORUS_API_HOSTS (names with , between them). Without HORUS_API_HOSTS, it")
 		fmt.Fprintln(w, "refuses each request with 403.")

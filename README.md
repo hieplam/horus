@@ -160,8 +160,8 @@ ComfyUI stays on the host: start it with `horus start-comfyui`. The stack never 
 
 - `horus-db`: Postgres, the job store.
 - `horus-worker`: runs the jobs of the queue on ComfyUI.
-- `horus-api`: serves `/mcp`, the Horus UI, `/readyz` and `/livez`. Its LAN listener (port 8191)
-  serves only `/mcp` to the other devices of the home network: [serve the home network](docs/setup.md#serve-the-home-network).
+- `horus-api`: serves `/mcp`, the download route of the PNG files, the Horus UI, `/readyz` and `/livez`. Its LAN listener (port 8191)
+  serves only `/mcp` and the download route to the other devices of the home network: [serve the home network](docs/setup.md#serve-the-home-network).
 
 ```
 # In the .env of the clone: HORUS_DB_PASSWORD=<long random>, and HORUS_API_TOKEN for HTTP

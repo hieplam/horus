@@ -51,6 +51,7 @@ import time
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx2
 from mcp import ClientSession, StdioServerParameters
@@ -563,6 +564,13 @@ async def session_checks(connect, sandbox: dict[str, str], tmp: Path, c: Checks,
             sampler = next((n["inputs"] for n in graph.values() if n["class_type"] == "KSampler"), {})
             c.check("seed 7 reaches the sampler of the graph", sampler.get("seed") == 7, str(sampler)[:200])
             c.check("generate_image sends progress notifications", len(progress) >= 1, str(progress))
+            # download_url (ADR 0046): over HTTP, the URL of the download route of the job at the Host of the call, and a GET
+            # with the token gives the PNG that horus wrote, byte for byte. Over stdio and on the direct path, null.
+            if HTTP_RUN:
+                ok, detail = await download_check(r, out)
+            else:
+                ok, detail = res["ok"] and "download_url" in r and r["download_url"] is None, json.dumps(res)[:300]
+            c.check("download_url: over HTTP the PNG of the call, byte for byte; over stdio null", ok, detail)
             if stack:
                 # The stack ran the call: the PNG is at the host path of the shared folder, the fake ComfyUI got the job
                 # from the worker (the job row names the worker and the id of the job in the fake), and job_id is a horus
@@ -694,6 +702,21 @@ async def session_checks(connect, sandbox: dict[str, str], tmp: Path, c: Checks,
                 e = res.get("error") or {}
                 c.check("backend down and autostart off -> BACKEND_UNAVAILABLE, action_by=human",
                         e.get("code") == "BACKEND_UNAVAILABLE" and e["action_by"] == "human", json.dumps(res)[:300])
+
+
+async def download_check(r: dict, out: Path) -> tuple[bool, str]:
+    """GET download_url of the result r with the token of HORUS_API_TOKEN, and compare the answer with the PNG at out. The
+    URL must be http://<host of --http>/files/<job_id>. The detail never has the token."""
+    want = f"http://{urlsplit(HTTP_URL).netloc}/files/{r.get('job_id', '')}"
+    if r.get("download_url") != want:
+        return False, f"download_url {r.get('download_url')!r}, want {want!r}"
+    headers = {"Authorization": "Bearer " + os.environ.get("HORUS_API_TOKEN", "")}
+    async with httpx2.AsyncClient(timeout=60) as client:
+        resp = await client.get(want, headers=headers)
+    got = hashlib.sha256(resp.content).hexdigest()
+    disk = hashlib.sha256(out.read_bytes()).hexdigest() if out.is_file() else "<no file>"
+    ok = resp.status_code == 200 and resp.headers.get("content-type") == "image/png" and got == disk
+    return ok, f"HTTP {resp.status_code} {resp.headers.get('content-type')}, SHA-256 of the download {got}, of the PNG {disk}"
 
 
 def job_row(stack: str, job_id: str) -> list[str]:
@@ -1124,9 +1147,11 @@ def speech_record_of(path: Path) -> list[str]:
 HTTPD: Server
 # True in the run over Streamable HTTP (--http).
 HTTP_RUN = False
+# The URL of --http.
+HTTP_URL = ""
 # The count of checks of the run on the stack (the checks of the host run, less STACK_SKIPPED, and the 2 stack checks:
 # the stack ran the call, and the stack mounts the models folder of the test).
-STACK_TOTAL = 37
+STACK_TOTAL = 38
 
 
 # The checks that the run on the stack leaves out, and why (the pull request of task #203 lists them too).
@@ -1146,7 +1171,7 @@ STACK_SKIPPED = {
 
 
 def main() -> int:
-    global HTTPD, HTTP_RUN
+    global HTTPD, HTTP_RUN, HTTP_URL
     ap = argparse.ArgumentParser()
     ap.add_argument("--server-cmd", nargs="+", default=["horus", "mcp"])
     ap.add_argument("--report", type=Path, help="write each check and the answers of the speech checks to this JSON file")
@@ -1171,7 +1196,7 @@ def main() -> int:
         ap.error("--http needs --stack: the checks read the job rows in <stack>-db")
     if a.http and not os.environ.get("HORUS_API_TOKEN"):
         ap.error("--http needs the environment variable HORUS_API_TOKEN: the token of the .env of the stack")
-    HTTP_RUN = bool(a.http)
+    HTTP_RUN, HTTP_URL = bool(a.http), a.http
     sys.path.insert(0, str(ROOT))
     c = Checks()
     HTTPD = Server((a.listen, a.port), Handler)
@@ -1194,9 +1219,9 @@ def main() -> int:
                 print(log.read_text(encoding="utf-8", errors="replace")[-2000:])
     passed = sum(1 for ok, _, _ in c.rows if ok)
     shipped = sum(1 for d in (ROOT / "workflows").iterdir() if (d / "manifest.json").is_file())
-    # 43 server checks of the image tools, the kind and the code table, 14 speech checks, 5 checks of the speech setup,
+    # 44 server checks of the image tools, the kind and the code table, 14 speech checks, 5 checks of the speech setup,
     # 2 checks of the speech uninstall, plus 2 style-neutral checks for each shipped workflow
-    total = 43 + 14 + 5 + 2 + 2 * shipped
+    total = 44 + 14 + 5 + 2 + 2 * shipped
     if a.stack:
         total = STACK_TOTAL
     if a.report:

@@ -120,7 +120,7 @@ type RunningRow struct {
 	RunSeconds    int `json:"run_seconds"`
 	WaitedSeconds int `json:"waited_seconds"`
 
-	Meta, Percent, BarTitle, Line, Limit string `json:"-"`
+	ShortID, Percent, BarTitle, Line, Limit string `json:"-"`
 }
 
 // QueueRow is one queued job.
@@ -379,10 +379,7 @@ func runningRow(j jobdata.Job, limit time.Duration, now time.Time) RunningRow {
 	ran := nonNegative(now.Sub(j.StartedAt))
 	waited := nonNegative(j.StartedAt.Sub(j.CreatedAt))
 	r.RunSeconds, r.WaitedSeconds = int(ran/time.Second), int(waited/time.Second)
-	r.Meta = "job " + shortID(j.ID)
-	if j.Caller != "" {
-		r.Meta += " · " + j.Caller
-	}
+	r.ShortID = shortID(j.ID)
 	step := "starting"
 	r.Percent = "0%"
 	if p := j.Progress; p != nil {
@@ -598,10 +595,12 @@ func redactor(databaseURL string) func(string) string {
 	}
 }
 
-// shortID is the first 8 characters of a job id.
+// shortID is the last 8 characters of a job id. A job id is a UUIDv7: its
+// first 8 characters change only every 65.5 s, so jobs of the same minute
+// share them. The last 8 characters are random.
 func shortID(id string) string {
 	if len(id) > 8 {
-		return id[:8]
+		return id[len(id)-8:]
 	}
 	return id
 }

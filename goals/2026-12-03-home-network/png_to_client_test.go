@@ -188,7 +188,7 @@ func (s *mcpSession) callTool(ctx context.Context, name string, args map[string]
 	}
 	resp, err := http.DefaultClient.Do(req.WithContext(ctx))
 	if err != nil {
-		return nil, fmt.Errorf("tools/call %s: no HTTP answer: %w", name, withoutURL(err))
+		return nil, fmt.Errorf("tools/call %s: no HTTP answer: %w", name, withoutAddress(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -241,7 +241,7 @@ func activeJobs(t *testing.T, mainPort string) map[string]string {
 	t.Helper()
 	resp, err := (&http.Client{Timeout: 30 * time.Second}).Get("http://127.0.0.1:" + mainPort + "/api/summary")
 	if err != nil {
-		t.Fatalf("/api/summary of the main listener: %v", err)
+		t.Fatalf("/api/summary of the main listener: %v", withoutAddress(err))
 	}
 	defer resp.Body.Close()
 	var v struct {
@@ -310,12 +310,12 @@ func get(t *testing.T, u, token string) (*http.Response, []byte) {
 	}
 	resp, err := (&http.Client{Timeout: 2 * time.Minute}).Do(req)
 	if err != nil {
-		t.Fatalf("GET /files/: no HTTP answer: %v", withoutURL(err))
+		t.Fatalf("GET /files/: no HTTP answer: %v", withoutAddress(err))
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		t.Fatalf("GET /files/: %v", withoutURL(err))
+		t.Fatalf("GET /files/: %v", withoutAddress(err))
 	}
 	return resp, body
 }

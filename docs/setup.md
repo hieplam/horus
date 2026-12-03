@@ -782,8 +782,7 @@ listener only on a home network that you trust. To close it, remove the line
 
    ```
    # macOS (Terminal)
-   printf 'Authorization: Bearer %s
-' "$HORUS_API_TOKEN" | curl -sf -H @- -o cover.png "<download_url>"
+   printf 'Authorization: Bearer %s\n' "$HORUS_API_TOKEN" | curl -sf -H @- -o cover.png "<download_url>"
    # Windows (PowerShell)
    Invoke-WebRequest -Uri "<download_url>" -Headers @{ Authorization = "Bearer $env:HORUS_API_TOKEN" } -OutFile cover.png
    ```

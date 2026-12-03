@@ -76,7 +76,7 @@ func TestLanGuard(t *testing.T) {
 		}
 		resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
 		if err != nil {
-			t.Fatalf("%s: no answer from the LAN listener at the LAN address of the PC, port %s. The .env of the stack needs HORUS_API_LAN_BIND=0.0.0.0 and HORUS_API_HOSTS (docs/setup.md#serve-the-home-network)", c.fault, lanPort)
+			t.Fatalf("%s: no answer from the LAN listener at the LAN address of the PC, port %s: %v. The .env of the stack needs HORUS_API_LAN_BIND=0.0.0.0 and HORUS_API_HOSTS (docs/setup.md#serve-the-home-network)", c.fault, lanPort, withoutAddress(err))
 		}
 		server, session := "", resp.Header.Get("Mcp-Session-Id")
 		if resp.StatusCode == http.StatusOK && c.method == http.MethodPost {

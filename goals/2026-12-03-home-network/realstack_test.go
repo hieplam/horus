@@ -266,7 +266,7 @@ func rpcResult(resp *http.Response, id int) (json.RawMessage, error) {
 			return r, err
 		}
 	}
-	return nil, fmt.Errorf("the stream ended with no answer to request %d: %v", id, sc.Err())
+	return nil, fmt.Errorf("the stream ended with no answer to request %d: %v", id, withoutAddress(sc.Err()))
 }
 
 // openSession starts a session at url: initialize, then
@@ -279,7 +279,7 @@ func openSession(url, token string) (*mcpSession, error) {
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("no HTTP answer: %w", withoutURL(err))
+		return nil, fmt.Errorf("no HTTP answer: %w", withoutAddress(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -299,7 +299,7 @@ func openSession(url, token string) (*mcpSession, error) {
 	}
 	resp2, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("notifications/initialized: no HTTP answer: %w", withoutURL(err))
+		return nil, fmt.Errorf("notifications/initialized: no HTTP answer: %w", withoutAddress(err))
 	}
 	resp2.Body.Close()
 	if resp2.StatusCode != http.StatusAccepted {
@@ -318,7 +318,7 @@ func (s *mcpSession) request(method string, params any) (json.RawMessage, error)
 	}
 	resp, err := (&http.Client{Timeout: 60 * time.Second}).Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("%s: no HTTP answer: %w", method, withoutURL(err))
+		return nil, fmt.Errorf("%s: no HTTP answer: %w", method, withoutAddress(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -341,12 +341,21 @@ func (s *mcpSession) close() {
 	}
 }
 
-// withoutURL gives the cause of an error of http.Client without the URL of
-// the request, so that no output of the suite has the LAN address.
-func withoutURL(err error) error {
+// withoutAddress gives the cause of a network error without the address. A
+// *url.Error has the URL of the request, and a *net.OpError has the address
+// of the remote host (and of the local host), so that the text of the raw
+// error would put the LAN address into the output of the suite. The result
+// keeps the operation and the system error ("dial: connection refused",
+// "dial: i/o timeout"). Each place of the suite that prints the error of a
+// request goes through this function.
+func withoutAddress(err error) error {
 	var u *url.Error
 	if errors.As(err, &u) {
-		return fmt.Errorf("%s: %w", u.Op, u.Err)
+		err = fmt.Errorf("%s: %w", u.Op, u.Err)
+	}
+	var o *net.OpError
+	if errors.As(err, &o) {
+		return fmt.Errorf("%s: %w", o.Op, o.Err)
 	}
 	return err
 }

@@ -836,6 +836,24 @@ sequenceDiagram
   M->>M: write the PNG to its own disk
 ```
 
+### The home network suite
+
+The goal suite `goals/2026-12-03-home-network` tests the real stack `horus` and
+the real ComfyUI. When ComfyUI is down and the stack has no other fault, the
+suite starts it with `horus start-comfyui`, and stops it at the end with
+`horus stop-comfyui`.
+
+- The suite runs both commands in the main checkout of the repo: the parent
+  folder of `git rev-parse --path-format=absolute --git-common-dir`. `horus`
+  reads the `.env` of that folder, which holds `HORUS_COMFYUI_DIR`. A git
+  worktree (`.worktrees/<branch>`) has no `.env`, because `.env` is not in git,
+  so it runs the suite with no setting.
+- The suite never reads the `.env`: the file holds the token.
+- A clean clone has no `.env`. Its main checkout is the clone itself. Set
+  `HORUS_COMFYUI_DIR` to the install folder of ComfyUI in the environment of
+  the run. Without it, `horus start-comfyui` looks in the default folder, and
+  the failure text of the suite names `HORUS_COMFYUI_DIR`.
+
 ### `generate_image` in the stack
 
 With `HORUS_DATABASE_URL`, the API process never calls ComfyUI for a job

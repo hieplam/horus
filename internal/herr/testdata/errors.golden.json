@@ -38,13 +38,13 @@
  {
   "action_by": "human",
   "code": "BACKEND_UNAVAILABLE",
-  "next_step": "The local image backend (ComfyUI) does not answer and horus could not start it. Ask the user to run scripts/start-comfyui.ps1 in the horus repo and read docs/setup.md.",
+  "next_step": "The local image backend (ComfyUI) does not answer and horus could not start it. Ask the user to run horus start-comfyui, then call again.",
   "retryable": true
  },
  {
   "action_by": "human",
   "code": "BACKEND_NOT_INSTALLED",
-  "next_step": "Ask the user to set up horus on this machine: docs/setup.md in the horus repo.",
+  "next_step": "Call install_workflow for this workflow. It shows the setup steps to the user and asks for consent. Or ask the user to run horus setup <workflow> -yes.",
   "retryable": false
  },
  {
@@ -62,7 +62,7 @@
  {
   "action_by": "human",
   "code": "HF_TOKEN_INVALID",
-  "next_step": "The Hugging Face token is missing or wrong. Ask the user to put a valid Read token in HF_TOKEN in the .env file of the horus repo.",
+  "next_step": "The Hugging Face token is missing or wrong. Ask the user to put a valid Read token in HF_TOKEN in the .env file in the horus folder of the home folder (<home>/horus/.env, where <home> is %USERPROFILE% on Windows and ~ on macOS), or in the .env file of the repo when horus runs in a clone.",
   "retryable": false
  },
  {

@@ -3,8 +3,10 @@
 // and the same readiness gate as horus mcp over stdio, through the Streamable
 // HTTP handler of the Go MCP SDK. In front of it, in this order:
 //
-//  1. a Host header that is not 127.0.0.1:<port> or localhost:<port>: 403;
-//  2. an Origin header that is not the origin of horus api itself: 403;
+//  1. a Host header that is not 127.0.0.1:<port> or localhost:<port>: 403.
+//     On the LAN listener (ADR 0045): a Host header that is not
+//     <listed host>:<HORUS_API_LAN_PORT>, or an empty HORUS_API_HOSTS: 403;
+//  2. an Origin header that is not the origin of the listener itself: 403;
 //  3. no bearer token, or not the token of HORUS_API_TOKEN: 401 (a compare in
 //     constant time). Without HORUS_API_TOKEN, each request gets 401;
 //  4. a request that starts a new session (no Mcp-Session-Id header) while
@@ -25,12 +27,14 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/hieplam/horus/internal/httpguard"
+	"github.com/hieplam/horus/internal/settings"
 )
 
 // HTTPConfig holds the parts of /mcp.
@@ -40,6 +44,18 @@ type HTTPConfig struct {
 	// Ports are the ports that the Host header and the Origin header can
 	// name: HORUS_API_PORT and the port of the listener.
 	Ports []int
+	// LAN makes the handler /mcp of the LAN listener (ADR 0045): the Host
+	// header and the Origin header must name a listed host and the LAN
+	// port, in place of 127.0.0.1 or localhost and Ports.
+	LAN *LANConfig
+}
+
+// LANConfig holds the listed hosts and the port of the LAN listener.
+type LANConfig struct {
+	// Hosts is HORUS_API_HOSTS. Empty: /mcp refuses each request with 403.
+	Hosts []string
+	// Port is HORUS_API_LAN_PORT: the port that the Host header names.
+	Port int
 }
 
 // sessionHeader is the header of the session id of Streamable HTTP. A
@@ -61,7 +77,14 @@ func NewHTTP(images Images, setup Setup, o Options, c HTTPConfig) http.Handler {
 	s := NewWith(images, setup, nil, o)
 	links := newCallLinks()
 	s.AddReceivingMiddleware(links.middleware)
-	sdk := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, nil)
+	// The SDK refuses a request that arrives at a loopback address with a
+	// Host header that is not loopback. The LAN listener checks the Host
+	// header against its listed hosts first, so the SDK check adds nothing
+	// there, and it refuses each listed host on the PC itself: a client of
+	// the PC, or a test, that connects to 127.0.0.1. The main listener keeps
+	// the SDK check.
+	sdkOpts := &mcp.StreamableHTTPOptions{DisableLocalhostProtection: c.LAN != nil}
+	sdk := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, sdkOpts)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if code, why := refuse(r, c); code != 0 {
@@ -89,16 +112,43 @@ func NewHTTP(images Images, setup Setup, o Options, c HTTPConfig) http.Handler {
 // or 0 when the request passes the checks of the Host header, the Origin
 // header and the bearer token.
 func refuse(r *http.Request, c HTTPConfig) (int, string) {
+	if code, why := refuseHost(r, c); code != 0 {
+		return code, why
+	}
 	switch {
-	case !httpguard.HostAllowed(r.Host, c.Ports):
-		return http.StatusForbidden, "horus api: /mcp answers only to the Host 127.0.0.1:<port> or localhost:<port>"
-	case !httpguard.OriginAllowed(r.Header.Get("Origin"), c.Ports):
-		return http.StatusForbidden, "horus api: /mcp refuses a request from a web page of another origin"
 	case c.Token == "":
 		return http.StatusUnauthorized, "horus api: HORUS_API_TOKEN is not set in the .env of the stack, so /mcp refuses each request. " +
 			"Set it, run docker compose up -d, and give the agent the same variable"
 	case !httpguard.BearerMatches(r.Header.Get("Authorization"), c.Token):
 		return http.StatusUnauthorized, "horus api: /mcp needs the header Authorization: Bearer <HORUS_API_TOKEN>"
+	}
+	return 0, ""
+}
+
+// refuseHost runs the checks of the Host header and the Origin header of the
+// listener of c, and gives the status code and the text of the first check
+// that fails, or 0.
+func refuseHost(r *http.Request, c HTTPConfig) (int, string) {
+	const foreign = "horus api: /mcp refuses a request from a web page of another origin"
+	origin := r.Header.Get("Origin")
+	if l := c.LAN; l != nil {
+		switch {
+		case len(l.Hosts) == 0:
+			return http.StatusForbidden, "horus api: " + settings.APIHostsVar + " is empty, so the LAN listener refuses each request. " +
+				"Set it in the .env of the stack to the LAN address of the PC, then run docker compose up -d"
+		case !httpguard.LANHostAllowed(r.Host, l.Hosts, l.Port):
+			return http.StatusForbidden, "horus api: the LAN listener answers only to the Host <name>:" + strconv.Itoa(l.Port) +
+				", for a name of " + settings.APIHostsVar
+		case !httpguard.LANOriginAllowed(origin, l.Hosts, l.Port):
+			return http.StatusForbidden, foreign
+		}
+		return 0, ""
+	}
+	switch {
+	case !httpguard.HostAllowed(r.Host, c.Ports):
+		return http.StatusForbidden, "horus api: /mcp answers only to the Host 127.0.0.1:<port> or localhost:<port>"
+	case !httpguard.OriginAllowed(origin, c.Ports):
+		return http.StatusForbidden, foreign
 	}
 	return 0, ""
 }

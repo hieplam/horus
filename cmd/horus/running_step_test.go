@@ -87,7 +87,7 @@ func TestRunningStep(t *testing.T) {
 	eventually(t, "the worker applies the schema", 15*time.Second, func() bool { return db.CheckSchema(ctx) == nil })
 	apiErr := make(chan error, 1)
 	go func() {
-		err := runAPI(rctx, addr, &alog)
+		err := runAPI(rctx, addr, "", &alog)
 		apiErr <- err
 		apiDone <- err
 	}()

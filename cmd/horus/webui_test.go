@@ -112,7 +112,7 @@ func horusUI(t *testing.T, f uifixture.Fixture) {
 	actx, stopAPI := context.WithCancel(ctx)
 	var alog lockedBuffer
 	apiDone := make(chan error, 1)
-	go func() { apiDone <- runAPI(actx, addr, &alog) }()
+	go func() { apiDone <- runAPI(actx, addr, "", &alog) }()
 	t.Cleanup(func() {
 		stopAPI()
 		select {

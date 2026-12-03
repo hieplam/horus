@@ -318,3 +318,86 @@ func TestHTTPSessionEndCancelsJob(t *testing.T) {
 	}
 	h.waitState(t, jobdata.Cancelled, "the client ended its session")
 }
+
+// newLANEnv starts /mcp of the LAN listener with the token token and the
+// listed hosts hosts. The port of the server is the LAN port.
+func newLANEnv(t *testing.T, token string, hosts []string) *httpEnv {
+	t.Helper()
+	e := newStackEnv(t, jobs.Config{})
+	srv := httptest.NewUnstartedServer(nil)
+	port := srv.Listener.Addr().(*net.TCPAddr).Port
+	srv.Config.Handler = NewHTTP(e.images, noFilesSetup{}, e.opts, HTTPConfig{Token: token, LAN: &LANConfig{Hosts: hosts, Port: port}})
+	srv.Start()
+	t.Cleanup(func() {
+		srv.CloseClientConnections()
+		srv.Close()
+	})
+	return &httpEnv{stackEnv: e, url: srv.URL + "/mcp", host: srv.Listener.Addr().String(), token: token}
+}
+
+// TestHTTPLAN: /mcp of the LAN listener accepts only the Host header
+// <listed host>:<LAN port> and the origin of the LAN listener, then runs the
+// token and the readiness of /mcp, in the order of /mcp. The Host header of
+// the main listener is refused. An empty HORUS_API_HOSTS refuses each
+// request, and the text names the setting.
+func TestHTTPLAN(t *testing.T) {
+	h := newLANEnv(t, rand.Text(), []string{"192.168.1.20", "horus-pc.lan"})
+	port := strings.Split(h.host, ":")[1]
+	listed := func(r *http.Request) { r.Host = "192.168.1.20:" + port }
+	with := func(edits ...func(r *http.Request)) func(r *http.Request) {
+		return func(r *http.Request) {
+			listed(r)
+			for _, e := range edits {
+				e(r)
+			}
+		}
+	}
+	noToken := func(r *http.Request) { r.Header.Del("Authorization") }
+	for _, c := range []struct {
+		name string
+		edit func(r *http.Request)
+		want int
+	}{
+		{"the right request", listed, http.StatusOK},
+		{"the second listed host", func(r *http.Request) { r.Host = "horus-pc.lan:" + port }, http.StatusOK},
+		{"the origin of the LAN listener", with(func(r *http.Request) { r.Header.Set("Origin", "http://192.168.1.20:"+port) }), http.StatusOK},
+		{"no token", with(noToken), http.StatusUnauthorized},
+		{"a wrong token", with(func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+rand.Text()) }), http.StatusUnauthorized},
+		{"a host that is not listed", func(r *http.Request) { r.Host = "evil.example:" + port }, http.StatusForbidden},
+		{"the Host of the main listener", func(r *http.Request) { r.Host = "127.0.0.1:" + port }, http.StatusForbidden},
+		{"a listed host with another port", func(r *http.Request) { r.Host = "192.168.1.20:8190" }, http.StatusForbidden},
+		{"a foreign Origin", with(func(r *http.Request) { r.Header.Set("Origin", "http://evil.example") }), http.StatusForbidden},
+		{"the origin of the main listener", with(func(r *http.Request) { r.Header.Set("Origin", "http://127.0.0.1:"+port) }), http.StatusForbidden},
+	} {
+		if code, body := h.status(t, c.edit); code != c.want {
+			t.Errorf("%s: %d %s, want %d", c.name, code, body, c.want)
+		}
+	}
+
+	// The order: the Host before the token, the Origin before the token, and
+	// the token before the readiness.
+	h.down.Store(jobdata.DependencyComfyUI)
+	for _, c := range []struct {
+		name string
+		edit func(r *http.Request)
+		want int
+	}{
+		{"a host that is not listed and no token", func(r *http.Request) { r.Host = "evil.example:" + port; noToken(r) }, http.StatusForbidden},
+		{"a foreign Origin and no token", with(noToken, func(r *http.Request) { r.Header.Set("Origin", "http://evil.example") }), http.StatusForbidden},
+		{"no token while horus is not ready", with(noToken), http.StatusUnauthorized},
+		{"the right request while horus is not ready", listed, http.StatusServiceUnavailable},
+	} {
+		if code, body := h.status(t, c.edit); code != c.want {
+			t.Errorf("%s: %d %s, want %d", c.name, code, body, c.want)
+		}
+	}
+
+	empty := newLANEnv(t, rand.Text(), nil)
+	ePort := strings.Split(empty.host, ":")[1]
+	for _, host := range []string{"192.168.1.20:" + ePort, "127.0.0.1:" + ePort, ":" + ePort} {
+		code, body := empty.status(t, func(r *http.Request) { r.Host = host })
+		if code != http.StatusForbidden || !strings.Contains(body, "HORUS_API_HOSTS is empty") {
+			t.Errorf("an empty HORUS_API_HOSTS, Host %q: %d %s, want 403 that names HORUS_API_HOSTS", host, code, body)
+		}
+	}
+}

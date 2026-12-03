@@ -423,10 +423,11 @@ const readyEvery = 5 * time.Second
 
 // runAPI is horus api: the HTTP server of horus-api on listen until ctx ends:
 // /mcp (internal/mcpserver: the MCP tools over Streamable HTTP, with the
-// bearer token of HORUS_API_TOKEN), and the routes of internal/webui (the
+// bearer token of HORUS_API_TOKEN), the download route /files/<job id>
+// (internal/mcpserver, ADR 0046), and the routes of internal/webui (the
 // Horus UI, /readyz and /livez). With lanListen, a second server, the LAN
-// listener (ADR 0045), serves only /mcp to the home network, with the checks
-// of HORUS_API_HOSTS and HORUS_API_LAN_PORT. It writes one log line when it
+// listener (ADR 0045), serves only /mcp and the download route to the home
+// network, with the checks of HORUS_API_HOSTS and HORUS_API_LAN_PORT. It writes one log line when it
 // starts, one for the LAN listener, one when the readiness changes, and one
 // when it stops. The log never has the token.
 func runAPI(ctx context.Context, listen, lanListen string, out io.Writer) error {
@@ -465,7 +466,9 @@ func runAPI(ctx context.Context, listen, lanListen string, out io.Writer) error 
 	setup := stackSetup()
 	queue, _ := stack.Queue.(webui.Queue)
 	mux := http.NewServeMux()
-	mux.Handle("/mcp", mcpserver.NewHTTP(stackImages(), setup, opts, mcpserver.HTTPConfig{Token: token, Ports: ports}))
+	mainHTTP := mcpserver.HTTPConfig{Token: token, Ports: ports}
+	mux.Handle("/mcp", mcpserver.NewHTTP(stackImages(), setup, opts, mainHTTP))
+	mux.Handle(mcpserver.FilesPrefix, mcpserver.NewFiles(opts.Queue, mainHTTP))
 	mux.Handle("/", webui.Handler(webui.Config{
 		Ready:        func(ctx context.Context) jobdata.Readiness { return stack.Ready(ctx) },
 		Queue:        queue,
@@ -498,8 +501,9 @@ func runAPI(ctx context.Context, listen, lanListen string, out io.Writer) error 
 			return err
 		}
 		lanAddr = lln.Addr().String()
-		lanMCP := mcpserver.NewHTTP(stackImages(), setup, opts, mcpserver.HTTPConfig{Token: token, LAN: &lan})
-		servers = append(servers, server{newServer(lanRoutes(lanMCP)), lln})
+		lanHTTP := mcpserver.HTTPConfig{Token: token, LAN: &lan}
+		lanMCP := mcpserver.NewHTTP(stackImages(), setup, opts, lanHTTP)
+		servers = append(servers, server{newServer(lanRoutes(lanMCP, mcpserver.NewFiles(opts.Queue, lanHTTP))), lln})
 	}
 	fmt.Fprintf(out, "horus api: serves /mcp, the Horus UI, /readyz and /livez on http://%s\n", ln.Addr())
 	if token == "" {
@@ -543,16 +547,20 @@ func runAPI(ctx context.Context, listen, lanListen string, out io.Writer) error 
 	return err
 }
 
-// lanRoutes gives the routes of the LAN listener (ADR 0045): only /mcp. Each
-// other path gets 404, so no Host header reaches the Horus UI, /api/summary,
-// /api/events, /readyz or /livez from the home network.
-func lanRoutes(mcp http.Handler) http.Handler {
+// lanRoutes gives the routes of the LAN listener (ADR 0045): only /mcp and
+// the download route /files/<job id> (ADR 0046). Each other path gets 404,
+// so no Host header reaches the Horus UI, /api/summary, /api/events, /readyz
+// or /livez from the home network.
+func lanRoutes(mcp, files http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/mcp" {
+		switch {
+		case r.URL.Path == "/mcp":
+			mcp.ServeHTTP(w, r)
+		case strings.HasPrefix(r.URL.Path, mcpserver.FilesPrefix):
+			files.ServeHTTP(w, r)
+		default:
 			http.NotFound(w, r)
-			return
 		}
-		mcp.ServeHTTP(w, r)
 	})
 }
 
@@ -571,6 +579,6 @@ func lanLine(addr string, lan mcpserver.LANConfig, tokenSet bool) string {
 		return fmt.Sprintf("horus api: the LAN listener on http://%s refuses each request with 403, because %s is empty; %s",
 			addr, settings.APIHostsVar, token)
 	}
-	return fmt.Sprintf("horus api: the LAN listener serves only /mcp on http://%s, to the Host <name>:%d for the names of %s: %s; %s",
-		addr, lan.Port, settings.APIHostsVar, strings.Join(lan.Hosts, ", "), token)
+	return fmt.Sprintf("horus api: the LAN listener serves only /mcp and the download route %s<job id> on http://%s, to the Host <name>:%d for the names of %s: %s; %s",
+		mcpserver.FilesPrefix, addr, lan.Port, settings.APIHostsVar, strings.Join(lan.Hosts, ", "), token)
 }

@@ -40,7 +40,8 @@ const serverInstructions = `horus makes images and speech on this machine with l
    to the model exactly as written. You own the look, the palette, the light and the composition, so write them in the subject.
    A speech workflow: read text.rules, voices and tags. horus sends your text as written and adds no words.
 3. For an image, call generate_image. It waits until the PNG is on disk (often 3 to 8 minutes, longer on a cold start)
-   and returns its absolute path. Open the file and check it against what you asked.
+   and returns its absolute path. Open the file and check it against what you asked. When that path is not on your
+   machine, download the PNG from download_url with the header Authorization: Bearer <your HORUS_API_TOKEN>, then open it.
 4. For speech, call generate_speech with the text and a voice. It waits until the audio file is on disk (seconds
    for a sentence) and returns its absolute path and its transcript: the words that horus read back from the file.
    You cannot listen to the file, so compare the transcript with your text.

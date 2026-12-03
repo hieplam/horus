@@ -90,6 +90,9 @@ func asJSON(t *testing.T, v any) any {
 func TestToolsMatchPython(t *testing.T) {
 	useRepoWorkflows(t)
 	g := readGolden(t)
+	addSetupConsent(t, g.Tools)
+	addJobQueue(t, g.Tools)
+	addDownloadURL(t, &g)
 	cs := connect(t, New(&fakeImages{}, nil, nil), nil)
 
 	init := cs.InitializeResult()
@@ -113,8 +116,6 @@ func TestToolsMatchPython(t *testing.T) {
 	if len(got) != len(g.Tools) || len(got) != 6 {
 		t.Fatalf("Go has %d tools, the golden file %d, want 6", len(got), len(g.Tools))
 	}
-	addSetupConsent(t, g.Tools)
-	addJobQueue(t, g.Tools)
 	for _, py := range g.Tools {
 		name, _ := py["name"].(string)
 		goTool, ok := got[name].(map[string]any)
@@ -418,4 +419,36 @@ func TestServerInfoVersionIsTheVersionOfTheBuild(t *testing.T) {
 			t.Errorf("serverInfo version %q, want %q", got, want)
 		}
 	}
+}
+
+// addDownloadURL adds download_url to the result of generate_image, as the
+// download route of horus api added it (ADR 0046): the field, the
+// description of path, the description of the tool and step 3 of the
+// instructions. Each one tells an agent to download the PNG from
+// download_url when path is not on its machine.
+func addDownloadURL(t *testing.T, g *golden) {
+	t.Helper()
+	step3 := "   and returns its absolute path. Open the file and check it against what you asked.\n"
+	if !strings.Contains(g.Instructions, step3) {
+		t.Fatal("the instructions of the golden file have no step 3 of generate_image")
+	}
+	g.Instructions = strings.Replace(g.Instructions, step3, "   and returns its absolute path. Open the file and check it against what you asked. When that path is not on your\n"+
+		"   machine, download the PNG from download_url with the header Authorization: Bearer <your HORUS_API_TOKEN>, then open it.\n", 1)
+	for _, py := range g.Tools {
+		if py["name"] != "generate_image" {
+			continue
+		}
+		py["description"] = strings.Replace(py["description"].(string), "open it and check it. ", "open it and check it. "+
+			"When that path is not on your machine, download the PNG from download_url with the header "+
+			"Authorization: Bearer <your HORUS_API_TOKEN>. ", 1)
+		res := py["outputSchema"].(map[string]any)["$defs"].(map[string]any)["ImageResult"].(map[string]any)
+		props := res["properties"].(map[string]any)
+		props["path"].(map[string]any)["description"] = "Absolute path of the PNG on the machine of horus. When it is not on your machine, download the PNG from download_url."
+		props["download_url"] = map[string]any{"anyOf": []any{map[string]any{"type": "string"}, map[string]any{"type": "null"}}, "title": "Download Url",
+			"description": "Over HTTP: the URL of the PNG. Send GET with the header Authorization: Bearer <your HORUS_API_TOKEN>, " +
+				"and write the answer to a file. Null: the call did not come over HTTP, so path is on your machine."}
+		res["required"] = append(res["required"].([]any), "download_url")
+		return
+	}
+	t.Fatal("the golden file has no generate_image")
 }

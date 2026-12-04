@@ -100,7 +100,7 @@ func (q *Queue) generate(ctx context.Context, images Images, c *call) (any, erro
 	}
 	plan, err := images.Check(req)
 	if err != nil {
-		return nil, err
+		return nil, q.hostError(err, host)
 	}
 	hostOut, err := q.hostOut(host, plan.Path, "a PNG")
 	if err != nil {
@@ -155,6 +155,30 @@ func (q *Queue) outPath(c *call, file string) (container, host string, err error
 		return "", "", e
 	}
 	return container, host, nil
+}
+
+// hostError gives err with the host path in place of the container path, for
+// the error OUTPUT_EXISTS: the caller sees the host path (its out_path), never
+// the container path. host is the host path of the out_path of the call, or
+// "" when the call has none (then the host path comes from the container path
+// of the error). Any other error stays as it is. Both tools use it.
+func (q *Queue) hostError(err error, host string) error {
+	var he *herr.Error
+	if !errors.As(err, &he) || he.Code != "OUTPUT_EXISTS" {
+		return err
+	}
+	container, _ := he.Details["path"].(string)
+	if host == "" {
+		h, ok := q.Paths.ToHost(container)
+		if !ok {
+			return err
+		}
+		host = h
+	}
+	mapped := *he
+	mapped.Message = host + " exists"
+	mapped.Details = map[string]any{"path": host}
+	return &mapped
 }
 
 // hostOut gives the host path of the output of the job: host, the host path

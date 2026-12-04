@@ -48,7 +48,8 @@ func generateSpeech(speech Speech, q *Queue) tool {
 			"until the file is done (a few seconds for a sentence; the first call of a session also loads the models, " +
 			"5 to 20 s) and reports progress. The text is the whole input: horus sends it as written and adds no words. " +
 			"The result has the absolute path of the audio file and its transcript: the words that horus read back from " +
-			"the file. Compare the transcript with your text. horus does not compare them. When that path is not on your " +
+			"the file, and wrong_word_share: the share of the words of your text that the transcript does not have. " +
+			"Check wrong_word_share against text.rules of describe_workflow. horus gives no verdict. When that path is not on your " +
 			"machine, download the audio file from download_url with the header Authorization: Bearer <your HORUS_API_TOKEN>.",
 		annotations: &mcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: ptr(false), IdempotentHint: false, OpenWorldHint: ptr(false)},
 		args: []field{
@@ -69,6 +70,8 @@ func generateSpeech(speech Speech, q *Queue) tool {
 				f("format", tEnum("wav", "mp3")).d("wav: 48 kHz, 16-bit, mono. mp3: 44.1 kHz, 128 kbps, mono."),
 				f("audio_seconds", tNumber).d("The length of the audio."),
 				f("transcript", tString).d("The words that horus read back from the audio file. Compare them with your text."),
+				f("wrong_word_share", tNumber).d("The words of your text that are not in the transcript, divided by the words of your text. "+
+					"0: the transcript has each word. 1: it has none. text.rules of describe_workflow gives the share that a right file can have."),
 				f("seconds", tNumber).d("Wall time of this call."),
 				f("started_worker", tBool).d("True: this call had to start the speech worker first."),
 				f("job_id", tString).null().d("The horus job id of the speech job in the stack. Null: no horus queue."),

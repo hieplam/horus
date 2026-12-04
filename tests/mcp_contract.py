@@ -770,9 +770,10 @@ async def speech_checks(s: ClientSession, sandbox: dict[str, str], tmp: Path, c:
                                    progress_callback=on_progress))
     r = res.get("result") or {}
     data = out.read_bytes() if out.is_file() else b""
-    c.check("generate_speech writes the audio file at out_path and returns the transcript of the worker (the text as written)",
+    c.check("generate_speech writes the audio file at out_path and returns the transcript of the worker (the text as written) and wrong_word_share 0",
             res["ok"] and Path(r.get("path", "")) == out and data[:4] == b"RIFF" and r.get("bytes") == len(data)
-            and r.get("transcript") == SPEECH_TEXT and r.get("voice") == "beta" and r.get("format") == "wav"
+            and r.get("transcript") == SPEECH_TEXT and r.get("wrong_word_share") == 0 and "wrong_word_share" in r
+            and r.get("voice") == "beta" and r.get("format") == "wav"
             and r.get("audio_seconds", 0) > 0 and r.get("started_worker") is True, json.dumps(res)[:400], key="speech-file")
     c.check("generate_speech sends progress notifications", len(progress) >= 1, str(progress), key="speech-progress")
 

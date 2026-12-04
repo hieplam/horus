@@ -1,6 +1,6 @@
 # 0024. `generate_speech` returns a transcript, and the calling agent checks the audio
 
-- **Status:** Accepted
+- **Status:** Accepted; "The calling agent compares the transcript with its text" is changed by 0050: horus counts the share of wrong words
 - **Date:** 2026-11-20
 - **Deciders:** the owner, in the planning session of epic #181
 

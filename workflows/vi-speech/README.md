@@ -40,14 +40,15 @@ The caller gives a text and a voice name. Nothing else.
 | Formats | `wav` and `mp3`. |
 
 Write the text with all Vietnamese tone marks. The model does not give the same
-audio for the same text two times. So the caller compares the transcript of
-the result with its text. Up to about 3 words in 10 of the text can be missing
+audio for the same text two times. So the caller checks `wrong_word_share` of
+the result: the share of the words of the text that the transcript does not
+have. Up to about 3 words in 10 of the text can be missing
 from the transcript while the audio can be right: the speech recognition model
 writes some words with another tone or another letter that sounds almost the
-same (`lối` for `lỗi`). A share of wrong words above 0.344 is outside the
+same (`lối` for `lỗi`). A `wrong_word_share` above 0.344 is outside the
 measured spread, so treat that file as wrong. `text.rules` of
-`describe_workflow` gives these numbers. It also says how to count the words
-as the measure did: each syllable between spaces is one word (`hàng đợi` is 2
+`describe_workflow` gives these numbers. horus counts the words as the measure
+did: each syllable between spaces is one word (`hàng đợi` is 2
 words), in lower case, without punctuation and without the tags.
 
 ## The voices

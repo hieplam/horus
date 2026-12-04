@@ -14,8 +14,9 @@
 //     file at a time, so a second call waits.
 //  5. Report progress every ReportInterval while the worker runs.
 //     HORUS_GENERATE_TIMEOUT limits the call.
-//  6. Return the file, the length of the audio and the transcript. horus does
-//     not compare the transcript with the text: the caller does (ADR 0024).
+//  6. Return the file, the length of the audio, the transcript and the share
+//     of wrong words. horus gives no verdict: the caller decides (ADR 0024,
+//     ADR 0050).
 //
 // Check is steps 1 and 2, and gives a Plan. Run runs a plan: steps 3 to 6.
 // Speak is Check, then Run. In the stack, the API process calls Check and
@@ -135,15 +136,17 @@ type Options struct {
 
 // Result is the result of generate_speech, in the key order that the tool shows.
 type Result struct {
-	Workflow      string  `json:"workflow"`
-	Voice         string  `json:"voice"`
-	Path          string  `json:"path"`
-	Bytes         int64   `json:"bytes"`
-	Format        string  `json:"format"`
-	AudioSeconds  float64 `json:"audio_seconds"`
-	Transcript    string  `json:"transcript"`
-	Seconds       float64 `json:"seconds"`
-	StartedWorker bool    `json:"started_worker"`
+	Workflow     string  `json:"workflow"`
+	Voice        string  `json:"voice"`
+	Path         string  `json:"path"`
+	Bytes        int64   `json:"bytes"`
+	Format       string  `json:"format"`
+	AudioSeconds float64 `json:"audio_seconds"`
+	Transcript   string  `json:"transcript"`
+	// WrongWordShare is WrongWordShare of the text and the transcript (ADR 0050).
+	WrongWordShare float64 `json:"wrong_word_share"`
+	Seconds        float64 `json:"seconds"`
+	StartedWorker  bool    `json:"started_worker"`
 }
 
 // Service makes speech files. It keeps one worker for each place of the
@@ -361,15 +364,16 @@ func (s *Service) run(ctx context.Context, w *catalog.Workflow, c Plan, o Option
 		return nil, e
 	}
 	return &Result{
-		Workflow:      w.Name,
-		Voice:         c.Voice,
-		Path:          c.Path,
-		Bytes:         fi.Size(),
-		Format:        c.Format,
-		AudioSeconds:  a.sp.AudioSeconds,
-		Transcript:    a.sp.Transcript,
-		Seconds:       math.Round(time.Since(t0).Seconds()*10) / 10,
-		StartedWorker: a.sp.Started,
+		Workflow:       w.Name,
+		Voice:          c.Voice,
+		Path:           c.Path,
+		Bytes:          fi.Size(),
+		Format:         c.Format,
+		AudioSeconds:   a.sp.AudioSeconds,
+		Transcript:     a.sp.Transcript,
+		WrongWordShare: WrongWordShare(c.Text, a.sp.Transcript),
+		Seconds:        math.Round(time.Since(t0).Seconds()*10) / 10,
+		StartedWorker:  a.sp.Started,
 	}, nil
 }
 

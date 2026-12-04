@@ -56,7 +56,7 @@ record. You do not need to remember it:
 | [0022](0022-speech-runs-in-a-python-speech-worker.md) | Speech runs in a Python speech worker that `horus mcp` starts and keeps | Accepted |
 | [0023](0023-a-workflow-has-a-kind-and-each-kind-has-its-tool.md) | A workflow has a kind, and each kind has its own tool on the one server | Accepted |
 | [0024](0024-generate-speech-returns-a-transcript.md) | `generate_speech` returns a transcript, and the calling agent checks the audio | Accepted |
-| [0025](0025-run-each-job-through-a-broker-and-one-worker.md) | Run each job through a broker and one worker | Accepted |
+| [0025](0025-run-each-job-through-a-broker-and-one-worker.md) | Run each job through a broker and one worker | Accepted; "for all backends together" is superseded by 0048 |
 | [0026](0026-the-broker-is-an-interface-postgres-first.md) | The broker is an interface. Postgres is the first broker, and the job store stays in Postgres | Accepted |
 | [0027](0027-the-idempotency-key-and-the-idempotent-consumer.md) | The idempotency key of a job, and the idempotent consumer | Accepted |
 | [0028](0028-the-horus-ui-is-a-read-only-page-of-horus-api.md) | The Horus UI is a read-only page of `horus-api` on 127.0.0.1 | Accepted |
@@ -77,4 +77,7 @@ record. You do not need to remember it:
 | [0043](0043-the-horus-ui-shows-the-times-of-the-browser-and-host-paths.md) | The Horus UI shows the clock times of the time zone of the browser, counts today from its 00:00, and shows host paths | Accepted |
 | [0044](0044-horus-reads-the-step-of-a-job-from-the-websocket-of-comfyui.md) | Read the step of a running job from the WebSocket of ComfyUI, and write it to the job row | Accepted |
 | [0045](0045-serve-the-home-network-on-a-second-listener-without-the-horus-ui.md) | Serve the home network on a second listener of `horus api` that has only `/mcp` and the download route | Accepted |
-| [0046](0046-give-a-png-to-a-client-on-another-device-through-a-download-route.md) | Give a PNG to a client on another device through a download route of `horus api`, and `download_url` in the result | Accepted |
+| [0046](0046-give-a-png-to-a-client-on-another-device-through-a-download-route.md) | Give a PNG to a client on another device through a download route of `horus api`, and `download_url` in the result | Accepted; "only a job of `generate_image`" is superseded by 0049 |
+| [0047](0047-the-speech-worker-of-the-stack-runs-in-horus-worker-from-a-second-image.md) | Run the speech worker of the stack in `horus-worker`, from a second image, with the speech models of the host | Accepted |
+| [0048](0048-speech-jobs-have-their-own-slots.md) | Give speech jobs their own slots in `horus worker` | Accepted |
+| [0049](0049-the-download-route-also-gives-the-audio-file-of-a-speech-job.md) | The download route also gives the audio file of a speech job | Accepted |

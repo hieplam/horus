@@ -1,6 +1,6 @@
 # 0025. Run each job through a broker and one worker
 
-- **Status:** Accepted
+- **Status:** Accepted; "for all backends together" is superseded by 0048
 - **Date:** 2026-11-20
 - **Deciders:** the owner, in the planning session of epic #180
 

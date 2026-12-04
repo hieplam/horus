@@ -48,7 +48,8 @@ func sum(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:
 type sandbox struct {
 	root, workflows, comfy, models string
 	mu                             sync.Mutex
-	status                         int // HTTP status of the fake download server; 0 = 200
+	status                         int  // HTTP status of the fake download server; 0 = 200
+	unlisted                       bool // the fake ComfyUI lists no model file
 	downloads                      int
 	srv                            *httptest.Server
 	comfyUI                        *httptest.Server
@@ -106,7 +107,18 @@ func newSandbox(t *testing.T) *sandbox {
 		"vae_name": []any{[]any{"demo-vae.safetensors"}}}}},
 		"CLIPLoader": map[string]any{"input": map[string]any{"required": map[string]any{
 			"clip_name": []any{[]any{"demo-te.safetensors"}}}}}}
+	empty := map[string]any{"VAELoader": map[string]any{"input": map[string]any{"required": map[string]any{
+		"vae_name": []any{[]any{}}}}},
+		"CLIPLoader": map[string]any{"input": map[string]any{"required": map[string]any{
+			"clip_name": []any{[]any{}}}}}}
 	s.comfyUI = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		unlisted := s.unlisted
+		s.mu.Unlock()
+		if unlisted {
+			json.NewEncoder(w).Encode(empty)
+			return
+		}
 		json.NewEncoder(w).Encode(info)
 	}))
 	t.Cleanup(s.comfyUI.Close)
@@ -227,7 +239,7 @@ func TestInstallDownloadsMapsTheFolderAndChecks(t *testing.T) {
 		t.Errorf("backup: %q, %v", b, err)
 	}
 	if !hasLine(lines, "extra_model_paths.yaml: added vae -> "+base+"/vae") ||
-		!hasLine(lines, "Restart ComfyUI so that it reads the new paths (horus start-comfyui).") {
+		!hasLine(lines, "ComfyUI must read the new paths. ComfyUI reads extra_model_paths.yaml only at its start. Run horus stop-comfyui, then horus start-comfyui. If you started ComfyUI yourself, restart it yourself.") {
 		t.Errorf("lines:\n%s", strings.Join(lines, "\n"))
 	}
 
@@ -597,5 +609,25 @@ func TestInstallToolGivesTheCodeOfAFailedDownload(t *testing.T) {
 				t.Errorf("the details name no license: %v", d)
 			}
 		})
+	}
+}
+
+// TestInstallThatAddsAFolderAsksForARestartAndExitsZero: the install adds the
+// folders, and the running ComfyUI does not list the files. The output has
+// one RESTART line and no NOT SEEN line, and the exit code is 0.
+func TestInstallThatAddsAFolderAsksForARestartAndExitsZero(t *testing.T) {
+	s := newSandbox(t)
+	s.unlisted = true
+	code, lines, res := s.run(t, s.seams(1<<50), "install", "demo")
+	text := strings.Join(lines, "\n")
+	if code != 0 || res == nil || !res.OK || strings.Contains(text, "NOT SEEN") || strings.Count(text, "RESTART   ") != 1 ||
+		!strings.Contains(text, "RESTART   the server does not list 2 model file(s) yet. ComfyUI reads extra_model_paths.yaml only at its start. Run horus stop-comfyui, then horus start-comfyui.") {
+		t.Errorf("exit %d, result %+v\n%s", code, res, text)
+	}
+
+	// The folders are mapped now, so a check of the same server is a real failure.
+	code, lines, _ = s.run(t, s.seams(1<<50), "check", "demo")
+	if code != 1 || !strings.Contains(strings.Join(lines, "\n"), "NOT SEEN  the server does not list demo-vae.safetensors") {
+		t.Errorf("check: exit %d\n%s", code, strings.Join(lines, "\n"))
 	}
 }

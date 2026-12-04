@@ -382,3 +382,59 @@ func TestCheckWithAServerThatAnswersNoJSON(t *testing.T) {
 		t.Errorf("a server with the files: %v, %s", err, statuses(res))
 	}
 }
+
+// TestInstallThatAddsAFolderAsksForARestart: the install adds the folders of
+// the model files to extra_model_paths.yaml, and the running ComfyUI does not
+// list the files. ComfyUI reads that file only at its start, so the files
+// are not a failure: they ask for a restart.
+func TestInstallThatAddsAFolderAsksForARestart(t *testing.T) {
+	dir := workflows(t)
+	files := &otherOwn{newMemFiles()}
+	files.files[filepath.Join(files.root, "vae", "demo-vae.safetensors")] = vaeData
+	files.files[filepath.Join(files.root, "text_encoders", "demo-te.safetensors")] = teData
+	dl := &fakeDownloader{fn: func(context.Context, Fetch, io.Writer) (bool, error) { return true, nil }}
+	info := graph.ObjectInfo{"VAELoader": json.RawMessage(`{"input":{"required":{"vae_name":[[]]}}}`),
+		"CLIPLoader": json.RawMessage(`{"input":{"required":{"clip_name":[[]]}}}`)}
+	res, err := New(files, dl, fakeComfy{info: info}, files, "").Install(context.Background(), Request{WorkflowsDir: dir, Workflow: "demo"}, Watch{})
+	if err != nil {
+		t.Errorf("err %v, want nil", err)
+	}
+	want := "PRESENT download vae, PRESENT download text_encoder, OK file vae, OK file text_encoder, OK graph , OK server , RESTART server vae, RESTART server text_encoder"
+	if got := statuses(res); got != want {
+		t.Errorf("items\n got  %s\n want %s", got, want)
+	}
+}
+
+// TestInstallWithNoNewFolderKeepsNotSeenAsAFailure: the folders were already
+// mapped, so a file that the server does not list is a real failure.
+func TestInstallWithNoNewFolderKeepsNotSeenAsAFailure(t *testing.T) {
+	dir := workflows(t)
+	files := newMemFiles() // the folders are ComfyUI's own: nothing is added
+	files.files[filepath.Join(files.root, "vae", "demo-vae.safetensors")] = vaeData
+	files.files[filepath.Join(files.root, "text_encoders", "demo-te.safetensors")] = teData
+	dl := &fakeDownloader{fn: func(context.Context, Fetch, io.Writer) (bool, error) { return true, nil }}
+	info := graph.ObjectInfo{"VAELoader": json.RawMessage(`{"input":{"required":{"vae_name":[[]]}}}`),
+		"CLIPLoader": json.RawMessage(`{"input":{"required":{"clip_name":[[]]}}}`)}
+	res, err := New(files, dl, fakeComfy{info: info}, files, "").Install(context.Background(), Request{WorkflowsDir: dir, Workflow: "demo"}, Watch{})
+	if err == nil || !strings.HasSuffix(statuses(res), "NOT_SEEN server vae, NOT_SEEN server text_encoder") {
+		t.Errorf("err %v, items %s", err, statuses(res))
+	}
+}
+
+func TestNotSeenStatus(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		folder  string
+		mapping []Mapping
+		want    string
+	}{
+		{"no mapping", "vae", nil, StatusNotSeen},
+		{"folder already mapped", "vae", []Mapping{{Folder: "vae", Dir: "/m/vae"}}, StatusNotSeen},
+		{"folder added", "vae", []Mapping{{Folder: "vae", Dir: "/m/vae", Added: true}}, StatusRestart},
+		{"other folder added", "vae", []Mapping{{Folder: "loras", Dir: "/m/loras", Added: true}}, StatusNotSeen},
+	} {
+		if got := notSeenStatus(c.folder, c.mapping); got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
+	}
+}

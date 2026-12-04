@@ -226,7 +226,7 @@ func (p *printer) list(ctx context.Context, svc Setup, dir string) int {
 }
 
 // check writes the lines of the check part: the head line and one line for
-// each item that is not a download.
+// each item that is not a download. All RESTART items give one line.
 func (p *printer) check(res *provision.Result) {
 	if !res.Checked {
 		return
@@ -236,12 +236,26 @@ func (p *printer) check(res *provision.Result) {
 		quick = ", size only"
 	}
 	p.say("Checking workflow '%s': %d model file(s)%s.", res.Workflow, res.CheckFiles, quick)
+	restart := 0
 	for _, it := range res.Items {
-		if it.Kind != "download" {
+		switch {
+		case it.Kind == "download":
+		case it.Status == provision.StatusRestart:
+			restart++
+		default:
 			p.say("%s", checkLine(it, res.Quick))
 		}
 	}
+	if restart > 0 {
+		p.say("RESTART   the server does not list %d model file(s) yet. %s", restart, restartAdvice)
+	}
 }
+
+// restartAdvice is what the user does when ComfyUI must read
+// extra_model_paths.yaml again. horus stop-comfyui refuses a ComfyUI that a
+// person started, and horus start-comfyui does nothing while the server
+// answers.
+const restartAdvice = "ComfyUI reads extra_model_paths.yaml only at its start. Run horus stop-comfyui, then horus start-comfyui. If you started ComfyUI yourself, restart it yourself."
 
 // checkLine is the line of one item of a check.
 func checkLine(it provision.Item, quick bool) string {
@@ -291,13 +305,22 @@ func (p *printer) install(res *provision.Result) {
 		added = true
 		p.say("extra_model_paths.yaml: added %s -> %s/%s", m.Folder, strings.ReplaceAll(filepath.Dir(m.Dir), `\`, "/"), filepath.Base(m.Dir))
 	}
-	if added {
-		p.say("Restart ComfyUI so that it reads the new paths (horus start-comfyui).")
+	if added && !hasStatus(res.Items, provision.StatusRestart) {
+		p.say("ComfyUI must read the new paths. %s", restartAdvice)
 	}
 	if res.Checked {
 		p.say("")
 		p.check(res)
 	}
+}
+
+func hasStatus(items []provision.Item, status string) bool {
+	for _, it := range items {
+		if it.Status == status {
+			return true
+		}
+	}
+	return false
 }
 
 // remove writes the lines of a remove: the files that stay, the plan, the

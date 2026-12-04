@@ -979,6 +979,25 @@ sequenceDiagram
   P-->>A: progress, then the result
 ```
 
+### The speech worker in the stack
+
+`horus-worker` runs from its own image, built from `docker/horus-worker.Dockerfile`
+([ADR 0047](adr/0047-the-speech-worker-of-the-stack-runs-in-horus-worker-from-a-second-image.md)).
+The image holds the Go program, Python 3.12, FFmpeg and the speech venv with
+the packages of `speechsetup.Packages`, in the speech folder of the container
+(`HORUS_SPEECH_DIR=/var/lib/horus/speech`). `horus-api` keeps `horus:local`: it
+never runs Python. `horus stack-mounts` mounts `models/` of the speech folder
+of the host at `/var/lib/horus/speech/models` in both containers, so the stack
+uses the model files that the host setup installed. Check the setup in the
+container:
+
+```
+docker exec -i horus-worker sh -c "/var/lib/horus/speech/venv/bin/python -I /var/lib/horus/speech/worker.py --models /var/lib/horus/speech/models"
+```
+
+Send `{"id": 1, "op": "voices"}` on its standard input. The first line of the
+answer is `{"ready": true, "voices": 25, ...}`.
+
 ### The model files in the stack
 
 In the stack, `install_workflow` downloads only model files, into

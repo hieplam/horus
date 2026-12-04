@@ -628,13 +628,23 @@ machine: set it up with the steps above, and start it with
    ```
 
    It writes `compose.override.yaml` next to `compose.yaml`: the shared
-   folders and the models folder. Git ignores the file. After a change of
+   folders, the models folder and the speech models folder. The speech models
+   folder is `models/` of the speech folder of the host (`HORUS_SPEECH_DIR`,
+   default `<home>/horus/speech`). The stack mounts it into `horus-api` and
+   `horus-worker`, so a speech workflow that you set up on this machine
+   ([set up a speech workflow](#set-up-a-speech-workflow)) needs no second
+   download. The command makes the folder when it is missing: then `vi-speech`
+   shows as not installed. Git ignores the file. After a change of
    `HORUS_SHARED_DIRS` or `HORUS_MODELS_DIR`, run it again, then
    `docker compose up -d`. On Linux, the user of the containers (uid 10001)
    must be able to write into the models folder.
 
-3. Start the stack from the repo root. The first start builds the image
-   `horus:local`.
+3. Start the stack from the repo root. The first start builds two images:
+   `horus:local` for `horus-api` (Alpine and the Go program, about 52 MB), and
+   `horus-worker:local` for `horus-worker` (Debian, the Go program, Python
+   3.12, FFmpeg and the speech venv). The second build runs `pip install`, so
+   it takes several minutes. The venv is in the speech folder of the
+   container, `/var/lib/horus/speech`.
 
    ```
    docker compose up -d --wait

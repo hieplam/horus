@@ -15,6 +15,7 @@ import (
 
 	"github.com/hieplam/horus/internal/platform"
 	"github.com/hieplam/horus/internal/settings"
+	"github.com/hieplam/horus/internal/speechsetup"
 )
 
 // OverrideFile is the file of the mounts next to compose.yaml. docker compose
@@ -28,6 +29,14 @@ const DefaultSharedContainer = settings.SharedPrefix + "outputs"
 // ModelsContainer is the folder of horus-api where Docker mounts the host
 // folder of HORUS_MODELS_DIR (ADR 0041).
 const ModelsContainer = "/models"
+
+// SpeechContainer is the speech folder of the containers (HORUS_SPEECH_DIR in
+// compose.yaml). The worker image holds the speech venv there (ADR 0047).
+const SpeechContainer = "/var/lib/horus/speech"
+
+// SpeechModelsContainer is the folder where Docker mounts models/ of the
+// speech folder of the host, in horus-api and in horus-worker.
+const SpeechModelsContainer = SpeechContainer + "/models"
 
 // StackMounts is horus stack-mounts. It reads HORUS_SHARED_DIRS of the host
 // (default: one pair, the output folder of horus and /shared/outputs) and
@@ -54,6 +63,10 @@ func StackMounts(args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(w, "into horus-api at "+ModelsContainer+": list_workflows reads the install state there, and install_workflow")
 		fmt.Fprintln(w, "and uninstall_workflow change only the model files there. Without the setting, the stack has no")
 		fmt.Fprintln(w, "models folder, and install_workflow answers BACKEND_NOT_INSTALLED.")
+		fmt.Fprintln(w, "")
+		fmt.Fprintln(w, "The models/ folder of the speech folder of the host (HORUS_SPEECH_DIR, default <home>/horus/speech)")
+		fmt.Fprintln(w, "is mounted into horus-api and horus-worker at "+SpeechModelsContainer+". The command makes it when it")
+		fmt.Fprintln(w, "is missing: then speech workflows show as not installed, and install_workflow fills it.")
 		fmt.Fprintln(w, "")
 		fs.PrintDefaults()
 	}
@@ -93,6 +106,15 @@ func StackMounts(args []string, out, errOut io.Writer) int {
 			return 1
 		}
 	}
+	speechModels := speechsetup.Here().Models
+	if !filepath.IsAbs(speechModels) {
+		fmt.Fprintf(errOut, "horus stack-mounts: the speech folder %q of HORUS_SPEECH_DIR is not an absolute path\n", speechsetup.Here().Dir)
+		return 1
+	}
+	if err := os.MkdirAll(speechModels, 0o755); err != nil {
+		fmt.Fprintln(errOut, "horus stack-mounts:", err)
+		return 1
+	}
 	path := *file
 	if path == "" {
 		root := settings.Root()
@@ -102,7 +124,7 @@ func StackMounts(args []string, out, errOut io.Writer) int {
 		}
 		path = filepath.Join(root, OverrideFile)
 	}
-	if err := os.WriteFile(path, []byte(StackOverride(dirs, models, platform.OS())), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(StackOverride(dirs, models, speechModels, platform.OS())), 0o644); err != nil {
 		fmt.Fprintln(errOut, "horus stack-mounts:", err)
 		return 1
 	}
@@ -115,6 +137,7 @@ func StackMounts(args []string, out, errOut io.Writer) int {
 	} else {
 		fmt.Fprintln(out, "HORUS_MODELS_DIR is not set: the stack has no models folder, so install_workflow in the stack answers BACKEND_NOT_INSTALLED.")
 	}
+	fmt.Fprintf(out, "and the speech models folder of horus-api and horus-worker:\n  %s  ->  %s\n", speechModels, SpeechModelsContainer)
 	fmt.Fprintln(out, "Run docker compose up -d to apply the mounts.")
 	return 0
 }
@@ -126,8 +149,10 @@ func StackMounts(args []string, out, errOut io.Writer) int {
 // first pair) and HORUS_HOST_OS. With models, horus-api also gets a bind
 // mount of models at ModelsContainer, and the settings HORUS_MODELS_DIR (the
 // container folder) and HORUS_MODELS_HOST_DIR (the host folder). The worker
-// gets no models folder: it never reads or writes a model file.
-func StackOverride(dirs []settings.SharedDir, models, hostOS string) string {
+// gets no models folder: it never reads or writes a model file of ComfyUI.
+// With speechModels, horus-api and horus-worker both get a bind mount of it at
+// SpeechModelsContainer (ADR 0047).
+func StackOverride(dirs []settings.SharedDir, models, speechModels, hostOS string) string {
 	var b strings.Builder
 	b.WriteString("# The shared folders of the horus stack. horus stack-mounts writes this file\n")
 	b.WriteString("# from HORUS_SHARED_DIRS, and docker compose reads it next to compose.yaml.\n")
@@ -157,6 +182,11 @@ func StackOverride(dirs []settings.SharedDir, models, hostOS string) string {
 			b.WriteString("      - type: bind\n")
 			fmt.Fprintf(&b, "        source: %s\n", yamlString(models))
 			fmt.Fprintf(&b, "        target: %s\n", yamlString(ModelsContainer))
+		}
+		if speechModels != "" {
+			b.WriteString("      - type: bind\n")
+			fmt.Fprintf(&b, "        source: %s\n", yamlString(speechModels))
+			fmt.Fprintf(&b, "        target: %s\n", yamlString(SpeechModelsContainer))
 		}
 	}
 	return b.String()

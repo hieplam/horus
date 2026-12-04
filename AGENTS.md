@@ -107,7 +107,7 @@ different VAE decodes to coloured noise." Bad: "Configure the VAE."
 ```
 README.md                         entry point for people: the install line, setup, uninstall
 install.ps1, install.sh           the install scripts (the install line downloads them from main)
-compose.yaml, docker/, .dockerignore    the stack: horus-db, horus-worker and horus-api, their health checks and their start order; docker/horus.Dockerfile is the image of horus
+compose.yaml, docker/, .dockerignore    the stack: horus-db, horus-worker and horus-api, their health checks and their start order; docker/horus.Dockerfile is the image of horus-api and docker/horus-worker.Dockerfile is the image of horus-worker (Python, FFmpeg and the speech venv)
 release-please-config.json        the release tool; .github/workflows/release.yml builds and uploads the 3 release assets
 AGENTS.md                         this file
 .claude/settings.json, .claude/hooks/    the Claude Code hooks: one refuses an edit of a frozen goal suite, one checks docs/adr after each Write or Edit

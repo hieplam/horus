@@ -44,6 +44,10 @@ x-horus: &horus
     HORUS_QUEUE_MAX: ${HORUS_QUEUE_MAX:-20}
     HORUS_QUEUE_TIMEOUT: ${HORUS_QUEUE_TIMEOUT:-7200}
     HORUS_RUN_ESTIMATE: ${HORUS_RUN_ESTIMATE:-240}
+    # The speech folder of the container (ADR 0047): the worker image holds the
+    # speech venv there, and horus stack-mounts mounts models/ of the speech
+    # folder of the host into it.
+    HORUS_SPEECH_DIR: /var/lib/horus/speech
 
 services:
   horus-db:
@@ -70,6 +74,12 @@ services:
 
   horus-worker:
     <<: *horus
+    # The second image (ADR 0047): the Go program, Python 3.12, FFmpeg and the
+    # speech venv. horus-api keeps the small image horus:local.
+    build:
+      context: .
+      dockerfile: docker/horus-worker.Dockerfile
+    image: ${HORUS_STACK:-horus}-worker:local
     container_name: ${HORUS_STACK:-horus}-worker
     command: ["horus", "worker"]
     depends_on:

@@ -14,7 +14,7 @@ import (
 // horus-worker, the settings of the shared folders, and $ as $$.
 func TestStackOverride(t *testing.T) {
 	got := StackOverride([]settings.SharedDir{{Host: `C:\Users\you\Pictures\horus`, Container: "/shared/pictures"},
-		{Host: `D:\a$b`, Container: "/shared/ab"}}, "", "windows")
+		{Host: `D:\a$b`, Container: "/shared/ab"}}, "", "", "windows")
 	want := `services:
   horus-api:
     environment:
@@ -50,7 +50,7 @@ func TestStackOverride(t *testing.T) {
 // bind mount of it at /models, HORUS_MODELS_DIR (the container folder) and
 // HORUS_MODELS_HOST_DIR (the host folder). horus-worker gets none of them.
 func TestStackOverrideWithModels(t *testing.T) {
-	got := StackOverride([]settings.SharedDir{{Host: `C:\out`, Container: "/shared/out"}}, `C:\Users\you\ComfyUI-models`, "windows")
+	got := StackOverride([]settings.SharedDir{{Host: `C:\out`, Container: "/shared/out"}}, `C:\Users\you\ComfyUI-models`, "", "windows")
 	want := `services:
   horus-api:
     environment:
@@ -117,7 +117,7 @@ func TestStackMountsWritesTheFile(t *testing.T) {
 		t.Errorf("the default pair: %s", data)
 	}
 
-	if strings.Contains(string(data), "/models") || !strings.Contains(out.String(), "HORUS_MODELS_DIR is not set") {
+	if strings.Contains(string(data), `target: "/models"`) || !strings.Contains(out.String(), "HORUS_MODELS_DIR is not set") {
 		t.Errorf("no HORUS_MODELS_DIR: the file has a models folder, or the output does not say why it has none: %s\n%s", data, out.String())
 	}
 
@@ -147,5 +147,44 @@ func TestStackMountsWritesTheFile(t *testing.T) {
 	settings.Reset()
 	if code := StackMounts([]string{"-o", file}, &out, &errOut); code != 1 {
 		t.Errorf("a relative host folder: exit %d", code)
+	}
+}
+
+// TestStackOverrideWithSpeechModels: with a speech models folder, horus-api
+// and horus-worker both get a bind mount of it at models/ of the speech
+// folder of the container.
+func TestStackOverrideWithSpeechModels(t *testing.T) {
+	got := StackOverride([]settings.SharedDir{{Host: `C:\out`, Container: "/shared/out"}}, "", `C:\Users\you\horus\speech\models`, "windows")
+	want := `        source: "C:\\Users\\you\\horus\\speech\\models"
+        target: "/var/lib/horus/speech/models"
+`
+	if n := strings.Count(got, want); n != 2 {
+		t.Fatalf("the speech models mount appears %d times, want 2 (horus-api and horus-worker):\n%s", n, got)
+	}
+}
+
+// TestStackMountsMakesTheSpeechModelsFolder: horus stack-mounts mounts models/
+// of HORUS_SPEECH_DIR, and makes it when it is missing.
+func TestStackMountsMakesTheSpeechModelsFolder(t *testing.T) {
+	dir := t.TempDir()
+	speech := filepath.Join(dir, "new", "speech")
+	t.Setenv("HORUS_SHARED_DIRS", filepath.Join(dir, "shared")+"=/shared/test")
+	t.Setenv("HORUS_MODELS_DIR", "")
+	t.Setenv("HORUS_SPEECH_DIR", speech)
+	t.Setenv("HORUS_ROOT", dir)
+	settings.Reset()
+	t.Cleanup(settings.Reset)
+	file := filepath.Join(dir, "override.yaml")
+	var out, errOut bytes.Buffer
+	if code := StackMounts([]string{"-o", file}, &out, &errOut); code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut.String())
+	}
+	models := filepath.Join(speech, "models")
+	if fi, err := os.Stat(models); err != nil || !fi.IsDir() {
+		t.Errorf("the speech models folder was not made: %v", err)
+	}
+	data, _ := os.ReadFile(file)
+	if strings.Count(string(data), `target: "/var/lib/horus/speech/models"`) != 2 || !strings.Contains(out.String(), models) {
+		t.Errorf("file %s, output %s", data, out.String())
 	}
 }

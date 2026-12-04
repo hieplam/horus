@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/hieplam/horus/internal/catalog"
@@ -110,5 +111,19 @@ func TestMissing(t *testing.T) {
 	delete(sizes, p.Python)
 	if got := names(Missing(parts, size, all)); !reflect.DeepEqual(got, []string{"speech venv", "model.bin"}) {
 		t.Fatalf("no venv, a short file: Missing = %v", got)
+	}
+}
+
+// TestWorkerImagePinsThePackages: the Dockerfile of the worker image
+// installs each package of Packages with the same pinned version.
+func TestWorkerImagePinsThePackages(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "docker", "horus-worker.Dockerfile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range Packages {
+		if !strings.Contains(string(data), `"`+p+`"`) {
+			t.Errorf("docker/horus-worker.Dockerfile does not install %q", p)
+		}
 	}
 }

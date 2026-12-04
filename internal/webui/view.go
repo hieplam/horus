@@ -11,6 +11,7 @@ import (
 	"github.com/hieplam/horus/internal/generate"
 	"github.com/hieplam/horus/internal/jobdata"
 	"github.com/hieplam/horus/internal/jobs"
+	"github.com/hieplam/horus/internal/speak"
 )
 
 // View is what the Horus UI shows: the page renders it, and GET /api/summary
@@ -30,10 +31,14 @@ type View struct {
 	Pills []Pill `json:"-"`
 
 	// The counts of the 5 tiles. Waiting, Running, SucceededToday and
-	// FailedToday are the counts of the job store.
+	// FailedToday are the counts of the job store, for image jobs and speech
+	// jobs together. Slots are the image slots (HORUS_WORKER_CONCURRENCY) and
+	// SpeechSlots the speech slots (HORUS_SPEECH_CONCURRENCY): the tile
+	// "running" shows the sum.
 	Waiting        int `json:"waiting"`
 	Running        int `json:"running"`
 	Slots          int `json:"slots"`
+	SpeechSlots    int `json:"speech_slots"`
 	SucceededToday int `json:"succeeded_today"`
 	FailedToday    int `json:"failed_today"`
 	WorkflowCount  int `json:"workflow_count"`
@@ -51,8 +56,11 @@ type View struct {
 	Errors []string `json:"errors"`
 
 	// The texts of the page. DayText ends the hover text of a count of
-	// today: it names the time zone of 00:00.
+	// today: it names the time zone of 00:00. AllSlots is the sum of the
+	// image slots and the speech slots, and SlotTitle its hover text.
+	AllSlots     int    `json:"-"`
 	SlotText     string `json:"-"`
+	SlotTitle    string `json:"-"`
 	WorkflowText string `json:"-"`
 	DayText      string `json:"-"`
 }
@@ -110,9 +118,11 @@ type RunningRow struct {
 	ID       string `json:"id"`
 	Workflow string `json:"workflow"`
 	Caller   string `json:"caller"`
-	Subject  string `json:"subject"`
+	// Subject is the subject of an image job, or the text of a speech job.
+	Subject string `json:"subject"`
 	// Step and Steps: the step of the sampler node that ComfyUI reports,
-	// and the total. Both are 0 while ComfyUI reports no step.
+	// and the total. Both are 0 while ComfyUI reports no step, and for a
+	// speech job.
 	Step  float64 `json:"step"`
 	Steps float64 `json:"steps"`
 	// RunSeconds is the time since the start, WaitedSeconds the time in the
@@ -120,21 +130,28 @@ type RunningRow struct {
 	RunSeconds    int `json:"run_seconds"`
 	WaitedSeconds int `json:"waited_seconds"`
 
-	ShortID, Percent, BarTitle, Line, Limit string `json:"-"`
+	// Bar: the row shows the bar of the steps. A speech job has no steps,
+	// so its row has no bar, and LineTitle says why.
+	Bar                                                bool   `json:"-"`
+	ShortID, Percent, BarTitle, Line, LineTitle, Limit string `json:"-"`
 }
 
 // QueueRow is one queued job.
 type QueueRow struct {
-	Position      int    `json:"position"`
-	ID            string `json:"id"`
-	Workflow      string `json:"workflow"`
-	Caller        string `json:"caller"`
+	// Position is the place of the job in its work queue: jobs.comfyui for an
+	// image job, jobs.speech for a speech job. The progress text of the call
+	// gives the same place.
+	Position int    `json:"position"`
+	ID       string `json:"id"`
+	Workflow string `json:"workflow"`
+	Caller   string `json:"caller"`
+	// Subject is the subject of an image job, or the text of a speech job.
 	Subject       string `json:"subject"`
 	WaitedSeconds int    `json:"waited_seconds"`
 	// StartInSeconds is the estimated start, rounded to 10 s.
 	StartInSeconds int `json:"start_in_seconds"`
 
-	Waited, StartIn string `json:"-"`
+	Waited, StartIn, PlaceTitle string `json:"-"`
 }
 
 // RecentRow is one ended job.
@@ -142,26 +159,32 @@ type RecentRow struct {
 	ID       string        `json:"id"`
 	State    jobdata.State `json:"state"`
 	Workflow string        `json:"workflow"`
-	// Path is the path of the PNG of a succeeded job, on the machine of the
-	// owner: the host path of a container path in a shared folder.
+	// Path is the path of the file of a succeeded job (the PNG of an image
+	// job, the audio file of a speech job), on the machine of the owner: the
+	// host path of a container path in a shared folder.
 	Path         string    `json:"path,omitempty"`
 	FinishedAt   time.Time `json:"finished_at"`
 	QueueSeconds int       `json:"queue_seconds"`
 	// RunSeconds is -1 for a job that never started.
 	RunSeconds int `json:"run_seconds"`
 
-	Ended, Pill, PillClass, Detail, DetailTitle, Queue, Run string `json:"-"`
-	DetailMono                                              bool   `json:"-"`
+	Ended, Pill, PillClass, PillTitle, Detail, DetailTitle, Queue, Run string `json:"-"`
+	DetailMono                                                         bool   `json:"-"`
 }
 
 // WorkerView is the panel "worker".
 type WorkerView struct {
-	ID       string `json:"id"`
-	Up       bool   `json:"up"`
-	Slots    int    `json:"slots"`
-	Messages int    `json:"messages"`
+	ID    string `json:"id"`
+	Up    bool   `json:"up"`
+	Slots int    `json:"slots"`
+	// SpeechSlots is HORUS_SPEECH_CONCURRENCY.
+	SpeechSlots int `json:"speech_slots"`
+	// Messages and SpeechMessages are the messages of the work queues
+	// jobs.comfyui and jobs.speech that wait for a delivery.
+	Messages       int `json:"messages"`
+	SpeechMessages int `json:"speech_messages"`
 
-	State, Models, Broker, JobStore, ComfyUI, SameKey string `json:"-"`
+	State, Models, Broker, SpeechBroker, JobStore, ComfyUI, SameKey string `json:"-"`
 }
 
 // WorkflowRow is one workflow that list_workflows shows to agents.
@@ -173,7 +196,7 @@ type WorkflowRow struct {
 	// 00:00 (View.TodayFrom).
 	Today int `json:"today"`
 
-	Backend, Pill, PillClass string `json:"-"`
+	Backend, Pill, PillClass, PillTitle string `json:"-"`
 }
 
 // Flow is one workflow and its install state, as list_workflows gives them.
@@ -186,10 +209,14 @@ type Reads struct {
 	Ready      jobdata.Readiness
 	Summary    jobdata.Summary
 	SummaryErr error
-	Depth      int
-	DepthErr   error
-	Flows      []Flow
-	FlowsErr   error
+	// Depth and SpeechDepth are the messages of the work queues jobs.comfyui
+	// and jobs.speech.
+	Depth          int
+	DepthErr       error
+	SpeechDepth    int
+	SpeechDepthErr error
+	Flows          []Flow
+	FlowsErr       error
 	// ComfyVersion is the version that ComfyUI reports, or "".
 	ComfyVersion string
 	// Zone is the time zone of the request (ZoneOf). The summary counts
@@ -208,6 +235,11 @@ type Settings struct {
 	// Slots is HORUS_WORKER_CONCURRENCY: the page uses it before the worker
 	// writes its row.
 	Slots int
+	// SpeechSlots is HORUS_SPEECH_CONCURRENCY. The worker row holds no count
+	// of speech slots, so the page always uses this setting of horus api.
+	// compose.yaml gives the same value to horus-api and horus-worker. 0
+	// means the default, 1.
+	SpeechSlots int
 	// RunLimit is HORUS_GENERATE_TIMEOUT.
 	RunLimit time.Duration
 	// Broker is the name of the broker, for example Postgres.
@@ -220,6 +252,9 @@ type Settings struct {
 
 // Backend is the backend of the jobs of generate_image.
 const Backend = "comfyui"
+
+// speechQueue is the work queue of the jobs of generate_speech.
+var speechQueue = jobs.WorkQueue(jobdata.BackendSpeech)
 
 // pillOrder is the order of the dependencies in the readiness strip, with
 // their names on the page.
@@ -268,22 +303,38 @@ func Build(r Reads, s Settings, now time.Time) View {
 	if v.Slots < 1 {
 		v.Slots = 1
 	}
-	v.SlotText = slotText(len(sum.RunningJobs), v.Slots)
-
+	v.SpeechSlots = max(s.SpeechSlots, 1)
+	v.AllSlots = v.Slots + v.SpeechSlots
+	v.SlotTitle = fmt.Sprintf("Jobs in the state running, and the slots: %d for image jobs (HORUS_WORKER_CONCURRENCY) and %d for speech jobs (HORUS_SPEECH_CONCURRENCY)",
+		v.Slots, v.SpeechSlots)
+	speechRunning := 0
 	for _, j := range sum.RunningJobs {
+		if j.WorkQueue == speechQueue {
+			speechRunning++
+		}
 		v.RunningJobs = append(v.RunningJobs, runningRow(j, s.RunLimit, now))
 	}
-	run := time.Duration(sum.MeanRunSeconds * float64(time.Second))
-	if run <= 0 {
-		run = jobs.DefaultRunTime
+	v.SlotText = "image: " + slotText(len(sum.RunningJobs)-speechRunning, v.Slots) + " · speech: " + slotText(speechRunning, v.SpeechSlots)
+
+	// The place and the estimated start of a queued job count the jobs and
+	// the slots of its own work queue, as the progress text of the call does
+	// (ADR 0048).
+	slotsOf := func(queue string) int {
+		if queue == speechQueue {
+			return v.SpeechSlots
+		}
+		return v.Slots
 	}
-	var starts []time.Time
-	for _, j := range sum.RunningJobs {
-		starts = append(starts, j.StartedAt)
+	totals := map[string]int{}
+	for _, j := range sum.QueuedJobs {
+		totals[j.WorkQueue]++
 	}
-	for i, j := range sum.QueuedJobs {
-		start := jobs.EstimateStart(now, i+1, v.Slots, starts, run)
-		v.Queue = append(v.Queue, queueRow(i+1, j, start, now))
+	places := map[string]int{}
+	for _, j := range sum.QueuedJobs {
+		places[j.WorkQueue]++
+		pos := places[j.WorkQueue]
+		start := jobs.Estimate(now, pos, j.WorkQueue, slotsOf(j.WorkQueue), sum, jobs.DefaultRunTime)
+		v.Queue = append(v.Queue, queueRow(pos, totals[j.WorkQueue], j, start, now))
 	}
 	for _, j := range sum.Recent {
 		v.Recent = append(v.Recent, recentRow(j, now, label, s.Paths, red))
@@ -292,6 +343,8 @@ func Build(r Reads, s Settings, now time.Time) View {
 	v.Worker = worker(r, s, sum, red, now, label)
 	if r.DepthErr != nil {
 		v.Errors = append(v.Errors, red("the broker: "+r.DepthErr.Error()))
+	} else if r.SpeechDepthErr != nil {
+		v.Errors = append(v.Errors, red("the broker: "+r.SpeechDepthErr.Error()))
 	}
 
 	if r.FlowsErr != nil {
@@ -306,11 +359,14 @@ func Build(r Reads, s Settings, now time.Time) View {
 		switch f.InstallState {
 		case "installed":
 			row.Pill, row.PillClass = "yes", "ok"
+			row.PillTitle = "Each model file of the workflow is on this machine."
 			v.Installed++
 		case "partially_installed":
 			row.Pill, row.PillClass = "partly", "grey"
+			row.PillTitle = "Some model files of the workflow are not on this machine. install_workflow downloads them."
 		default:
 			row.Pill, row.PillClass = "no", "grey"
+			row.PillTitle = "The model files of the workflow are not on this machine. install_workflow downloads them."
 		}
 		v.Workflows = append(v.Workflows, row)
 	}
@@ -365,26 +421,47 @@ func plan(j jobdata.Job) generate.Plan {
 	return p
 }
 
+// isSpeech tells that the job is a job of generate_speech.
+func isSpeech(j jobdata.Job) bool { return j.Tool == jobdata.ToolSpeech }
+
+// subjectOf gives the subject of an image job, or the text of a speech job:
+// the page shows the text in the place of the subject.
+func subjectOf(j jobdata.Job) string {
+	if isSpeech(j) {
+		var p speak.Plan
+		_ = json.Unmarshal(j.Payload, &p)
+		return p.Text
+	}
+	return plan(j).Subject
+}
+
 // noStepTitle is the hover text of the bar of a running job without a step.
 // The bar counts the steps of the sampler node, so it is empty while ComfyUI
 // loads the models, and for a job whose steps horus cannot read.
 const noStepTitle = "The bar shows the step of the sampler that ComfyUI reports. ComfyUI reports no step of this job now."
 
+// speechLineTitle is the hover text of the line of a running speech job.
+const speechLineTitle = "The worker writes this text while the speech worker makes the audio file. A speech job has no steps, so it has no bar."
+
 // runningRow is the row of one running job. A progress with a total above 0
 // holds the step of the sampler node that ComfyUI reports: the worker wrote
 // it. Then the row shows "step 9 of 15" and a bar of that part. Else the row
-// shows the text of the run and an empty bar.
+// shows the text of the run and an empty bar. A speech job has no steps: its
+// row shows the text of the run ("speaking, 3 s") and no bar.
 func runningRow(j jobdata.Job, limit time.Duration, now time.Time) RunningRow {
-	r := RunningRow{ID: j.ID, Workflow: j.Workflow, Caller: j.Caller, Subject: plan(j).Subject}
+	r := RunningRow{ID: j.ID, Workflow: j.Workflow, Caller: j.Caller, Subject: subjectOf(j), Bar: !isSpeech(j)}
 	ran := nonNegative(now.Sub(j.StartedAt))
 	waited := nonNegative(j.StartedAt.Sub(j.CreatedAt))
 	r.RunSeconds, r.WaitedSeconds = int(ran/time.Second), int(waited/time.Second)
 	r.ShortID = shortID(j.ID)
 	step := "starting"
 	r.Percent = "0%"
+	if !r.Bar {
+		r.Percent, r.LineTitle = "", speechLineTitle
+	}
 	if p := j.Progress; p != nil {
 		switch {
-		case p.Total > 0:
+		case p.Total > 0 && r.Bar:
 			r.Step, r.Steps = p.Value, p.Total
 			step = fmt.Sprintf("step %g of %g", p.Value, p.Total)
 			pct := p.Value / p.Total * 100
@@ -395,7 +472,7 @@ func runningRow(j jobdata.Job, limit time.Duration, now time.Time) RunningRow {
 			step = p.Message
 		}
 	}
-	if r.BarTitle == "" {
+	if r.BarTitle == "" && r.Bar {
 		r.BarTitle = noStepTitle
 	}
 	r.Line = fmt.Sprintf("%s · running %s · waited %s", step, words(ran), words(waited))
@@ -407,12 +484,16 @@ func runningRow(j jobdata.Job, limit time.Duration, now time.Time) RunningRow {
 	return r
 }
 
-func queueRow(pos int, j jobdata.Job, start, now time.Time) QueueRow {
+// queueRow is the row of one queued job at the place pos of the total jobs
+// of its work queue.
+func queueRow(pos, total int, j jobdata.Job, start, now time.Time) QueueRow {
 	waited := nonNegative(now.Sub(j.CreatedAt))
 	in := roundTo10s(nonNegative(start.Sub(now)))
-	return QueueRow{Position: pos, ID: j.ID, Workflow: j.Workflow, Caller: j.Caller, Subject: plan(j).Subject,
+	return QueueRow{Position: pos, ID: j.ID, Workflow: j.Workflow, Caller: j.Caller, Subject: subjectOf(j),
 		WaitedSeconds: int(waited / time.Second), StartInSeconds: int(in / time.Second),
-		Waited: clock(waited), StartIn: clock(in)}
+		Waited: clock(waited), StartIn: clock(in),
+		PlaceTitle: fmt.Sprintf("Place %d of %d in the work queue %s. The image jobs and the speech jobs wait in their own work queues, for their own slots.",
+			pos, total, j.WorkQueue)}
 }
 
 func recentRow(j jobdata.Job, now time.Time, label string, paths jobs.Paths, red func(string) string) RecentRow {
@@ -428,14 +509,20 @@ func recentRow(j jobdata.Job, now time.Time, label string, paths jobs.Paths, red
 	r.QueueSeconds, r.Queue = int(queued/time.Second), clock(queued)
 	switch j.State {
 	case jobdata.Succeeded:
-		r.Pill, r.PillClass = "PNG", "ok"
 		var res struct {
-			Path string `json:"path"`
+			Path   string `json:"path"`
+			Format string `json:"format"`
 		}
 		_ = json.Unmarshal(j.Result, &res)
+		r.Pill, r.PillClass = "PNG", "ok"
+		r.PillTitle = "The job made a PNG file. The path is its path on this machine."
+		if isSpeech(j) {
+			r.Pill = audioFormat(res.Format, res.Path)
+			r.PillTitle = "The job made an audio file in the format " + r.Pill + ". The path is its path on this machine."
+		}
 		// In the stack, the job row holds the container path. The owner
-		// opens the file at its host path, as the result of
-		// generate_image gives it.
+		// opens the file at its host path, as the result of the tool gives
+		// it.
 		r.Path = res.Path
 		if host, ok := paths.ToHost(res.Path); ok && res.Path != "" {
 			r.Path = host
@@ -443,8 +530,10 @@ func recentRow(j jobdata.Job, now time.Time, label string, paths jobs.Paths, red
 		r.Detail, r.DetailTitle, r.DetailMono = shortPath(r.Path), r.Path, true
 	case jobdata.Failed:
 		r.Pill, r.PillClass = "failed", "bad"
+		r.PillTitle = "The job failed."
 		if e := j.Error; e != nil {
 			r.Pill = e.Code
+			r.PillTitle = "The job failed with the error code " + e.Code + ". The text next to it gives the cause."
 			r.Detail = red(e.Message)
 			if p := plan(j); e.Code == "OUT_OF_MEMORY" && p.Width > 0 && p.Height > 0 {
 				r.Detail = fmt.Sprintf("%d × %d", p.Width, p.Height)
@@ -453,19 +542,37 @@ func recentRow(j jobdata.Job, now time.Time, label string, paths jobs.Paths, red
 		}
 	case jobdata.Cancelled:
 		r.Pill, r.PillClass, r.Detail = "cancelled", "grey", "the agent cancelled the call"
+		r.PillTitle = "The agent cancelled the call, so the job ended without a file."
 	case jobdata.Expired:
 		r.Pill, r.PillClass, r.Detail = "expired", "grey", "waited past its deadline"
+		r.PillTitle = "The job waited in the queue past its deadline (HORUS_QUEUE_TIMEOUT), so it did not run."
 	case jobdata.Abandoned:
 		r.Pill, r.PillClass = "abandoned", "grey"
 		r.Detail = fmt.Sprintf("no waiter for %d s", int(jobdata.AbandonAfter/time.Second))
+		r.PillTitle = "No agent waited for the job, so the job ended without a file."
 	default:
 		r.Pill, r.PillClass = string(j.State), "grey"
+		r.PillTitle = "The job ended in the state " + string(j.State) + "."
 	}
 	return r
 }
 
+// audioFormat is the label of the audio file of a speech job: WAV or MP3.
+// It is the format of the result, else the end of the file name.
+func audioFormat(format, path string) string {
+	if format == "" {
+		if i := strings.LastIndex(path, "."); i >= 0 {
+			format = path[i+1:]
+		}
+	}
+	if format == "" {
+		return "audio"
+	}
+	return strings.ToUpper(format)
+}
+
 func worker(r Reads, s Settings, sum jobdata.Summary, red func(string) string, now time.Time, label string) WorkerView {
-	w := WorkerView{Slots: max(s.Slots, 1), Messages: r.Depth}
+	w := WorkerView{Slots: max(s.Slots, 1), SpeechSlots: max(s.SpeechSlots, 1), Messages: r.Depth, SpeechMessages: r.SpeechDepth}
 	check := jobdata.CheckResult{Dependency: jobdata.DependencyWorker, Detail: "no check result"}
 	for _, c := range r.Ready.Checks {
 		if c.Dependency == jobdata.DependencyWorker {
@@ -497,18 +604,12 @@ func worker(r Reads, s Settings, sum jobdata.Summary, red func(string) string, n
 	if sum.Worker == nil && !check.Up {
 		w.State = "down: " + red(check.Detail)
 	}
-	word := "messages"
-	if r.Depth == 1 {
-		word = "message"
-	}
 	broker := s.Broker
 	if broker == "" {
 		broker = "Postgres"
 	}
-	w.Broker = fmt.Sprintf("%s · work queue %s · %d %s", broker, jobs.WorkQueue(Backend), r.Depth, word)
-	if r.DepthErr != nil {
-		w.Broker = fmt.Sprintf("%s · work queue %s · no answer", broker, jobs.WorkQueue(Backend))
-	}
+	w.Broker = broker + " · " + depthText(jobs.WorkQueue(Backend), r.Depth, r.DepthErr)
+	w.SpeechBroker = depthText(speechQueue, r.SpeechDepth, r.SpeechDepthErr)
 	w.JobStore = storeName(s.DatabaseURL)
 	w.ComfyUI = hostOf(s.ComfyURL)
 	switch {
@@ -527,6 +628,19 @@ func worker(r Reads, s Settings, sum jobdata.Summary, red func(string) string, n
 	}
 	w.SameKey = fmt.Sprintf("%d %s (dedupe is off)", sum.SameKeyToday, keyWord)
 	return w
+}
+
+// depthText is the count of messages of one work queue in the panel
+// "worker": "work queue jobs.comfyui · 3 messages".
+func depthText(queue string, depth int, err error) string {
+	if err != nil {
+		return "work queue " + queue + " · no answer"
+	}
+	word := "messages"
+	if depth == 1 {
+		word = "message"
+	}
+	return fmt.Sprintf("work queue %s · %d %s", queue, depth, word)
 }
 
 func comfyUp(r jobdata.Readiness) bool {

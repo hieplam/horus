@@ -475,6 +475,10 @@ func runAPI(ctx context.Context, listen, lanListen string, out io.Writer) error 
 	if err != nil {
 		return err
 	}
+	speechSlots, err := settings.SpeechConcurrency()
+	if err != nil {
+		return err
+	}
 	limit, err := settings.GenerateTimeout()
 	if err != nil {
 		return err
@@ -509,7 +513,7 @@ func runAPI(ctx context.Context, listen, lanListen string, out io.Writer) error 
 		Setup:        setup,
 		ComfyVersion: comfy.New("").Version,
 		Ports:        ports,
-		Settings: webui.Settings{DatabaseURL: settings.DatabaseURL(), ComfyURL: settings.ComfyURL(), Slots: slots,
+		Settings: webui.Settings{DatabaseURL: settings.DatabaseURL(), ComfyURL: settings.ComfyURL(), Slots: slots, SpeechSlots: speechSlots,
 			RunLimit: time.Duration(limit) * time.Second, Broker: "Postgres",
 			// The one mapping of a container path to a host path: the page
 			// shows the path that the result of generate_image gives.

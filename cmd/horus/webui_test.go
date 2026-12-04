@@ -38,11 +38,13 @@ var uiParts = []string{"ready-strip", "tile-waiting", "tile-running", "tile-succ
 // the 11 parts of the reference, and each count of the page and of the JSON
 // summary equals the count that SQL reads from the test database. As in the
 // stack, the job rows hold container paths, and the browser is in another
-// time zone than horus api: the page shows the host path of a PNG, and with
-// the time zone of the browser it shows the clock times of that zone and
-// counts "today" from its 00:00. The page refuses a wrong Host, takes no
-// write, and never shows the password of HORUS_DATABASE_URL. Each fixture
-// prints one line:
+// time zone than horus api: the page shows the host path of a PNG and of an
+// audio file, and with the time zone of the browser it shows the clock times
+// of that zone and counts "today" from its 00:00. A speech job shows its text
+// and no step bar, and the page counts the image slots and the speech slots
+// (HORUS_SPEECH_CONCURRENCY). The page refuses a wrong Host, takes no write,
+// and never shows the password of HORUS_DATABASE_URL. Each fixture prints
+// one line:
 //
 //	ui-matches-mockup: fixture reference: 11 of 11 parts, 22 of 22 counts equal
 //
@@ -108,6 +110,9 @@ func horusUI(t *testing.T, f uifixture.Fixture) {
 	const hostDir = `C:\horus\outputs`
 	t.Setenv("HORUS_SHARED_DIRS", hostDir+"="+uifixture.SharedDir)
 	t.Setenv("HORUS_HOST_OS", "windows")
+	// The worker row holds no count of speech slots: horus api reads the
+	// setting, as in the stack.
+	t.Setenv("HORUS_SPEECH_CONCURRENCY", strconv.Itoa(f.SpeechSlots))
 	settings.Reset()
 	actx, stopAPI := context.WithCancel(ctx)
 	var alog lockedBuffer
@@ -215,7 +220,8 @@ WHERE state IN ('succeeded', 'failed') AND finished_at >= $1 GROUP BY workflow`,
 
 	// The newest PNG: its job row holds a container path, and the oracle
 	// makes the host path from the pair of HORUS_SHARED_DIRS.
-	png := sql.rows(`SELECT id::text, result->>'path' FROM horus.jobs WHERE state = 'succeeded' ORDER BY finished_at DESC, id DESC LIMIT 1`)[0]
+	png := sql.rows(`SELECT id::text, result->>'path' FROM horus.jobs WHERE state = 'succeeded' AND tool = 'generate_image'
+ORDER BY finished_at DESC, id DESC LIMIT 1`)[0]
 	if !strings.HasPrefix(png[1], uifixture.SharedDir+"/") {
 		t.Fatalf("the job row of the newest PNG holds %q, want a container path in %s", png[1], uifixture.SharedDir)
 	}
@@ -265,13 +271,47 @@ WHERE state IN ('succeeded', 'failed', 'cancelled', 'expired', 'abandoned') ORDE
 		zoneTile = []string{"", "no tile"}
 	}
 	succeededThere := sql.ints(`SELECT count(*) FROM horus.jobs WHERE state = 'succeeded' AND finished_at >= $1`, dayThere)
+
+	// The speech jobs. The newest audio file: its pill is the format of the
+	// result, and its path is the host path. Each running or queued speech
+	// job shows the text of its payload in the place of the subject, and only
+	// a running image job has a step bar.
+	audio := sql.rows(`SELECT id::text, result->>'path', upper(result->>'format') FROM horus.jobs
+WHERE state = 'succeeded' AND tool = 'generate_speech' ORDER BY finished_at DESC, id DESC LIMIT 1`)[0]
+	audioHost := hostDir + strings.ReplaceAll(strings.TrimPrefix(audio[1], uifixture.SharedDir), "/", `\`)
+	audioRow := regexp.MustCompile(`<tr data-job="` + audio[0] + `">.*?<span class="pill [^"]*"[^>]*>([^<]*)</span> <span class="mono" title="([^"]*)">`).FindStringSubmatch(html)
+	if audioRow == nil {
+		audioRow = []string{"", "no row of the audio file", "no row of the audio file"}
+	}
+	audioSummary := "no row of the audio file"
+	for _, r := range v.Recent {
+		if r.ID == audio[0] {
+			audioSummary = r.Path
+		}
+	}
+	speechMessages := sql.ints(`SELECT count(*) FROM horus.messages WHERE queue = 'jobs.speech' AND visible_at <= now()`)
+	imageRunning := sql.ints(`SELECT count(*) FROM horus.jobs WHERE state = 'running' AND tool = 'generate_image'`)
+	var pageTexts, sqlTexts []string
+	for _, row := range sql.rows(`SELECT id::text, state, payload->>'text' FROM horus.jobs
+WHERE tool = 'generate_speech' AND state IN ('running', 'queued') ORDER BY id`) {
+		sqlTexts = append(sqlTexts, row[0]+"="+row[2])
+		where := `<tr data-job="` + row[0] + `">.*?<td class="subj" title="([^"]*)">`
+		if row[1] == "running" {
+			where = `(?s)<div class="run-job" data-job="` + row[0] + `">.*?<div class="subj"[^>]*title="([^"]*)">`
+		}
+		shown := "no text"
+		if m := regexp.MustCompile(where).FindStringSubmatch(html); m != nil {
+			shown = m[1]
+		}
+		pageTexts = append(pageTexts, row[0]+"="+shown)
+	}
 	checks := []struct {
 		name      string
 		got, want string
 	}{
 		{"tile-waiting on the page", tile("tile-waiting"), strconv.Itoa(queued)},
 		{"waiting in the summary", strconv.Itoa(v.Waiting), strconv.Itoa(queued)},
-		{"tile-running on the page", tile("tile-running"), fmt.Sprintf("%d / %d", running, slots)},
+		{"tile-running on the page (the image slots and the speech slots)", tile("tile-running"), fmt.Sprintf("%d / %d", running, slots+f.SpeechSlots)},
 		{"running and slots in the summary", fmt.Sprintf("%d / %d", v.Running, v.Slots), fmt.Sprintf("%d / %d", running, slots)},
 		{"tile-succeeded on the page", tile("tile-succeeded"), strconv.Itoa(succeeded)},
 		{"succeeded today in the summary", strconv.Itoa(v.SucceededToday), strconv.Itoa(succeeded)},
@@ -292,6 +332,14 @@ WHERE state IN ('succeeded', 'failed', 'cancelled', 'expired', 'abandoned') ORDE
 		{"the end time of the newest job in the zone " + zone + " of the browser", endedCell[1], endedText},
 		{"the start of today in the summary of the zone " + zone, zv.TodayFrom.UTC().Format(time.RFC3339), dayThere.UTC().Format(time.RFC3339)},
 		{"tile-succeeded on the page of the zone " + zone, zoneTile[1], strconv.Itoa(succeededThere)},
+		{"the speech slots in panel-worker", regexp.MustCompile(`(\d+) \( HORUS_SPEECH_CONCURRENCY \)`).FindString(worker), fmt.Sprintf("%d ( HORUS_SPEECH_CONCURRENCY )", f.SpeechSlots)},
+		{"the messages of jobs.speech in panel-worker", regexp.MustCompile(`work queue jobs\.speech · (\d+) messages?`).FindString(worker),
+			fmt.Sprintf("work queue jobs.speech · %d message%s", speechMessages, plural(speechMessages))},
+		{"the step bars in panel-running (only the image jobs)", strconv.Itoa(strings.Count(part(html, "panel-running"), `class="bar-outer"`)), strconv.Itoa(imageRunning)},
+		{"the text of each running or queued speech job in panel-running and panel-queue", ids(pageTexts), ids(sqlTexts)},
+		{"the format of the newest audio file in panel-recent", audioRow[1], audio[2]},
+		{"the host path of the newest audio file in panel-recent (the hover text)", audioRow[2], audioHost},
+		{"the host path of the newest audio file in the summary", audioSummary, audioHost},
 	}
 	equal := 0
 	for _, c := range checks {

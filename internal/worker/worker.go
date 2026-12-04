@@ -544,9 +544,23 @@ func (l *loop) runSpeech(ctx context.Context, j jobdata.Job, progress func(jobda
 		},
 	})
 	if err != nil {
-		return nil, err
+		return nil, notInstalledInStack(err)
 	}
 	return json.Marshal(res)
+}
+
+// notInstalledInStack gives the error of a speech job whose speech setup
+// misses parts (the speech venv, a program or a model file):
+// BACKEND_NOT_INSTALLED, as for an image in the stack, so that the caller
+// gets install_workflow in next_step and the user does the setup (the spec
+// of speech in the stack). The message and the details stay. Each other
+// error keeps its code.
+func notInstalledInStack(err error) error {
+	var he *herr.Error
+	if !errors.As(err, &he) || he.Code != "WORKFLOW_NOT_INSTALLED" {
+		return err
+	}
+	return herr.New("BACKEND_NOT_INSTALLED", he.Message, he.Details)
 }
 
 // run runs one job: the plan of its payload, on ComfyUI.

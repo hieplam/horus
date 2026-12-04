@@ -10,13 +10,16 @@ package worker_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/hieplam/horus/internal/herr"
 	"github.com/hieplam/horus/internal/jobdata"
 	"github.com/hieplam/horus/internal/settings"
 	"github.com/hieplam/horus/internal/speak"
@@ -39,6 +42,7 @@ type speechFarm struct {
 	most     int           // the most requests that ran at one time
 	held     int           // the requests in the mode hold that wait now
 	services int           // the speak services that the worker made: one for each speech slot
+	fail     error         // not nil: each request answers this error and writes no file
 }
 
 func newFarm() *speechFarm { return &speechFarm{released: make(chan struct{})} }
@@ -88,9 +92,12 @@ func (w *fakeSpeech) Speak(ctx context.Context, t speak.Text) (speak.Speech, err
 	}
 	f.active++
 	f.most = max(f.most, f.active)
-	hold := f.hold
+	hold, fail := f.hold, f.fail
 	f.mu.Unlock()
 	defer func() { f.mu.Lock(); f.active--; f.mu.Unlock() }()
+	if fail != nil {
+		return speak.Speech{}, fail
+	}
 
 	if err := os.MkdirAll(filepath.Dir(t.Out), 0o755); err != nil {
 		return speak.Speech{}, err
@@ -455,8 +462,10 @@ func TestSpeechWhileComfyUIDown(t *testing.T) {
 }
 
 // TestASpeechJobKeepsTheCodeOfItsError: the error of a speech run keeps its
-// code in the job row: a speech setup without the Python of the speech venv
-// gives WORKFLOW_NOT_INSTALLED.
+// code in the job row, for example GENERATION_FAILED with the message of the
+// speech worker. Only a speech setup with a missing part (here the Python of
+// the speech venv) gives BACKEND_NOT_INSTALLED, as the spec of speech in the
+// stack says, with install_workflow in its next step.
 func TestASpeechJobKeepsTheCodeOfItsError(t *testing.T) {
 	e := setup(t, options{})
 	farm := speechEnv(t)
@@ -468,8 +477,27 @@ func TestASpeechJobKeepsTheCodeOfItsError(t *testing.T) {
 	if s := e.endedWithin(t, sp.ID, 5*time.Second); s != jobdata.Failed {
 		t.Fatalf("the speech job without a speech venv: %s, want failed", s)
 	}
-	if j := e.get(t, sp.ID); j.Error == nil || j.Error.Code != "WORKFLOW_NOT_INSTALLED" {
-		t.Errorf("the error of the speech job: %+v, want WORKFLOW_NOT_INSTALLED", j.Error)
+	j := e.get(t, sp.ID)
+	if j.Error == nil || j.Error.Code != "BACKEND_NOT_INSTALLED" || !strings.Contains(fmt.Sprint(j.Error.Details["missing"]), "venv") {
+		t.Errorf("the error of the speech job: %+v, want BACKEND_NOT_INSTALLED with the speech venv in details.missing", j.Error)
+	}
+	if ns := herr.New("BACKEND_NOT_INSTALLED", "", nil).Info().NextStep; !strings.Contains(ns, "install_workflow") {
+		t.Errorf("the next step of BACKEND_NOT_INSTALLED is %q, want install_workflow", ns)
+	}
+
+	// An error of the speech worker keeps its code.
+	farm.mu.Lock()
+	farm.fail = &speak.WorkerError{Message: "fake"}
+	farm.mu.Unlock()
+	if err := os.WriteFile(speechsetup.Here().Python, []byte("python"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	failed, _ := e.submitSpeech(t, farm, "")
+	if s := e.endedWithin(t, failed.ID, 5*time.Second); s != jobdata.Failed {
+		t.Fatalf("the speech job of a failing speech worker: %s, want failed", s)
+	}
+	if j := e.get(t, failed.ID); j.Error == nil || j.Error.Code != "GENERATION_FAILED" || j.Error.Details["worker_message"] != "fake" {
+		t.Errorf("the error of the speech job: %+v, want GENERATION_FAILED with details.worker_message", j.Error)
 	}
 }
 

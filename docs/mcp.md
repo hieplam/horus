@@ -632,7 +632,7 @@ The payload of a speech job (`speak.Plan`):
 
 The run of a speech job is `speak.Run` with the plan:
 
-- It checks the speech setup of the container first: the Python of the speech venv, `ffmpeg`, `ffprobe` and each model file. A missing part gives `WORKFLOW_NOT_INSTALLED` with `details.missing`.
+- It checks the speech setup of the container first: the Python of the speech venv, `ffmpeg`, `ffprobe` and each model file. A missing part gives `BACKEND_NOT_INSTALLED` with `details.missing`, as for an image in the stack: its next step names `install_workflow`. On the host, the same check gives `WORKFLOW_NOT_INSTALLED`.
 - `HORUS_GENERATE_TIMEOUT` limits the run. Over the limit, the job fails with `GENERATION_TIMEOUT`, and the speech worker of the slot ends.
 - The progress of the speak service goes to the job row: `starting the speech worker: the first call loads the models (5 to 20 s)` or `making the speech file` at the start, then `making the speech file, 10 s` every 10 s.
 - An error of the speech worker keeps its code in the job row, for example `GENERATION_FAILED` with `details.worker_message`.

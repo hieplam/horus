@@ -444,13 +444,65 @@ func TestNoCloneSkipsTheCloneChecks(t *testing.T) {
 	r.opts.RepoRoot = ""
 	r.opts.VenvPath = filepath.Join(t.TempDir(), "no-venv")
 	rs := r.check()
-	want := []string{"ComfyUI folder", "ComfyUI server", "horus on PATH"}
+	want := []string{"ComfyUI folder", "ComfyUI server", "horus repo", "horus on PATH"}
 	if Failed(rs) != 0 || len(rs) != len(want) {
 		t.Fatalf("%d results, %d failed, want %d results and 0 failed:\n%s", len(rs), Failed(rs), len(want), text(rs))
 	}
 	for i, w := range want {
 		if rs[i].Name != w {
 			t.Errorf("check %d is %q, want %q", i+1, rs[i].Name, w)
+		}
+	}
+}
+
+// TestOverlapOfTheRepoAndTheInstallFolderWarns (#119): when the install
+// folder is the repo root, inside the repo root, or holds the repo root,
+// horus doctor gives one Warn. The line names both paths and the fix. Two
+// separate folders, and a folder with the same start of name, give no line.
+// Without a clone there is no repo root, so there is no line.
+func TestOverlapOfTheRepoAndTheInstallFolderWarns(t *testing.T) {
+	overlap := func(rs []Result) []Result {
+		var got []Result
+		for _, r := range rs {
+			if r.Name == "folders overlap" {
+				got = append(got, r)
+			}
+		}
+		return got
+	}
+	base := t.TempDir()
+	repo := filepath.Join(base, "horus")
+	cases := []struct {
+		name, install, repo string
+		warn                bool
+	}{
+		{"the same folder", repo, repo, true},
+		{"the install folder inside the repo", filepath.Join(repo, "ComfyUI"), repo, true},
+		{"the repo inside the install folder", base, repo, true},
+		{"separate folders", filepath.Join(base, "comfy"), repo, false},
+		{"a folder with the same start of name", repo + "2", repo, false},
+		{"no clone", repo, "", false},
+	}
+	for _, c := range cases {
+		r := newRig(t)
+		r.opts.RepoRoot = c.repo
+		r.install = fakeInstall{dir: c.install, ok: true}
+		rs := r.check()
+		got := overlap(rs)
+		if !c.warn {
+			if len(got) != 0 {
+				t.Errorf("%s: want no overlap line:\n%s", c.name, text(rs))
+			}
+			continue
+		}
+		if len(got) != 1 || got[0].Level != Warn {
+			t.Errorf("%s: want one WARN overlap line:\n%s", c.name, text(rs))
+			continue
+		}
+		for _, want := range []string{c.repo, c.install, "HORUS_COMFYUI_DIR", "clone"} {
+			if !strings.Contains(got[0].Detail, want) {
+				t.Errorf("%s: the line lacks %q: %s", c.name, want, got[0].Detail)
+			}
 		}
 	}
 }

@@ -10,7 +10,8 @@
 //   - IsFile tells if a path is a regular file.
 //   - IsRooted, VenvBin, ExeName, PythonCommand, DefaultComfyDir and UserDir give the
 //     paths and the program names of this OS. InTCCFolder tells if a path is
-//     in a folder that macOS protects. They are pure functions.
+//     in a folder that macOS protects. Nested tells if a path is the same as,
+//     or inside, another path. They are pure functions.
 //   - BlockDelete makes the delete of a file fail, for a test.
 //   - ErrNotSupported is the error of a step that this OS does not have yet.
 //
@@ -175,6 +176,31 @@ func inTCCFolder(goos, home, path string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// Nested tells if inner is the same folder as outer, or inside outer. It
+// reads no file: it compares the cleaned paths as text. It ignores case on
+// Windows and macOS (their default file systems ignore case), and it matches
+// whole names only: /a/horus2 is not inside /a/horus. The caller gives
+// absolute paths. An empty path is never nested.
+func Nested(inner, outer string) bool { return nested(runtime.GOOS, inner, outer) }
+
+// nested is Nested for the OS goos.
+func nested(goos, inner, outer string) bool {
+	if inner == "" || outer == "" {
+		return false
+	}
+	i, o := filepath.Clean(inner), filepath.Clean(outer)
+	if goos == "windows" || goos == "darwin" {
+		i, o = strings.ToLower(i), strings.ToLower(o)
+	}
+	if i == o {
+		return true
+	}
+	if !strings.HasSuffix(o, string(filepath.Separator)) {
+		o += string(filepath.Separator) // a root such as / ends with a separator already
+	}
+	return strings.HasPrefix(i, o)
 }
 
 // IsFile reports whether p is a regular file. A folder, and a path that does

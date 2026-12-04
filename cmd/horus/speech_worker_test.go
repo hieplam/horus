@@ -136,7 +136,7 @@ func TestWorkerRunsASpeechJobBesideAnImageJob(t *testing.T) {
 	if !results["Xin chào các bạn."].StartedWorker || results["Câu thứ hai."].StartedWorker {
 		t.Errorf("started_worker: %v then %v, want true then false", results["Xin chào các bạn."].StartedWorker, results["Câu thứ hai."].StartedWorker)
 	}
-	if !strings.Contains(log.String(), "speech: 1 speech slots, work queue jobs.speech") {
+	if !strings.Contains(log.String(), "speech: 1 speech slot, work queue jobs.speech") {
 		t.Errorf("the log has no line of the speech slots:\n%s", log.String())
 	}
 	t.Logf("speech-beside-image: on Postgres, 2 speech jobs succeeded while the image job ran")

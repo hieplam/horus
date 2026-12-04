@@ -69,7 +69,7 @@ func TestSchema(t *testing.T) {
 			"created_at deadline waiter_seen_at started_at finished_at worker_id backend_job_id cancel_requested_at " +
 			"progress result error caller",
 		"job_events":     "id job_id at type data",
-		"workers":        "id host pid version slots started_at heartbeat_at loaded_resource_key",
+		"workers":        "id host pid version slots started_at heartbeat_at loaded_resource_key speech_slots",
 		"messages":       "id queue body created_at visible_at deliveries",
 		"schema_version": "version applied_at",
 	}
@@ -95,8 +95,8 @@ WHERE table_schema = 'horus' AND table_name = $1 ORDER BY ordinal_position`, tab
 		t.Fatalf("a second Migrate: %v", err)
 	}
 	versions := strings1(t, c, "SELECT version::text FROM horus.schema_version ORDER BY version")
-	if !slices.Equal(versions, []string{"1"}) || postgres.SchemaVersion != 1 {
-		t.Errorf("the schema versions after two Migrate: %q, and SchemaVersion %d; want [1] and 1", versions, postgres.SchemaVersion)
+	if !slices.Equal(versions, []string{"1", "2"}) || postgres.SchemaVersion != 2 {
+		t.Errorf("the schema versions after two Migrate: %q, and SchemaVersion %d; want [1 2] and 2", versions, postgres.SchemaVersion)
 	}
 }
 
@@ -123,8 +123,8 @@ func TestMigrateAtTheSameTime(t *testing.T) {
 	}
 	wg.Wait()
 	versions := strings1(t, sqlConn(t, url), "SELECT version::text FROM horus.schema_version")
-	if !slices.Equal(versions, []string{"1"}) {
-		t.Errorf("the schema versions: %q, want [1]", versions)
+	if !slices.Equal(versions, []string{"1", "2"}) {
+		t.Errorf("the schema versions: %q, want [1 2]", versions)
 	}
 }
 
@@ -144,11 +144,11 @@ func TestCheckSchema(t *testing.T) {
 	if err := db.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sqlConn(t, url).Exec(ctx, "INSERT INTO horus.schema_version (version) VALUES (2)"); err != nil {
+	if _, err := sqlConn(t, url).Exec(ctx, "INSERT INTO horus.schema_version (version) VALUES (3)"); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.CheckSchema(ctx); err == nil || !strings.Contains(err.Error(), "schema version 2") {
-		t.Errorf("CheckSchema of a newer schema: %v, want an error with the version 2", err)
+	if err := db.CheckSchema(ctx); err == nil || !strings.Contains(err.Error(), "schema version 3") {
+		t.Errorf("CheckSchema of a newer schema: %v, want an error with the version 3", err)
 	}
 	if err := db.Migrate(ctx); err == nil || !strings.Contains(err.Error(), "use a newer horus") {
 		t.Errorf("Migrate of a newer schema: %v, want an error that asks for a newer horus", err)

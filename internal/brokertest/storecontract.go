@@ -632,7 +632,7 @@ func sameWorker(t testing.TB, what string, got *jobdata.Worker, want jobdata.Wor
 		return
 	}
 	if got.ID != want.ID || got.Host != want.Host || got.PID != want.PID || got.Version != want.Version ||
-		got.Slots != want.Slots || !got.StartedAt.Equal(want.StartedAt) || !got.HeartbeatAt.Equal(want.HeartbeatAt) ||
+		got.Slots != want.Slots || got.SpeechSlots != want.SpeechSlots || !got.StartedAt.Equal(want.StartedAt) || !got.HeartbeatAt.Equal(want.HeartbeatAt) ||
 		got.LoadedResourceKey != want.LoadedResourceKey {
 		t.Errorf("%s: Summary worker\n got  %+v\n want %+v", what, *got, want)
 	}
@@ -662,7 +662,7 @@ func checkHeartbeat(t testing.TB, s jobs.Store, _ func(string) []string, clk *cl
 	if w := summaryWorker(t, s); w != nil {
 		t.Errorf("before a heartbeat: Summary worker %+v, want <nil>", *w)
 	}
-	first := jobdata.Worker{ID: "worker-1", Host: "horus-worker", PID: 7, Version: "0.9.0", Slots: 2,
+	first := jobdata.Worker{ID: "worker-1", Host: "horus-worker", PID: 7, Version: "0.9.0", Slots: 2, SpeechSlots: 1,
 		StartedAt: t0.Add(-time.Minute), HeartbeatAt: t0.Add(-time.Hour)}
 	beat(first)
 	want := first
@@ -670,7 +670,7 @@ func checkHeartbeat(t testing.TB, s jobs.Store, _ func(string) []string, clk *cl
 	sameWorker(t, "after the first heartbeat", summaryWorker(t, s), want)
 
 	clk.Set(t0.Add(5 * time.Second))
-	first.Slots, first.LoadedResourceKey = 3, "flux-3-klein"
+	first.Slots, first.SpeechSlots, first.LoadedResourceKey = 3, 2, "flux-3-klein"
 	beat(first)
 	want = first
 	want.HeartbeatAt = t0.Add(5 * time.Second)

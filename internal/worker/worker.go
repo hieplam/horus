@@ -151,8 +151,8 @@ func (e *LockedError) Error() string {
 		return "another horus worker holds the worker lock, and it wrote no heartbeat yet"
 	}
 	w := e.First
-	return fmt.Sprintf("another horus worker runs: id %s, host %s, pid %d, version %s, %d slots, started at %s, last heartbeat at %s",
-		w.ID, w.Host, w.PID, w.Version, w.Slots, w.StartedAt.UTC().Format(time.RFC3339), w.HeartbeatAt.UTC().Format(time.RFC3339))
+	return fmt.Sprintf("another horus worker runs: id %s, host %s, pid %d, version %s, %s, started at %s, last heartbeat at %s",
+		w.ID, w.Host, w.PID, w.Version, jobdata.SlotsText(w.Slots, w.SpeechSlots), w.StartedAt.UTC().Format(time.RFC3339), w.HeartbeatAt.UTC().Format(time.RFC3339))
 }
 
 // loop is one run of the worker.
@@ -210,12 +210,15 @@ func Run(ctx context.Context, cfg Config, j *jobs.Service, g *generate.Service) 
 	defer func() { l.lock.Release() }()
 
 	l.row = jobdata.Worker{ID: cfg.ID, Host: cfg.Host, PID: cfg.PID, Version: cfg.Version, Slots: cfg.Slots, StartedAt: time.Now()}
+	if cfg.Speech != nil {
+		l.row.SpeechSlots = cfg.SpeechSlots
+	}
 	if err := j.Heartbeat(ctx, l.row); err != nil { // no other goroutine runs yet
 		return err
 	}
-	l.logf("started: id %s, %d slots, work queue %s", cfg.ID, cfg.Slots, jobs.WorkQueue(Backend))
+	l.logf("started: id %s, %s, work queue %s", cfg.ID, jobdata.SlotsText(l.row.Slots, l.row.SpeechSlots), jobs.WorkQueue(Backend))
 	if cfg.Speech != nil {
-		l.logf("speech: %d speech slots, work queue %s", cfg.SpeechSlots, jobs.WorkQueue(jobdata.BackendSpeech))
+		l.logf("speech: %s, work queue %s", jobdata.SlotCount(cfg.SpeechSlots, "speech"), jobs.WorkQueue(jobdata.BackendSpeech))
 	}
 	l.sweep(ctx)
 	l.deleteOld(ctx)

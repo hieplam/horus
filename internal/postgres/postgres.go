@@ -31,7 +31,7 @@ import (
 
 // SchemaVersion is the version of the schema horus that this program uses:
 // the number of the newest file in schema/.
-const SchemaVersion = 1
+const SchemaVersion = 2
 
 // The keys of the advisory locks of horus: "horus" in ASCII, then a number.
 const (

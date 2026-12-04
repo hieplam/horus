@@ -221,7 +221,7 @@ func (p *printer) list(ctx context.Context, svc Setup, dir string) int {
 			strconv.FormatFloat(row.Gigabytes, 'f', -1, 64), row.Roles, row.Installed)
 		p.say("")
 	}
-	p.say("Install: horus workflow install <name>    Check: horus workflow check <name>")
+	p.say("Set up: horus setup <name>    Check: horus doctor -workflow <name>")
 	return 0
 }
 

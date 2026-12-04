@@ -86,20 +86,6 @@ func RunUninstall(ctx context.Context, args []string, out, errOut io.Writer, at 
 	p.say("")
 	p.say("Running the plan.")
 	err = svc.RunUninstall(ctx, u, out)
-	for _, it := range u.Items {
-		if !it.Remove {
-			continue
-		}
-		if it.Done {
-			p.say("OK: removed %s: %s", it.What, it.Path)
-			continue
-		}
-		why := "it is still there"
-		if it.Err != nil {
-			why = it.Err.Error()
-		}
-		p.say("FAIL: %s: %s: %s", it.What, it.Path, why)
-	}
 	if err != nil {
 		p.say("FAIL: %v", err)
 		return 1

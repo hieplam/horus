@@ -545,3 +545,54 @@ func TestUninstallPlanSaysThatAKeptFileInTheComfyUIFolderGoesWithIt(t *testing.T
 		t.Errorf("a kept ComfyUI folder: the file line says %q", items[0].Why)
 	}
 }
+
+// TestUninstallSaysTheEmptyUserFolderAfterTheItemsInsideIt: the line of the
+// empty user folder comes after the OK line of each item that was inside it.
+func TestUninstallSaysTheEmptyUserFolderAfterTheItemsInsideIt(t *testing.T) {
+	s := newUnSandbox(t, sandboxOptions{known: true})
+	// The .env file and the images stay on purpose, so remove them here: the
+	// user folder must be empty after the run.
+	for _, p := range []string{filepath.Join(s.user, ".env"), filepath.Join(s.user, "outputs")} {
+		if err := os.RemoveAll(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	u := s.plan(t, UninstallRequest{})
+	var out strings.Builder
+	if err := s.svc.RunUninstall(context.Background(), u, &out); err != nil {
+		t.Fatalf("RunUninstall: %v\n%s", err, out.String())
+	}
+	lines := strings.Split(out.String(), "\n")
+	folder := -1
+	for i, l := range lines {
+		if strings.Contains(l, "removed the empty user folder") {
+			folder = i
+		}
+	}
+	if folder < 0 {
+		t.Fatalf("no line about the empty user folder:\n%s", out.String())
+	}
+	inside := 0
+	for _, it := range u.Items {
+		if !it.Remove || it.Part == PartMCP || it.Part == PartPath || it.Part == PartProgram {
+			continue
+		}
+		at := -1
+		for i, l := range lines {
+			if strings.HasPrefix(l, "OK: removed ") && strings.Contains(l, it.Path) {
+				at = i
+			}
+		}
+		if at < 0 {
+			t.Errorf("no OK line for %s:\n%s", it.Path, out.String())
+			continue
+		}
+		inside++
+		if at > folder {
+			t.Errorf("the user folder line (%d) comes before the OK line of %s (%d):\n%s", folder, it.Path, at, out.String())
+		}
+	}
+	if inside == 0 {
+		t.Fatal("no item was checked")
+	}
+}

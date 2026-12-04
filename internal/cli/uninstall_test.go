@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -25,7 +26,10 @@ func (f *fakeUninstall) UninstallPlan(_ context.Context, r provision.UninstallRe
 	f.req = r
 	return f.u, nil
 }
-func (f *fakeUninstall) RunUninstall(_ context.Context, u *provision.Uninstall, _ io.Writer) error {
+
+// RunUninstall is like the real one: it prints one OK or FAIL line for each
+// REMOVE item.
+func (f *fakeUninstall) RunUninstall(_ context.Context, u *provision.Uninstall, out io.Writer) error {
 	f.runs++
 	for i := range u.Items {
 		if u.Items[i].Remove {
@@ -34,6 +38,18 @@ func (f *fakeUninstall) RunUninstall(_ context.Context, u *provision.Uninstall, 
 	}
 	if f.fail {
 		u.Items[0].Err = errors.New("access denied")
+	}
+	for _, it := range u.Items {
+		if !it.Remove {
+			continue
+		}
+		if it.Done {
+			fmt.Fprintf(out, "OK: removed %s: %s\n", it.What, it.Path)
+		} else {
+			fmt.Fprintf(out, "FAIL: %s: %s: %v\n", it.What, it.Path, it.Err)
+		}
+	}
+	if f.fail {
 		return errors.New("1 of 2 REMOVE item(s) are still there. See the FAIL lines.")
 	}
 	return nil

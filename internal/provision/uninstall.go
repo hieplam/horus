@@ -498,9 +498,10 @@ func (s *Service) knows(ctx context.Context, program string) bool {
 	return err == nil && code == 0
 }
 
-// RunUninstall removes each REMOVE item of u, in order. Its lines go to out.
-// Then it checks each REMOVE item again and sets Done. The error is not nil
-// when a REMOVE item is still there.
+// RunUninstall removes each REMOVE item of u, in order. Then it checks each
+// REMOVE item again and sets Done. Its lines go to out: first one OK or FAIL
+// line for each REMOVE item, then one line for each empty folder that it
+// removed. The error is not nil when a REMOVE item is still there.
 func (s *Service) RunUninstall(ctx context.Context, u *Uninstall, out io.Writer) error {
 	if out == nil {
 		out = io.Discard
@@ -546,15 +547,17 @@ func (s *Service) RunUninstall(ctx context.Context, u *Uninstall, out io.Writer)
 	}
 	// The empty folders of the speech folder go, and the speech folder itself
 	// when nothing is left in it. It is in the user folder by default, so this
-	// comes before the user folder.
+	// comes before the user folder. The lines of the two folders come after
+	// the line of each item, so they wait in folderLines.
+	var folderLines []string
 	if u.Facts.Parts[PartSpeech] && u.Facts.SpeechDir != "" && removeEmptyDirs(u.Facts.SpeechDir) {
-		fmt.Fprintf(out, "OK: removed the empty speech folder %s\n", u.Facts.SpeechDir)
+		folderLines = append(folderLines, fmt.Sprintf("OK: removed the empty speech folder %s", u.Facts.SpeechDir))
 	}
 	// The user folder itself goes when nothing is left in it.
 	if u.Facts.Parts[PartUser] && u.Facts.UserDir != "" {
 		if entries, err := os.ReadDir(u.Facts.UserDir); err == nil && len(entries) == 0 {
 			if os.Remove(u.Facts.UserDir) == nil {
-				fmt.Fprintf(out, "OK: removed the empty user folder %s\n", u.Facts.UserDir)
+				folderLines = append(folderLines, fmt.Sprintf("OK: removed the empty user folder %s", u.Facts.UserDir))
 			}
 		}
 	}
@@ -580,9 +583,19 @@ func (s *Service) RunUninstall(ctx context.Context, u *Uninstall, out io.Writer)
 		default:
 			it.Done = it.Err == nil && !exists(it.Path)
 		}
-		if !it.Done {
-			left++
+		if it.Done {
+			fmt.Fprintf(out, "OK: removed %s: %s\n", it.What, it.Path)
+			continue
 		}
+		left++
+		why := "it is still there"
+		if it.Err != nil {
+			why = it.Err.Error()
+		}
+		fmt.Fprintf(out, "FAIL: %s: %s: %s\n", it.What, it.Path, why)
+	}
+	for _, l := range folderLines {
+		fmt.Fprintln(out, l)
 	}
 	if left > 0 {
 		return fmt.Errorf("%d of %d REMOVE item(s) are still there. See the FAIL lines.", left, u.Removes())

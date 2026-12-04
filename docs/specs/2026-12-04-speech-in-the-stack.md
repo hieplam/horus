@@ -66,7 +66,7 @@ the host keeps its behaviour.
 | `speech-in-stack` | An agent of the stack calls `generate_speech` of `vi-speech` over stdio and over HTTP. It gets the audio file at a host path in a shared folder, with its transcript. The Horus UI lists the speech job. | End-to-end run on the real stack with the real speech models: one call over stdio (`docker exec -i horus-api horus mcp`) and one over `/mcp` of the main listener. Then the suite reads the file on the host, the job row in `horus-db` and `/api/summary`. | `ok` is true on both calls. The file is at the host path of the result, and it is a WAV file. The share of wrong words of each transcript is at most 0.344. Each job row has the tool `generate_speech` and the work queue `jobs.speech`. `/api/summary` lists both jobs. | Speech calls in the stack that end with an audio file: 0 → 2 |
 | `speech-to-client` | An agent on another device gets the audio file on its own disk, byte for byte the file that horus wrote on the PC. | End-to-end run on the real stack: `generate_speech` over the LAN listener, then `GET download_url` with the token into a scratch folder, then the SHA-256 of both files. | The same SHA-256. The answer has `Content-Type: audio/wav`. | Audio files that reach a client through the download route: 0 → 1 |
 | `speech-beside-image` | A speech call does not wait for a running image job. | End-to-end run on the real stack with the real ComfyUI: the suite starts `generate_image`, waits until its job is `running`, then sends `generate_speech` of one sentence. | The speech call ends while the image job still runs, in at most 60 s from its start. | Speech calls that end while an image job runs: 0 → 1 |
-| `speech-setup-in-stack` | In the stack, `list_workflows` shows `vi-speech` as installed when its model files are in the speech models folder. `install_workflow` of `vi-speech` in the stack downloads only those model files. | `list_workflows` on the real stack. A Go test of `install_workflow` in the stack with a fake download server and a temporary speech models folder. | `installed` is true for `vi-speech` on the real stack. The test downloads the files of `workflows/vi-speech/models.json` and changes no other folder. | Speech workflows that the stack shows as installed: 0 → 1 |
+| `speech-setup-in-stack` | In the stack, `list_workflows` shows `vi-speech` as installed when its model files are in the speech models folder. `install_workflow` of `vi-speech` in the stack downloads only those model files. | `list_workflows` on the real stack. A Go test of `install_workflow` in the stack with a fake download server and a temporary speech models folder. | `list_workflows` gives `vi-speech` the `install_state` `installed` on the real stack. The test downloads the files of `workflows/vi-speech/models.json` and changes no other folder. | Speech workflows that the stack shows as installed: 0 → 1 |
 
 The suite tests the real stack of the PC from the outside, as the suite of
 [`2026-12-03-home-network.md`](2026-12-03-home-network.md) does:
@@ -184,8 +184,9 @@ stay, with these changes:
 
 ### The setup of a speech workflow in the stack
 
-- `list_workflows` in the stack shows a speech workflow as installed when its
-  model files are in the speech models folder with the sizes of `models.json`.
+- `list_workflows` in the stack gives a speech workflow the `install_state`
+  `installed` when its model files are in the speech models folder with the
+  sizes of `models.json`.
 - `install_workflow` of a speech workflow in the stack downloads only the
   model files, into the speech models folder. It installs no Python, no
   FFmpeg and no venv: the worker image holds them. The consent rules of

@@ -328,7 +328,7 @@ it starts ComfyUI, and `horus stop-comfyui` reads it.
 | `install_workflow(workflow, accept_license=false, accept_setup=false)` | Downloads and verifies the model files. Without `accept_license=true` it returns `LICENSE_CONFIRMATION_REQUIRED` with the license, the size and the steps of the plan (`details.steps`: one step for each model file to download, with its folder). When the machine needs a setup step (ComfyUI for an image workflow; Python 3.12, FFmpeg or the speech venv for a speech workflow), it first runs the setup plan: without `accept_setup=true` it returns `SETUP_CONFIRMATION_REQUIRED` with the steps. In the stack, the plan holds only model files: in `HORUS_MODELS_DIR` for an image workflow, in the speech models folder for a speech workflow ([the model files in the stack](#the-model-files-in-the-stack)). | Yes: downloads GB, installs ComfyUI, a venv and a system package |
 | `uninstall_workflow(workflow, confirm=false, remove_shared=false)` | Deletes the model files of an image workflow or a speech workflow. Without `confirm=true` it returns `CONFIRMATION_REQUIRED` with the plan. A file that another workflow of the same kind lists is kept unless `remove_shared=true`. In the stack, it deletes only model files: in `HORUS_MODELS_DIR` for an image workflow, in the speech models folder for a speech workflow. | Yes: deletes files |
 | `generate_image(workflow, subject, out_path?, seed?, width?, height?, overwrite=false, idempotency_key?)` | Makes one PNG and waits until it is on disk. Returns the absolute path, the seed, `job_id`, `backend_job_id`, `queue_seconds` and `download_url`. | Writes one PNG |
-| `generate_speech(workflow, text, voice?, out_path?, overwrite=false)` | Makes one audio file and waits until it is on disk. Returns the absolute path and the transcript. | Writes one audio file |
+| `generate_speech(workflow, text, voice?, out_path?, overwrite=false)` | Makes one audio file and waits until it is on disk. Returns the absolute path, the transcript, `job_id` in the stack, and `download_url`. | Writes one audio file |
 
 The install state (`install_state`: `installed`, `partially_installed` or `not_installed`) counts the parts that the workflow needs. An image workflow has its model files in the model folders of ComfyUI. A speech workflow has its parts in the speech folder (ADR 0032): the speech venv, each model file of `models.json` at `<speech folder>/models/<folder>/<file>` with its size, and the programs `ffmpeg` and `ffprobe` on the PATH. `install_state` is `installed` only when `generate_speech` finds each part. `describe_workflow` shows each model file as `present`, `missing` or `wrong_size`.
 
@@ -378,9 +378,14 @@ Python, ffmpeg or the loudness ([ADR 0023](adr/0023-a-workflow-has-a-kind-and-ea
 | `overwrite` | Replace `out_path` when it exists. Default: `false`. |
 
 The result has `workflow`, `voice`, `path`, `bytes`, `format`, `audio_seconds`,
-`transcript`, `seconds`, `started_worker` and `job_id`. `job_id` is the horus
-job id of the speech job in the stack. On this machine without the stack,
-`job_id` is `null`. `.wav` is 48 kHz, 16-bit, mono.
+`transcript`, `seconds`, `started_worker`, `job_id` and `download_url`. `job_id`
+is the horus job id of the speech job in the stack. On this machine without
+the stack, `job_id` is `null`. `download_url` is the URL of the audio file for
+a call over HTTP, as for a PNG: `http://<Host header of the call>/files/<job_id>`.
+Over stdio and on this machine without the stack, it is `null`, and `path` is
+on the machine of the agent. An agent on another device sends `GET download_url`
+with the header `Authorization: Bearer <HORUS_API_TOKEN>`
+([the download route](#the-download-route)). `.wav` is 48 kHz, 16-bit, mono.
 `.mp3` is 44.1 kHz, 128 kbps, mono. The loudness of each file is -18 LUFS
 (Loudness Units relative to Full Scale), and the caller cannot change it.
 
@@ -796,7 +801,7 @@ Terms:
 - **LAN address:** the IPv4 address of the PC on the home network, for example `192.168.1.20`.
 - **Main listener:** the listener of `horus api` on `HORUS_API_PORT` (`-listen`). It serves `/mcp`, the download route, the Horus UI, `/readyz` and `/livez`.
 - **LAN listener:** the listener of `horus api` on `HORUS_API_LAN_PORT` (`-lan-listen`). It serves only `/mcp` and the download route.
-- **Download route:** `GET /files/<job id>` on both listeners. It sends the PNG of one job of `generate_image` that succeeded.
+- **Download route:** `GET /files/<job id>` on both listeners. It sends the file of one job of `generate_image` or `generate_speech` that succeeded: a PNG or an audio file.
 - **Listed host:** a name in `HORUS_API_HOSTS`, for example the LAN address of the PC.
 
 | | Main listener | LAN listener |
@@ -839,21 +844,23 @@ sequenceDiagram
 
 ### The download route
 
-`GET /files/<job id>` sends the PNG of one job of `generate_image`, so that an
-agent on another device gets the PNG on its own disk
-([ADR 0046](adr/0046-give-a-png-to-a-client-on-another-device-through-a-download-route.md)).
+`GET /files/<job id>` sends the file of one job of `generate_image` or
+`generate_speech`, so that an agent on another device gets the PNG or the audio
+file on its own disk
+([ADR 0046](adr/0046-give-a-png-to-a-client-on-another-device-through-a-download-route.md),
+[ADR 0049](adr/0049-the-download-route-also-gives-the-audio-file-of-a-speech-job.md)).
 The `download_url` of the result names it. `horus api` serves it on the main
 listener and on the LAN listener.
 
 - **The checks of the listener first.** The route runs the checks of `/mcp` of its listener, in the same order: the `Host` header (403), the `Origin` header (403), the bearer token of `HORUS_API_TOKEN` (401, with `WWW-Authenticate: Bearer`). It has no readiness gate.
 - **A job id, never a path.** The job id must have the form of a horus job id: a UUIDv7 in lower case. Each other value gets 404, and horus reads no file. The route never lists a folder.
-- **The job.** The job must exist, be a job of `generate_image`, and be `succeeded`. Else 404, with a text that says which. A job that waits or runs gets 404 until it succeeds. `horus worker` deletes a job after `HORUS_JOB_RETENTION_DAYS`: then its route gets 404.
-- **The path.** horus reads the container path from the result of the job. After the clean of the path, it must be in a shared folder of `HORUS_SHARED_DIRS`. Else 404, and horus reads no file. A file that is not on the disk gets 404.
+- **The job.** The job must exist, be a job of `generate_image` or `generate_speech`, and be `succeeded`. Else 404, with a text that says which. A job that waits or runs gets 404 until it succeeds. `horus worker` deletes a job after `HORUS_JOB_RETENTION_DAYS`: then its route gets 404.
+- **The path.** horus reads the container path from the result of the job. After the clean of the path, it must be in a shared folder of `HORUS_SHARED_DIRS`. Else 404, and horus reads no file. A file that is not on the disk gets 404. The end of the file name must be `.png`, `.wav` or `.mp3`. A file with another end gets 404, and horus reads no byte of it.
 - **The job store.** When `horus-db` does not answer, the route gets 503.
-- **The answer.** `200`, with `Content-Type: image/png`, `Content-Length`, `Cache-Control: no-store` and `Content-Disposition: attachment; filename="<file name>"`. The body is the PNG that the worker wrote, byte for byte.
+- **The answer.** `200`, with the `Content-Type` of the end of the file name (`.png`: `image/png`, `.wav`: `audio/wav`, `.mp3`: `audio/mpeg`), `Content-Length`, `Cache-Control: no-store` and `Content-Disposition: attachment; filename="<file name>"`. The body is the file that the worker wrote, byte for byte.
 
-An agent on another device downloads the PNG with one request, for example
-with `curl` in a shell. The token comes from the environment of the agent,
+An agent on another device downloads the PNG or the audio file with one
+request, for example with `curl` in a shell. The token comes from the environment of the agent,
 never from a command line:
 
 ```sh
@@ -1012,7 +1019,7 @@ sequenceDiagram
   K->>D: write the audio file
   W->>S: move running to succeeded, with the result
   P->>S: read the result
-  P-->>A: the host path of the audio file, the transcript, job_id
+  P-->>A: the host path of the audio file, the transcript, job_id, download_url (over HTTP)
 ```
 
 - **The checks.** The API process checks the arguments with the speak service (`speak.Check`): the workflow, the length of the text, the tags, the voice and the end of `out_path`. A bad argument gets `INVALID_ARGUMENT` before any job exists, as on the host. A file at `out_path` gets `OUTPUT_EXISTS` unless `overwrite=true`.

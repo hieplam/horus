@@ -93,7 +93,7 @@ func API(ctx context.Context, args []string, out, errOut io.Writer, serve func(c
 		fmt.Fprintln(w, "")
 		fmt.Fprintln(w, "Serves the HTTP routes of horus in the stack, until Ctrl+C or a stop signal:")
 		fmt.Fprintln(w, "  /mcp              the 6 horus tools over Streamable HTTP (MCP), with the bearer token of HORUS_API_TOKEN")
-		fmt.Fprintln(w, "  GET /files/<id>   the PNG of a job of generate_image that succeeded (the download_url of its result),")
+		fmt.Fprintln(w, "  GET /files/<id>   the PNG or the audio file of a job of generate_image or generate_speech that succeeded (download_url),")
 		fmt.Fprintln(w, "                    with the checks and the token of /mcp")
 		fmt.Fprintln(w, "  GET /             the Horus UI: a read-only page of the queue, the jobs, the worker and the workflows")
 		fmt.Fprintln(w, "  GET /api/summary  the data of the page as JSON")

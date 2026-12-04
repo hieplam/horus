@@ -94,6 +94,7 @@ func TestToolsMatchPython(t *testing.T) {
 	addJobQueue(t, g.Tools)
 	addDownloadURL(t, &g)
 	addSpeechJobID(t, g.Tools)
+	addSpeechDownloadURL(t, &g)
 	cs := connect(t, New(&fakeImages{}, nil, nil), nil)
 
 	init := cs.InitializeResult()
@@ -468,6 +469,36 @@ func addSpeechJobID(t *testing.T, tools []map[string]any) {
 		res["properties"].(map[string]any)["job_id"] = map[string]any{"anyOf": []any{map[string]any{"type": "string"}, map[string]any{"type": "null"}},
 			"title": "Job Id", "description": "The horus job id of the speech job in the stack. Null: no horus queue."}
 		res["required"] = append(res["required"].([]any), "job_id")
+		return
+	}
+	t.Fatal("the golden file has no generate_speech")
+}
+
+// addSpeechDownloadURL adds download_url to the result of generate_speech
+// (ADR 0049): the field, the description of path, the description of the
+// tool and step 4 of the instructions. Each one tells an agent to download
+// the audio file from download_url when path is not on its machine.
+func addSpeechDownloadURL(t *testing.T, g *golden) {
+	t.Helper()
+	step4 := "   You cannot listen to the file, so compare the transcript with your text.\n"
+	if !strings.Contains(g.Instructions, step4) {
+		t.Fatal("the instructions of the golden file have no step 4 of generate_speech")
+	}
+	g.Instructions = strings.Replace(g.Instructions, step4, "   You cannot listen to the file, so compare the transcript with your text. When that path is not on your machine,\n"+
+		"   download the audio file from download_url with the header Authorization: Bearer <your HORUS_API_TOKEN>.\n", 1)
+	for _, py := range g.Tools {
+		if py["name"] != "generate_speech" {
+			continue
+		}
+		py["description"] = py["description"].(string) + " When that path is not on your machine, download the audio file from download_url " +
+			"with the header Authorization: Bearer <your HORUS_API_TOKEN>."
+		res := py["outputSchema"].(map[string]any)["$defs"].(map[string]any)["SpeechResult"].(map[string]any)
+		props := res["properties"].(map[string]any)
+		props["path"].(map[string]any)["description"] = "Absolute path of the audio file on the machine of horus. When it is not on your machine, download the audio file from download_url."
+		props["download_url"] = map[string]any{"anyOf": []any{map[string]any{"type": "string"}, map[string]any{"type": "null"}}, "title": "Download Url",
+			"description": "Over HTTP: the URL of the audio file. Send GET with the header Authorization: Bearer <your HORUS_API_TOKEN>, " +
+				"and write the answer to a file. Null: the call did not come over HTTP, so path is on your machine."}
+		res["required"] = append(res["required"].([]any), "download_url")
 		return
 	}
 	t.Fatal("the golden file has no generate_speech")

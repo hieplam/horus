@@ -50,7 +50,7 @@ func (q *Queue) speakJob(ctx context.Context, speech Speech, c *call) (any, erro
 	}
 	plan, err := speech.Check(req)
 	if err != nil {
-		return nil, err
+		return nil, q.hostError(err, host)
 	}
 	hostOut, err := q.hostOut(host, plan.Path, audioFile)
 	if err != nil {

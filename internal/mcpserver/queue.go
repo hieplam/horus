@@ -125,10 +125,14 @@ func (q *Queue) generate(ctx context.Context, images Images, c *call) (any, erro
 	if err != nil {
 		return nil, err
 	}
+	caller, err := callerOf(ctx, c)
+	if err != nil {
+		return nil, err
+	}
 	j, st, err := q.Jobs.SubmitStatus(ctx, jobdata.Job{
 		Tool: jobdata.ToolImage, Workflow: plan.Workflow, Backend: jobdata.BackendComfyUI,
 		ResourceKey: resourceKey, Payload: payload,
-		RequestHash: fp.Hash, IdempotencyKey: fp.Key, Caller: callerOf(ctx, c),
+		RequestHash: fp.Hash, IdempotencyKey: fp.Key, Caller: caller,
 	})
 	var full *jobs.QueueFullError
 	if errors.As(err, &full) {

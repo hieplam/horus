@@ -63,7 +63,8 @@ func failResult(e *herr.Error) *mcp.CallToolResult {
 
 // guard runs the body of a tool. A *herr.Error becomes its envelope. Any
 // other error or a panic is a bug: it still returns the INTERNAL envelope,
-// never a bare stack trace.
+// never a bare stack trace. errAskRoots is the one result without an
+// envelope: it asks the client for its roots, and the client calls again.
 func guard(ctx context.Context, name string, body func(context.Context) (any, error)) (res *mcp.CallToolResult) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -74,6 +75,10 @@ func guard(ctx context.Context, name string, body func(context.Context) (any, er
 	v, err := body(ctx)
 	if err == nil {
 		return okResult(v)
+	}
+	if errors.Is(err, errAskRoots) {
+		logf("INFO", "call %s asks the client for its roots", name)
+		return askRoots()
 	}
 	var he *herr.Error
 	if errors.As(err, &he) {

@@ -17,6 +17,9 @@
 //	{"ok": false, "result": null,  "error": {"code", "message", "retryable", "action_by", "next_step", "details"}}
 //
 // A failed call also sets isError. The error codes are in internal/herr and docs/mcp.md.
+// The one result without the envelope is the input request roots/list of
+// generate_image in the stack (caller.go): the client answers it, and the
+// agent never sees it.
 package mcpserver
 
 import (

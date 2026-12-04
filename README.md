@@ -176,6 +176,10 @@ horus register -docker
 stdio. `horus register -http` connects to `http://127.0.0.1:8190/mcp` with the header
 `Authorization: Bearer <HORUS_API_TOKEN>`.
 
+After each change of the clone (`git pull`), run `docker compose up -d --build --wait`.
+Without `--build`, the stack keeps the old image and runs the old horus:
+[update the stack](docs/setup.md#update-the-stack).
+
 The Horus UI is a read-only page at `http://127.0.0.1:8190/` (the port is `HORUS_API_PORT`).
 It shows the readiness, the queue, the running jobs, the recent results, the worker and the
 workflows. In the stack, `generate_speech` and the install of a speech workflow answer

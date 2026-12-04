@@ -600,7 +600,8 @@ job with `WORKER_LOST`.
 horus can run as a Docker stack next to the ComfyUI of the host (the spec
 [`2026-11-19-job-queue.md`](specs/2026-11-19-job-queue.md),
 [ADR 0029](adr/0029-horus-runs-as-a-stack-of-three-containers.md)).
-[`setup.md`](setup.md#run-horus-as-a-stack) tells how to start it.
+[`setup.md`](setup.md#run-horus-as-a-stack) tells how to start it, and how to
+[update it](setup.md#update-the-stack) after a change of the clone.
 
 Terms:
 
@@ -899,10 +900,40 @@ sequenceDiagram
 - **Progress.** While the job waits, the progress text is `waiting in the horus queue, position P of T, start in about M min`. While it runs, the text is the text of the run: `rendering, step 9 of 15, 42 s` with the [step of the sampler node](#the-step-of-a-running-job) that ComfyUI reports, else `rendering, 42 s`. The first message is the place of the job at its insert, also when a free worker starts the job at once. Then the API process sends one message every 5 s.
 - **Cancel.** A cancel of the call, or the end of the session (the agent leaves), cancels the job. A queued job moves to `cancelled` at once and never reaches ComfyUI. The worker stops a running job, and ComfyUI gets the cancel of the job.
 - **The key.** Each job row holds `request_hash` (the request fingerprint) and `idempotency_key` of recipe version 1 ([ADR 0027](adr/0027-the-idempotency-key-and-the-idempotent-consumer.md)). The dedupe is off: two equal calls make two jobs.
-- **The agent and the models.** Each job row holds two more fields that the Horus UI shows. `caller` is the title of the MCP client (else its name), then ` · folder ` and the last element of the first root of the client (`roots/list`), for example `Claude Code · folder horus`. A client that gives no root, that does not answer `roots/list` in 0.5 s, or that is on the protocol version 2026-07-28 (a server cannot send `roots/list` in a request there), gives the name only. The API process asks one time for each session. A client without a name gives an empty `caller`. `resource_key` is the SHA-256 of the sorted SHA-256 values of the model files of the workflow (`models.json`), as 64 hex characters. Two workflows with the same model files have the same key. A workflow without a model file has the SHA-256 of `workflow:<name>`. The worker writes `loaded_resource_key` in its row of `horus.workers` when a job reaches ComfyUI, and at once when the run ends: it is the `resource_key` of that job, the models that ComfyUI holds in memory. It is empty until the first job.
+- **The agent and the models.** Each job row holds two more fields that the Horus UI shows. `caller` is the title of the MCP client (else its name), then ` · folder ` and the last element of the first root of the client (`roots/list`), for example `Claude Code · folder horus`. The API process asks for the roots one time for each session, at the first `generate_image` of the session. How it asks depends on the protocol version of the client ([the two ways](#the-roots-of-the-client)). A client that gives no root, that does not answer `roots/list` in 0.5 s, or that has no capability `roots` on the protocol version 2026-07-28, gives the name only. A client without a name gives an empty `caller`. `resource_key` is the SHA-256 of the sorted SHA-256 values of the model files of the workflow (`models.json`), as 64 hex characters. Two workflows with the same model files have the same key. A workflow without a model file has the SHA-256 of `workflow:<name>`. The worker writes `loaded_resource_key` in its row of `horus.workers` when a job reaches ComfyUI, and at once when the run ends: it is the `resource_key` of that job, the models that ComfyUI holds in memory. It is empty until the first job.
 - **The errors of a job.** The error of a failed job comes to the call with its code, for example `WORKER_LOST`. `details.job_id` is the horus job id, and `details.backend_job_id` is the id of the job in ComfyUI.
 - **`list_workflows`.** In the stack, its result also has `ready` (the 4 dependencies and their state) and `queue` (`waiting`, `running` and `slots`). On this machine without the stack, both are `null`.
 - **`generate_speech`.** The stack makes images only. In the stack, `generate_speech` answers `BACKEND_UNAVAILABLE`, not retryable, and `next_step` sends the user to the horus program of the host for speech. Issue #235 puts it through the job queue.
+
+#### The roots of the client
+
+The roots of a client are the folders where the agent works. The API process
+asks for them to write the folder in `caller`. The way to ask depends on the
+protocol version of the client:
+
+| Protocol version of the client | How the API process asks | Example |
+|---|---|---|
+| Before 2026-07-28 | It sends the request `roots/list` while the call runs, and waits 0.5 s at most. | Claude Code over HTTP (`/mcp`). `horus api` offers the versions up to 2025-11-25 only, so Claude Code starts the session with `initialize` on 2025-11-25. |
+| 2026-07-28 or later, with the capability `roots` | A server cannot send `roots/list` while a call runs on this version. So the first `generate_image` of the session ends at once with an input request `roots/list` (`resultType` `input_required`, SEP-2322), and makes no job. The client calls again with the same arguments, its roots in `inputResponses` and the `requestState` of the input request. That call makes the job. | Claude Code over stdio (`horus mcp`, also through `docker exec -i horus-api horus mcp`). `horus mcp` offers 2026-07-28, so Claude Code takes it. |
+| 2026-07-28 or later, without the capability `roots` | It does not ask. `caller` is the name only. | |
+
+The input request is the one result of a horus tool without the envelope.
+The client answers it, and the agent never sees it. The next calls of the
+session get no input request.
+
+```mermaid
+sequenceDiagram
+  participant A as Agent (Claude Code over stdio, 2026-07-28)
+  participant P as API process (horus mcp)
+  participant S as Job store (horus-db)
+  A->>P: tools/call generate_image
+  P->>P: the 4 checks, generate.Check, the fingerprint
+  P-->>A: resultType input_required, inputRequests.roots = roots/list, requestState roots
+  A->>A: roots/list: the folder of the agent, for example file:///C:/work/x
+  A->>P: tools/call generate_image, the same arguments, inputResponses.roots, requestState roots
+  P->>S: insert the job, caller = Claude Code · folder x
+  P-->>A: progress, then the result
+```
 
 ### The model files in the stack
 

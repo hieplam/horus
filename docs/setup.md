@@ -618,7 +618,8 @@ machine: set it up with the steps above, and start it with
 
    It starts `horus-db`, then `horus-worker`, then `horus-api`, and returns
    when the 3 containers are healthy. `horus-api` is healthy only when ComfyUI
-   answers.
+   answers. After a change of the clone, start the stack with `--build`
+   ([update the stack](#update-the-stack)).
 
 4. Check the readiness. Each of the 4 lines must say `ok`.
 
@@ -676,6 +677,34 @@ machine: set it up with the steps above, and start it with
 it again. The jobs stay in the volume `horus-db-data`. When a dependency is
 down, a new session does not start, and a call gets `NOT_READY`. When the
 dependency is up again, horus serves again with no action on horus.
+
+### Update the stack
+
+The image `horus:local` holds the horus program of the clone at the time of
+its build. `docker compose up -d --wait` uses the image that exists, and it
+builds no new image. So after a change of the clone (`git pull`, another
+branch), the stack runs the old program, and it prints no message.
+
+After each change of the clone, run this command from the repo root:
+
+```
+docker compose up -d --build --wait
+```
+
+`--build` builds the image `horus:local` again from the clone. Then Docker
+Compose starts `horus-worker` and `horus-api` again with the new image. The
+jobs stay in the volume `horus-db-data`.
+
+To see the build of each container, run:
+
+```
+docker compose images
+```
+
+Each line shows a container, the `IMAGE ID` of its image and the time of the
+build (`CREATED`). After the update, `horus-api` and `horus-worker` have the
+same new image id. `docker exec horus-api horus version` prints `horus dev` for
+each build from a clone, so it cannot show the build.
 
 ## Serve the home network
 

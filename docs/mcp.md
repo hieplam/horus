@@ -378,7 +378,7 @@ Python, ffmpeg or the loudness ([ADR 0023](adr/0023-a-workflow-has-a-kind-and-ea
 | `overwrite` | Replace `out_path` when it exists. Default: `false`. |
 
 The result has `workflow`, `voice`, `path`, `bytes`, `format`, `audio_seconds`,
-`transcript`, `seconds`, `started_worker`, `job_id` and `download_url`. `job_id`
+`transcript`, `wrong_word_share`, `seconds`, `started_worker`, `job_id` and `download_url`. `job_id`
 is the horus job id of the speech job in the stack. On this machine without
 the stack, `job_id` is `null`. `download_url` is the URL of the audio file for
 a call over HTTP, as for a PNG: `http://<Host header of the call>/files/<job_id>`.
@@ -390,13 +390,17 @@ with the header `Authorization: Bearer <HORUS_API_TOKEN>`
 (Loudness Units relative to Full Scale), and the caller cannot change it.
 
 The `transcript` is the words that the speech recognition model reads from the
-audio file. An agent cannot listen to the file, so it compares the transcript
-with its text and decides. horus does not compare them
-([ADR 0024](adr/0024-generate-speech-returns-a-transcript.md)).
+audio file. An agent cannot listen to the file, so it checks the transcript
+and decides ([ADR 0024](adr/0024-generate-speech-returns-a-transcript.md)).
+`wrong_word_share` is the words of the text that the transcript does not have,
+divided by the words of the text: 0 when the transcript has each word, 1 when
+it has none. horus counts the words without each `[tag]`, in lower case, and
+each run of letters and digits is one word. horus gives no verdict
+([ADR 0050](adr/0050-generate-speech-returns-the-share-of-wrong-words.md)).
 A transcript can differ from the text in a few words while the audio can be
 right: the speech recognition model can write a word with another tone or
 another letter that sounds almost the same. `text.rules` of
-`describe_workflow` gives the share of wrong words that the workflow measured
+`describe_workflow` gives the `wrong_word_share` that the workflow measured
 for a right file and for a wrong file.
 `started_worker` is `true` when the call had to start the speech worker first:
 the first call of a `horus mcp` process also loads the models (5 to 20 s).

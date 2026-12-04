@@ -55,7 +55,7 @@ record. You do not need to remember it:
 | [0021](0021-goal-suites-are-go-test-packages.md) | A goal suite is a Go test package with the name of its spec, and it is frozen when the spec is finished | Accepted |
 | [0022](0022-speech-runs-in-a-python-speech-worker.md) | Speech runs in a Python speech worker that `horus mcp` starts and keeps | Accepted |
 | [0023](0023-a-workflow-has-a-kind-and-each-kind-has-its-tool.md) | A workflow has a kind, and each kind has its own tool on the one server | Accepted |
-| [0024](0024-generate-speech-returns-a-transcript.md) | `generate_speech` returns a transcript, and the calling agent checks the audio | Accepted |
+| [0024](0024-generate-speech-returns-a-transcript.md) | `generate_speech` returns a transcript, and the calling agent checks the audio | Accepted; the count of the wrong words is changed by 0050 |
 | [0025](0025-run-each-job-through-a-broker-and-one-worker.md) | Run each job through a broker and one worker | Accepted; "for all backends together" is superseded by 0048 |
 | [0026](0026-the-broker-is-an-interface-postgres-first.md) | The broker is an interface. Postgres is the first broker, and the job store stays in Postgres | Accepted |
 | [0027](0027-the-idempotency-key-and-the-idempotent-consumer.md) | The idempotency key of a job, and the idempotent consumer | Accepted |
@@ -81,3 +81,4 @@ record. You do not need to remember it:
 | [0047](0047-the-speech-worker-of-the-stack-runs-in-horus-worker-from-a-second-image.md) | Run the speech worker of the stack in `horus-worker`, from a second image, with the speech models of the host | Accepted |
 | [0048](0048-speech-jobs-have-their-own-slots.md) | Give speech jobs their own slots in `horus worker` | Accepted |
 | [0049](0049-the-download-route-also-gives-the-audio-file-of-a-speech-job.md) | The download route also gives the audio file of a speech job | Accepted |
+| [0050](0050-generate-speech-returns-the-share-of-wrong-words.md) | `generate_speech` returns the share of wrong words, and the calling agent still decides | Accepted |

@@ -95,6 +95,7 @@ func TestToolsMatchPython(t *testing.T) {
 	addDownloadURL(t, &g)
 	addSpeechJobID(t, g.Tools)
 	addSpeechDownloadURL(t, &g)
+	addWrongWordShare(t, &g)
 	cs := connect(t, New(&fakeImages{}, nil, nil), nil)
 
 	init := cs.InitializeResult()
@@ -499,6 +500,47 @@ func addSpeechDownloadURL(t *testing.T, g *golden) {
 			"description": "Over HTTP: the URL of the audio file. Send GET with the header Authorization: Bearer <your HORUS_API_TOKEN>, " +
 				"and write the answer to a file. Null: the call did not come over HTTP, so path is on your machine."}
 		res["required"] = append(res["required"].([]any), "download_url")
+		return
+	}
+	t.Fatal("the golden file has no generate_speech")
+}
+
+// addWrongWordShare adds wrong_word_share to the result of generate_speech
+// (ADR 0050): the field, the description of the tool and step 4 of the
+// instructions. Each one tells an agent to check the share that horus
+// counted, and that horus gives no verdict.
+func addWrongWordShare(t *testing.T, g *golden) {
+	t.Helper()
+	step4 := "so compare the transcript with your text. When that path"
+	if !strings.Contains(g.Instructions, step4) {
+		t.Fatal("the instructions have no step 4 of generate_speech")
+	}
+	g.Instructions = strings.Replace(g.Instructions, step4, "so check wrong_word_share of the result against text.rules. When that path", 1)
+	for _, py := range g.Tools {
+		if py["name"] != "generate_speech" {
+			continue
+		}
+		old := "Compare the transcript with your text. horus does not compare them."
+		desc := py["description"].(string)
+		if !strings.Contains(desc, old) {
+			t.Fatal("the description of generate_speech in the golden file has no sentence about the comparison")
+		}
+		py["description"] = strings.Replace(strings.Replace(desc, "its transcript: the words that horus read back from the file. "+old,
+			"its transcript: the words that horus read back from the file, and wrong_word_share: the share of the words of your text "+
+				"that the transcript does not have. Check wrong_word_share against text.rules of describe_workflow. horus gives no verdict.", 1), old, "", 1)
+		res := py["outputSchema"].(map[string]any)["$defs"].(map[string]any)["SpeechResult"].(map[string]any)
+		res["properties"].(map[string]any)["wrong_word_share"] = map[string]any{"type": "number", "title": "Wrong Word Share",
+			"description": "The words of your text that are not in the transcript, divided by the words of your text. " +
+				"0: the transcript has each word. 1: it has none. text.rules of describe_workflow gives the share that a right file can have."}
+		// The field comes after transcript, as in the result.
+		var required []any
+		for _, name := range res["required"].([]any) {
+			required = append(required, name)
+			if name == "transcript" {
+				required = append(required, "wrong_word_share")
+			}
+		}
+		res["required"] = required
 		return
 	}
 	t.Fatal("the golden file has no generate_speech")

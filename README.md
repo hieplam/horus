@@ -120,7 +120,7 @@ Start the agent in any folder and ask:
 - Speech: "Read this text aloud in Vietnamese with the voice Hải Đăng: Xin chào, tôi là Hải Đăng. Hôm nay chúng ta sẽ nói về hàng đợi tin nhắn."
 
 For an image, the agent returns the path of a PNG. For speech, it returns the path of
-the audio file and its transcript. Compare the transcript with your text. Files go to
+the audio file, its transcript and the share of wrong words. Files go to
 `outputs/` in the user folder (`~/horus` or `%USERPROFILE%\horus`). Without an agent, run
 `horus run-illustration -subject "..."` for an image. Speech has no command: it needs the agent.
 

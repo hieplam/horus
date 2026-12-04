@@ -187,6 +187,7 @@ func (c Config) view(req *http.Request) View {
 	r.Ready = c.Ready(ctx)
 	r.Summary, r.SummaryErr = c.Queue.Summary(ctx, midnight(now))
 	r.Depth, r.DepthErr = c.Queue.Depth(ctx, Backend)
+	r.SpeechDepth, r.SpeechDepthErr = c.Queue.Depth(ctx, jobdata.BackendSpeech)
 	r.Flows, r.FlowsErr = c.flows(ctx)
 	if c.ComfyVersion != nil && comfyUp(r.Ready) {
 		if v, err := c.ComfyVersion(ctx); err == nil {

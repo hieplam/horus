@@ -100,21 +100,23 @@ tr:last-child td { border-bottom: none; }
   {{- end}}
   <div class="tiles">
     <div class="tile wait" data-part="tile-waiting" title="Jobs in the state queued, now"><span class="n">{{.Waiting}}</span><span class="l">waiting in the queue</span></div>
-    <div class="tile run" data-part="tile-running" title="Jobs in the state running, and the number of slots"><span class="n">{{.Running}} / {{.Slots}}</span><span class="l">running / slots</span></div>
-    <div class="tile ok" data-part="tile-succeeded" title="Jobs that ended with a PNG since {{.DayText}}"><span class="n">{{.SucceededToday}}</span><span class="l">succeeded today</span></div>
+    <div class="tile run" data-part="tile-running" title="{{.SlotTitle}}"><span class="n">{{.Running}} / {{.AllSlots}}</span><span class="l">running / slots</span></div>
+    <div class="tile ok" data-part="tile-succeeded" title="Jobs that ended with a PNG or an audio file since {{.DayText}}"><span class="n">{{.SucceededToday}}</span><span class="l">succeeded today</span></div>
     <div class="tile bad" data-part="tile-failed" title="Jobs that ended with an error since {{.DayText}}"><span class="n">{{.FailedToday}}</span><span class="l">failed today</span></div>
     <div class="tile wf" data-part="tile-workflows" title="Workflows that list_workflows shows to agents"><span class="n">{{.WorkflowCount}}</span><span class="l">{{.WorkflowText}}</span></div>
   </div>
   <div class="ui-cols">
     <div class="col">
       <div class="ui-panel" data-part="panel-running">
-        <h4>Running <span>{{.SlotText}}</span></h4>
+        <h4>Running <span title="An image job and a speech job run at the same time: the image jobs in their slots (HORUS_WORKER_CONCURRENCY), the speech jobs in theirs (HORUS_SPEECH_CONCURRENCY)">{{.SlotText}}</span></h4>
         {{- range .RunningJobs}}
         <div class="run-job" data-job="{{.ID}}">
           <div class="meta"><b>{{.Workflow}}</b><span class="mono"><span title="{{.ID}}">job {{.ShortID}}</span>{{if .Caller}} · {{.Caller}}{{end}}</span></div>
           <div class="subj" style="max-width:none" title="{{.Subject}}">{{.Subject}}</div>
+          {{- if .Bar}}
           <div class="bar-outer" title="{{.BarTitle}}"><div class="bar-inner" style="width:{{.Percent}}"></div></div>
-          <div class="meta"><span>{{.Line}}</span><span>{{.Limit}}</span></div>
+          {{- end}}
+          <div class="meta"><span{{if .LineTitle}} title="{{.LineTitle}}"{{end}}>{{.Line}}</span><span>{{.Limit}}</span></div>
         </div>
         {{- else}}
         <p class="empty">No job runs now.</p>
@@ -125,10 +127,10 @@ tr:last-child td { border-bottom: none; }
         {{- if .Queue}}
         <div class="tablewrap">
           <table>
-            <thead><tr><th class="num">#</th><th>Workflow</th><th>Agent</th><th>Subject</th><th class="num">Waited</th><th class="num">Start in</th></tr></thead>
+            <thead><tr><th class="num" title="The place of the job in its work queue: jobs.comfyui for an image job, jobs.speech for a speech job">#</th><th>Workflow</th><th>Agent</th><th title="The subject of an image job, or the text of a speech job">Subject or text</th><th class="num">Waited</th><th class="num" title="The estimated start, from the running jobs, the slots and the mean run time of the work queue of the job">Start in</th></tr></thead>
             <tbody>
               {{- range .Queue}}
-              <tr data-job="{{.ID}}"><td class="num">{{.Position}}</td><td>{{.Workflow}}</td><td>{{.Caller}}</td><td class="subj" title="{{.Subject}}">{{.Subject}}</td><td class="num">{{.Waited}}</td><td class="num">{{.StartIn}}</td></tr>
+              <tr data-job="{{.ID}}"><td class="num" title="{{.PlaceTitle}}">{{.Position}}</td><td>{{.Workflow}}</td><td>{{.Caller}}</td><td class="subj" title="{{.Subject}}">{{.Subject}}</td><td class="num">{{.Waited}}</td><td class="num">{{.StartIn}}</td></tr>
               {{- end}}
             </tbody>
           </table>
@@ -142,10 +144,10 @@ tr:last-child td { border-bottom: none; }
         {{- if .Recent}}
         <div class="tablewrap">
           <table>
-            <thead><tr><th>Ended</th><th>Workflow</th><th>Result</th><th class="num">Queue</th><th class="num">Run</th></tr></thead>
+            <thead><tr><th>Ended</th><th>Workflow</th><th title="Green: the job made a file (PNG, WAV or MP3). Red: the job failed. Grey: the job ended without a file and without an error.">Result</th><th class="num">Queue</th><th class="num">Run</th></tr></thead>
             <tbody>
               {{- range .Recent}}
-              <tr data-job="{{.ID}}"><td class="num">{{.Ended}}</td><td>{{.Workflow}}</td><td><span class="pill {{.PillClass}}">{{.Pill}}</span> {{if .DetailMono}}<span class="mono" title="{{.DetailTitle}}">{{.Detail}}</span>{{else}}<span title="{{.DetailTitle}}">{{.Detail}}</span>{{end}}</td><td class="num">{{.Queue}}</td><td class="num">{{.Run}}</td></tr>
+              <tr data-job="{{.ID}}"><td class="num">{{.Ended}}</td><td>{{.Workflow}}</td><td><span class="pill {{.PillClass}}" title="{{.PillTitle}}">{{.Pill}}</span> {{if .DetailMono}}<span class="mono" title="{{.DetailTitle}}">{{.Detail}}</span>{{else}}<span title="{{.DetailTitle}}">{{.Detail}}</span>{{end}}</td><td class="num">{{.Queue}}</td><td class="num">{{.Run}}</td></tr>
               {{- end}}
             </tbody>
           </table>
@@ -160,9 +162,9 @@ tr:last-child td { border-bottom: none; }
         <h4>Worker</h4>
         <dl class="kv">
           <dt>State</dt><dd>{{.Worker.State}}</dd>
-          <dt>Slots</dt><dd>{{.Worker.Slots}} (<code>HORUS_WORKER_CONCURRENCY</code>)</dd>
+          <dt>Slots</dt><dd>{{.Worker.Slots}} (<code>HORUS_WORKER_CONCURRENCY</code>) for image jobs<br>{{.Worker.SpeechSlots}} (<code>HORUS_SPEECH_CONCURRENCY</code>) for speech jobs</dd>
           <dt>Models in memory</dt><dd>{{.Worker.Models}}</dd>
-          <dt>Broker</dt><dd>{{.Worker.Broker}}</dd>
+          <dt>Broker</dt><dd>{{.Worker.Broker}}<br>{{.Worker.SpeechBroker}}</dd>
           <dt>Job store</dt><dd>{{.Worker.JobStore}}</dd>
           <dt>ComfyUI</dt><dd>{{.Worker.ComfyUI}}</dd>
           <dt title="Jobs since {{.DayText}}">Same key today</dt><dd>{{.Worker.SameKey}}</dd>
@@ -172,10 +174,10 @@ tr:last-child td { border-bottom: none; }
         <h4>Workflows <span>what agents see</span></h4>
         <div class="tablewrap">
           <table>
-            <thead><tr><th>Name</th><th>Backend</th><th>Installed</th><th class="num" title="Jobs that ended with a PNG or with an error since {{.DayText}}">Today</th></tr></thead>
+            <thead><tr><th>Name</th><th>Backend</th><th title="Green: installed. Grey: not installed, or partly installed.">Installed</th><th class="num" title="Jobs that ended with a file or with an error since {{.DayText}}">Today</th></tr></thead>
             <tbody>
               {{- range .Workflows}}
-              <tr><td>{{.Name}}</td><td>{{.Backend}}</td><td><span class="pill {{.PillClass}}">{{.Pill}}</span></td><td class="num">{{.Today}}</td></tr>
+              <tr><td>{{.Name}}</td><td>{{.Backend}}</td><td><span class="pill {{.PillClass}}" title="{{.PillTitle}}">{{.Pill}}</span></td><td class="num">{{.Today}}</td></tr>
               {{- end}}
             </tbody>
           </table>

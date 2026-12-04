@@ -174,11 +174,12 @@ func meanRun(s jobdata.Summary, queue string, def time.Duration) time.Duration {
 	return time.Duration(m * float64(time.Second))
 }
 
-// estimate gives the estimated start of a queued job of the work queue queue
+// Estimate gives the estimated start of a queued job of the work queue queue
 // at the place pos among the queued jobs of that work queue: the running
 // jobs of the work queue, its slots and the mean run time of its succeeded
 // jobs (def before the first one). The jobs of another work queue do not
-// count, because they run in their own slots (ADR 0048).
-func estimate(now time.Time, pos int, queue string, slots int, s jobdata.Summary, def time.Duration) time.Time {
+// count, because they run in their own slots (ADR 0048). The progress text of
+// a waiting call and the panel "Queue" of the Horus UI use it.
+func Estimate(now time.Time, pos int, queue string, slots int, s jobdata.Summary, def time.Duration) time.Time {
 	return EstimateStart(now, pos, slots, runningStarts(s, queue), meanRun(s, queue, def))
 }

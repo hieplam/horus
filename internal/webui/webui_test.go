@@ -121,10 +121,12 @@ func handlerFor(t *testing.T, f uifixture.Fixture, ready jobdata.Readiness) http
 	t.Helper()
 	repoWorkflows(t)
 	q, _ := loaded(t, f)
+	s := settingsOf()
+	s.SpeechSlots = f.SpeechSlots
 	return Handler(Config{Ready: func(context.Context) jobdata.Readiness { return ready }, Queue: q,
 		Setup:        installed{"it-illustration"},
 		ComfyVersion: func(context.Context) (string, error) { return "0.44.0", nil },
-		Ports:        []int{8190}, Settings: settingsOf(), Now: func() time.Time { return f.Now }})
+		Ports:        []int{8190}, Settings: s, Now: func() time.Time { return f.Now }})
 }
 
 // TestReadyz: /readyz answers 200 with the report when the 4 dependencies are
@@ -218,16 +220,16 @@ func TestPageOfTheReference(t *testing.T) {
 	}
 	want := map[string][]string{
 		"ready-strip":     {"Ready: 4 of 4 horus-db up horus-worker up horus-api up ComfyUI up"},
-		"tile-waiting":    {"3 waiting in the queue"},
-		"tile-running":    {"1 / 1 running / slots"},
-		"tile-succeeded":  {"14 succeeded today"},
+		"tile-waiting":    {"4 waiting in the queue"},
+		"tile-running":    {"2 / 2 running / slots"},
+		"tile-succeeded":  {"15 succeeded today"},
 		"tile-failed":     {"1 failed today"},
 		"tile-workflows":  {"2 workflows, 1 installed"},
-		"panel-running":   {"Running slot 1 of 1 it-illustration job ", " · Claude Code · folder horus A flat vector illustration", "step 9 of 15 · running 2 min 31 s · waited 0 s run limit in 27 min"},
+		"panel-running":   {"Running image: slot 1 of 1 · speech: slot 1 of 1 it-illustration job ", " · Claude Code · folder horus A flat vector illustration", "step 9 of 15 · running 2 min 31 s · waited 0 s run limit in 27 min"},
 		"panel-queue":     {"1 it-illustration Codex · folder blog An isometric diagram of a Kubernetes cluster with three nodes 2:10 1:30", "2 it-illustration Claude Code · folder docs A line drawing of a database with a clock, muted colours 1:05 5:30", "3 it-illustration Claude Code · folder horus A poster of a falcon eye made of circuit lines 0:12 9:30"},
-		"panel-recent":    {"Recent last 10 Ended Workflow Result Queue Run 10:42 it-illustration PNG …\\outputs\\it-illustration\\20261119T", "10:31 it-illustration OUT_OF_MEMORY 1536 × 1536 0:40 1:55", "10:20 it-illustration abandoned no waiter for 60 s 6:30 –"},
+		"panel-recent":    {"Recent last 10 Ended Workflow Result Queue Run 10:43 vi-speech WAV …\\outputs\\vi-speech\\20261119T", "10:42 it-illustration PNG …\\outputs\\it-illustration\\20261119T", "10:31 it-illustration OUT_OF_MEMORY 1536 × 1536 0:40 1:55", "10:20 it-illustration abandoned no waiter for 60 s 6:30 –"},
 		"panel-worker":    {"State running since 08:04", "Slots 1 ( HORUS_WORKER_CONCURRENCY )", "Models in memory it-illustration (resource key 9f2c…)", "Broker Postgres · work queue jobs.comfyui · 3 messages", "Job store horus-db / horus", "ComfyUI host.docker.internal:8188 · v0.44.0", "Same key today 2 jobs (dedupe is off)"},
-		"panel-workflows": {"it-illustration ComfyUI yes 15", "vi-speech speech worker no 0"},
+		"panel-workflows": {"it-illustration ComfyUI yes 15", "vi-speech speech worker no 1"},
 	}
 	for p, lines := range want {
 		got := text(partOf(html, p))
@@ -256,8 +258,8 @@ func TestSummaryOfBothFixtures(t *testing.T) {
 		waiting, running, slots, succ, fail, same int
 		messages, queue, recent, today, installed int
 	}{
-		{uifixture.Reference(at), 3, 1, 1, 14, 1, 2, 3, 3, 10, 15, 1},
-		{uifixture.Other(at), 5, 2, 2, 3, 2, 3, 5, 5, 9, 4, 1},
+		{uifixture.Reference(at), 4, 2, 1, 15, 1, 2, 3, 4, 10, 15, 1},
+		{uifixture.Other(at), 6, 3, 2, 4, 2, 3, 5, 6, 10, 4, 1},
 	} {
 		h := handlerFor(t, c.f, report())
 		resp, body := send(t, h, "GET", "localhost:8190", "/api/summary"+viewer)
@@ -290,16 +292,16 @@ func TestPageOfTheOtherFixture(t *testing.T) {
 	_, html := send(t, h, "GET", "127.0.0.1:8190", "/"+viewer)
 	for p, w := range map[string]string{
 		"ready-strip":     "Ready: 3 of 4 horus-db up horus-worker down horus-api up ComfyUI up",
-		"tile-waiting":    "5 waiting in the queue",
-		"tile-running":    "2 / 2 running / slots",
-		"tile-succeeded":  "3 succeeded today",
+		"tile-waiting":    "6 waiting in the queue",
+		"tile-running":    "3 / 4 running / slots",
+		"tile-succeeded":  "4 succeeded today",
 		"tile-failed":     "2 failed today",
 		"tile-workflows":  "2 workflows, 1 installed",
 		"panel-queue":     "5 it-illustration Claude Code · folder docs A photo-style render of a fibre cable 1:40 10:20",
-		"panel-running":   "Running slots 1 to 2 of 2",
+		"panel-running":   "Running image: slots 1 to 2 of 2 · speech: slot 1 of 2",
 		"panel-worker":    "State down: the last heartbeat of the worker is 1m0s old, the database postgres://horus:***@horus-db",
 		"panel-recent":    "INTERNAL the speech worker stopped",
-		"panel-workflows": "vi-speech speech worker no 1",
+		"panel-workflows": "vi-speech speech worker no 2",
 	} {
 		if got := text(partOf(html, p)); !strings.Contains(got, w) {
 			t.Errorf("the part %s:\n got  %q\n want it to contain %q", p, got, w)

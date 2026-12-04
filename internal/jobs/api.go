@@ -57,7 +57,7 @@ func (s *Service) SubmitStatus(ctx context.Context, j jobdata.Job) (jobdata.Job,
 	queue := WorkQueue(j.Backend)
 	slots := s.cfg.slotsOf(queue)
 	pos := queuedIn(sum, queue) + 1
-	start := estimate(now, pos, queue, slots, sum, s.cfg.DefaultRun)
+	start := Estimate(now, pos, queue, slots, sum, s.cfg.DefaultRun)
 	deadline := now.Add(s.cfg.QueueTimeout)
 	if c := CheckQueue(queued, s.cfg.QueueMax, start, deadline, meanRun(sum, queue, s.cfg.DefaultRun), slots); c.Full {
 		return jobdata.Job{}, Status{}, &QueueFullError{QueueCheck: c, Queued: queued, Max: s.cfg.QueueMax, Start: start, Deadline: deadline}
@@ -127,7 +127,7 @@ func (s *Service) status(ctx context.Context, j jobdata.Job, now time.Time) (Sta
 			return Status{}, err
 		}
 		st.Position, st.Total = pos, total
-		st.Start = estimate(now, pos, j.WorkQueue, s.cfg.slotsOf(j.WorkQueue), sum, s.cfg.DefaultRun)
+		st.Start = Estimate(now, pos, j.WorkQueue, s.cfg.slotsOf(j.WorkQueue), sum, s.cfg.DefaultRun)
 		st.Message = QueueText(pos, total, st.Start.Sub(now))
 	case j.State == jobdata.Running:
 		st.Message = "running"

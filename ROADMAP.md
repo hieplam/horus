@@ -91,7 +91,10 @@ Verified on the real stack from `main` at 2dddd90 (2026-12-04, task
 [#314](https://github.com/hieplam/horus/issues/314)): the 4 rows of the spec
 pass (`speech-in-stack`, `speech-to-client`, `speech-beside-image`,
 `speech-setup-in-stack`), and the frozen suites of text to speech, the job
-queue and the home network still pass. The owner's test on the Mac is a
+queue and the home network still pass. On the same day, an agent acceptance
+found no open defect (task [#315](https://github.com/hieplam/horus/issues/315)):
+3 real agent sessions, over stdio, over HTTP and over the LAN address, each
+got an audio file with a right transcript. The owner's test on the Mac is a
 follow-up outside the epic.
 
 ## Later

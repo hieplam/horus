@@ -177,7 +177,7 @@ stdio. `horus register -http` connects to `http://127.0.0.1:8190/mcp` with the h
 `Authorization: Bearer <HORUS_API_TOKEN>`.
 
 After each change of the clone (`git pull`), run `docker compose up -d --build --wait`.
-Without `--build`, the stack keeps the old image and runs the old horus:
+Without `--build`, the stack keeps the old images and runs the old horus:
 [update the stack](docs/setup.md#update-the-stack).
 
 The Horus UI is a read-only page at `http://127.0.0.1:8190/` (the port is `HORUS_API_PORT`).

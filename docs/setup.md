@@ -714,10 +714,12 @@ dependency is up again, horus serves again with no action on horus.
 
 ### Update the stack
 
-The image `horus:local` holds the horus program of the clone at the time of
-its build. `docker compose up -d --wait` uses the image that exists, and it
-builds no new image. So after a change of the clone (`git pull`, another
-branch), the stack runs the old program, and it prints no message.
+The stack has two images: `horus:local` for `horus-api`, and
+`horus-worker:local` for `horus-worker`. Each image holds the horus program of
+the clone at the time of its build. `docker compose up -d --wait` uses the
+images that exist, and it builds no new image. So after a change of the clone
+(`git pull`, another branch), the stack runs the old program, and it prints no
+message.
 
 After each change of the clone, run this command from the repo root:
 
@@ -725,20 +727,28 @@ After each change of the clone, run this command from the repo root:
 docker compose up -d --build --wait
 ```
 
-`--build` builds the image `horus:local` again from the clone. Then Docker
-Compose starts `horus-worker` and `horus-api` again with the new image. The
-jobs stay in the volume `horus-db-data`.
+`--build` builds the two images again from the clone. Then Docker Compose
+starts `horus-api` and `horus-worker` again with the new images. The jobs stay
+in the volume `horus-db-data`. When the clone has no change since the last
+build, the build uses its cache: the images stay the same, and Docker Compose
+does not start the containers again.
 
-To see the build of each container, run:
+To see the build of each container, run these two commands:
 
 ```
-docker compose images
+docker image ls --filter reference=horus:local --filter reference=horus-worker:local --format "table {{.Repository}}:{{.Tag}}\t{{.CreatedAt}}"
+docker compose ps --format "table {{.Service}}\t{{.CreatedAt}}"
 ```
 
-Each line shows a container, the `IMAGE ID` of its image and the time of the
-build (`CREATED`). After the update, `horus-api` and `horus-worker` have the
-same new image id. `docker exec horus-api horus version` prints `horus dev` for
-each build from a clone, so it cannot show the build.
+The first command shows the time of the build of each image. The second
+command shows the time when Docker Compose made each container. After an
+update with a change of the clone, each image has a new build time, and Docker
+Compose made each container after the build of its image.
+
+Docker Desktop keeps the images in the containerd image store. So
+`docker compose images` can show `<none>` in place of the image name, and it
+cannot show the build. `docker exec horus-api horus version` prints
+`horus dev` for each build from a clone, so it cannot show the build either.
 
 ## Serve the home network
 

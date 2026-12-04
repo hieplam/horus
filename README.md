@@ -16,7 +16,7 @@ New here? Read Features, then Quick start.
 | Vietnamese speech (`vi-speech`) | Vietnamese text to speech, 25 preset voices, WAV or MP3. Runs on the CPU. | [workflow](workflows/vi-speech/README.md) |
 | Tools for any agent | Six MCP tools. `horus register` gives them to an agent in any folder. | [`docs/mcp.md`](docs/mcp.md) |
 | Safe setup and removal | A plan first, then `-yes`. SHA-256 checks. Consent before a package and before a license. `horus uninstall` removes what horus installed. | [`docs/setup.md`](docs/setup.md) |
-| Docker stack | A job queue, the Horus UI and MCP over HTTP. Images only. | [stack](docs/setup.md#run-horus-as-a-stack) |
+| Docker stack | A job queue, the Horus UI and MCP over HTTP. Images and speech. | [stack](docs/setup.md#run-horus-as-a-stack) |
 | Your own workflows | An agent in a clone of this repo builds a new workflow with the comfy MCP server. | [`docs/style-to-workflow.md`](docs/style-to-workflow.md) |
 
 ## How it works
@@ -154,12 +154,12 @@ Manage them with `horus workflow list`, `install <name>`, `check <name>` and
 
 ## Run horus as a Docker stack
 
-The stack adds a job queue, the Horus UI and MCP over HTTP. It makes images only.
+The stack adds a job queue, the Horus UI and MCP over HTTP. It makes images and speech.
 It needs a clone of this repo and Docker (Docker Desktop on Windows or macOS).
 ComfyUI stays on the host: start it with `horus start-comfyui`. The stack never starts it.
 
 - `horus-db`: Postgres, the job store.
-- `horus-worker`: runs the jobs of the queue on ComfyUI.
+- `horus-worker`: runs the jobs of the queue: each image job on ComfyUI, each speech job in a speech slot.
 - `horus-api`: serves `/mcp`, the download route of the PNG files, the Horus UI, `/readyz` and `/livez`. Its LAN listener (port 8191)
   serves only `/mcp` and the download route to the other devices of the home network: [serve the home network](docs/setup.md#serve-the-home-network).
 
@@ -182,9 +182,9 @@ Without `--build`, the stack keeps the old images and runs the old horus:
 
 The Horus UI is a read-only page at `http://127.0.0.1:8190/` (the port is `HORUS_API_PORT`).
 It shows the readiness, the queue, the running jobs, the recent results, the worker and the
-workflows. In the stack, `generate_speech` answers `BACKEND_UNAVAILABLE`. Use the horus program on the host
-for speech calls. `install_workflow` of a speech workflow downloads only its model files, into the
-speech models folder.
+workflows. In the stack, `generate_speech` puts a speech job in the queue, and `horus-worker`
+writes the audio file into a shared folder. `install_workflow` of a speech workflow downloads only
+its model files, into the speech models folder.
 Full steps: [`docs/setup.md`](docs/setup.md#run-horus-as-a-stack).
 
 ## Uninstall

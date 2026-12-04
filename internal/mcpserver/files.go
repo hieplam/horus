@@ -1,7 +1,8 @@
 // The download route GET /files/<job id> of horus api (spec
 // docs/specs/2026-12-03-home-network.md, "The download route"; ADR 0046). It
-// sends the PNG of one job of generate_image that succeeded, so that an
-// agent on another device gets the PNG on its own disk. It is on the main
+// sends the file of one job of generate_image or generate_speech that
+// succeeded (ADR 0049), so that an agent on another device gets the PNG or
+// the audio file on its own disk. It is on the main
 // listener and on the LAN listener, behind the checks of /mcp of its
 // listener, in the same order: the Host header (403), the Origin header
 // (403) and the bearer token (401). It has no readiness gate, but it reads
@@ -53,7 +54,7 @@ func NewFiles(q *Queue, c HTTPConfig) http.Handler {
 	})
 }
 
-// serveImage sends the PNG of the job id, or the refusal of
+// serveImage sends the file of the job id, or the refusal of
 // jobs.Service.Image.
 func (q *Queue) serveImage(w http.ResponseWriter, r *http.Request, id string) {
 	if q == nil || q.Jobs == nil {
@@ -72,7 +73,7 @@ func (q *Queue) serveImage(w http.ResponseWriter, r *http.Request, id string) {
 	}
 	defer img.File.Close()
 	h := w.Header()
-	h.Set("Content-Type", "image/png")
+	h.Set("Content-Type", img.ContentType)
 	h.Set("Content-Length", strconv.FormatInt(img.Size, 10))
 	h.Set("Content-Disposition", `attachment; filename="`+fileName(img.Name)+`"`)
 	w.WriteHeader(http.StatusOK)
@@ -80,7 +81,7 @@ func (q *Queue) serveImage(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	n, err := io.CopyN(w, img.File, img.Size)
-	logf("INFO", "download of the PNG of job %s: %d of %d bytes sent %v", id, n, img.Size, errText(err))
+	logf("INFO", "download of the file of job %s: %d of %d bytes sent %v", id, n, img.Size, errText(err))
 }
 
 // fileName is the file name of a PNG for a quoted string of the header

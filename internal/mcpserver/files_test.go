@@ -236,14 +236,14 @@ func TestFilesRefusals(t *testing.T) {
 	failed := succeeded(inside)
 	failed.State, failed.Result = jobdata.Failed, nil
 	speech := succeeded(inside)
-	speech.Tool = "generate_speech"
+	speech.Tool = "generate_other"
 	noPath := succeeded(inside)
 	noPath.Result = []byte(`{"bytes":8}`)
 	for _, c := range []struct {
 		name, text string
 		job        jobdata.Job
 	}{
-		{"a job of another tool", "is a job of generate_speech, not of generate_image", speech},
+		{"a job of another tool", "is a job of generate_other, not of generate_image or generate_speech", speech},
 		{"a job that failed", "is failed, not succeeded", failed},
 		{"a result without a path", "has no path of a PNG", noPath},
 		{"a path outside the shared folders", "is not in a shared folder", succeeded(outside)},
@@ -446,5 +446,90 @@ func TestDownloadURLAndFileName(t *testing.T) {
 	}
 	if got := fileName("a \"b\"\\c\r\n.png"); got != "a _b__c__.png" {
 		t.Errorf("fileName: %q", got)
+	}
+}
+
+// TestFilesDownloadAudio: a call of generate_speech over HTTP gets
+// download_url at the Host header of the call, and GET download_url with the
+// token sends the audio file byte for byte with the Content-Type of the end
+// of its name (ADR 0049). A job of generate_speech whose file has another
+// end gets 404, and the route sends no byte of the file. Over stdio,
+// download_url is null.
+func TestFilesDownloadAudio(t *testing.T) {
+	f := newFilesEnv(t, rand.Text(), nil)
+	f.speechWorker(t, wavRun(nil))
+	speech := &fakeSpeech{}
+	srv := httptest.NewUnstartedServer(nil)
+	port := srv.Listener.Addr().(*net.TCPAddr).Port
+	c := HTTPConfig{Token: f.token, Ports: []int{port}}
+	mux := http.NewServeMux()
+	mux.Handle("/mcp", NewHTTP(f.images, noFilesSetup{}, speech, f.opts, c))
+	mux.Handle(FilesPrefix, NewFiles(f.opts.Queue, c))
+	srv.Config.Handler = mux
+	srv.Start()
+	t.Cleanup(func() {
+		srv.CloseClientConnections()
+		srv.Close()
+	})
+	tr := &mcp.StreamableClientTransport{Endpoint: srv.URL + "/mcp", HTTPClient: &http.Client{Transport: bearer{f.token}}, MaxRetries: -1}
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "files-test", Version: "0"}, nil).Connect(context.Background(), tr, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cs.Close() })
+	env := callSpeech(t, context.Background(), cs, map[string]any{"workflow": "vi-speech", "text": speechTestText, "out_path": hostShared + `\dl.wav`})
+	r, _ := env["result"].(map[string]any)
+	id, _ := r["job_id"].(string)
+	want := "http://" + srv.Listener.Addr().String() + "/files/" + id
+	if env["ok"] != true || r["download_url"] != want {
+		t.Fatalf("download_url %v, want %s (%v)", r["download_url"], want, env)
+	}
+	onDisk, err := os.ReadFile(f.container + "/dl.wav")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, _ := http.NewRequest(http.MethodGet, want, nil)
+	req.Header.Set("Authorization", "Bearer "+f.token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "audio/wav" || !bytes.Equal(body, onDisk) {
+		t.Errorf("GET download_url: %d %q %q, want 200, audio/wav and the %d bytes of the file", resp.StatusCode, resp.Header.Get("Content-Type"), body, len(onDisk))
+	}
+
+	// The end of the name gives the type: .mp3 is audio/mpeg. Another end
+	// gets 404 and no byte.
+	mp3 := []byte("ID3 fake mp3")
+	txt := []byte("SECRET-TEXT")
+	for name, data := range map[string][]byte{"a.mp3": mp3, "note.txt": txt, "noend": txt} {
+		if err := os.WriteFile(f.container+"/"+name, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	speechJob := func(name string) jobdata.Job {
+		j := succeeded(f.container + "/" + name)
+		j.Tool, j.Workflow, j.Backend = jobdata.ToolSpeech, "vi-speech", jobdata.BackendSpeech
+		return j
+	}
+	resp, body = f.get(t, "/files/"+f.insert(t, speechJob("a.mp3")), f.token, nil)
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "audio/mpeg" || !bytes.Equal(body, mp3) {
+		t.Errorf("an .mp3 file: %d %q %q, want 200, audio/mpeg and the file", resp.StatusCode, resp.Header.Get("Content-Type"), body)
+	}
+	for _, name := range []string{"note.txt", "noend"} {
+		resp, body = f.get(t, "/files/"+f.insert(t, speechJob(name)), f.token, nil)
+		if resp.StatusCode != http.StatusNotFound || bytes.Contains(body, txt) || !strings.Contains(string(body), "does not end with .png, .wav or .mp3") {
+			t.Errorf("the file %s: %d %q, want 404 that says the end is not allowed, and no byte of the file", name, resp.StatusCode, body)
+		}
+	}
+
+	// Over stdio, download_url is null.
+	stdio := f.speechSession(t, speech)
+	env = callSpeech(t, context.Background(), stdio, map[string]any{"workflow": "vi-speech", "text": speechTestText, "out_path": hostShared + `\dl2.wav`})
+	r, _ = env["result"].(map[string]any)
+	if v, has := r["download_url"]; env["ok"] != true || !has || v != nil {
+		t.Errorf("over stdio: download_url %v (present: %v), want null: %v", v, has, env)
 	}
 }

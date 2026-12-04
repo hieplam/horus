@@ -30,7 +30,7 @@ func TestImagePath(t *testing.T) {
 	p := jobs.PathsOf([]settings.SharedDir{{Host: `C:\Users\you\Pictures\horus`, Container: "/shared/horus"}}, "windows")
 	const id = "01a1f866-0d00-7fff-bfff-ffffffffffff"
 	speech := imageJob(id, "/shared/horus/a.png")
-	speech.Tool = "generate_speech"
+	speech.Tool = "generate_other"
 	running := imageJob(id, "/shared/horus/a.png")
 	running.State = jobdata.Running
 	noResult := imageJob(id, "")
@@ -43,7 +43,7 @@ func TestImagePath(t *testing.T) {
 	}{
 		{"a PNG in the shared folder", imageJob(id, "/shared/horus/covers/a.png"), "/shared/horus/covers/a.png", ""},
 		{"a path with . and //", imageJob(id, "/shared/horus/./covers//a.png"), "/shared/horus/covers/a.png", ""},
-		{"a job of another tool", speech, "", "is a job of generate_speech, not of generate_image"},
+		{"a job of another tool", speech, "", "is a job of generate_other, not of generate_image or generate_speech"},
 		{"a running job", running, "", "is running, not succeeded"},
 		{"no result", noResult, "", "has no path of a PNG"},
 		{"a path outside", imageJob(id, "/etc/passwd"), "", "is not in a shared folder"},

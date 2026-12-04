@@ -759,7 +759,7 @@ LAN address of the PC. The spec: [`docs/specs/2026-12-03-home-network.md`](specs
 
 The stack runs first ([run horus as a stack](#run-horus-as-a-stack)), with
 `HORUS_API_TOKEN` in `.env`. Then open its LAN listener: a second port of
-`horus-api` that serves only `/mcp` and the download route of the PNG files,
+`horus-api` that serves only `/mcp` and the download route of the PNG and audio files,
 never the Horus UI ([the LAN listener](mcp.md#the-lan-listener)).
 
 1. Find the LAN address of the PC: the IPv4 address of its Wi-Fi or Ethernet
@@ -844,13 +844,15 @@ listener only on a home network that you trust. To close it, remove the line
    hide there. Each refusal names the part, and the command registers nothing.
 4. Open a new terminal, then restart `claude` (or `codex`). Check it with
    `claude mcp get horus`.
-5. Get each PNG from the PC. `generate_image` gives `path`, a path of the PC,
-   and `download_url`, the URL of the PNG at the LAN address of the PC. The
+5. Get each PNG and each audio file from the PC. `generate_image` and
+   `generate_speech` give `path`, a path of the PC, and `download_url`, the URL
+   of the file at the LAN address of the PC. The
    agent sends `GET download_url` with the header
    `Authorization: Bearer <HORUS_API_TOKEN>`, and writes the answer to a file
    of this device. The descriptions of the tool tell the agent to do this. With
    `curl`, the token comes from standard input, so it is not on the command
-   line:
+   line. For an audio file, write `speech.wav` (or the end of `path`) in place of
+   `cover.png`:
 
    ```
    # macOS (Terminal)
@@ -860,9 +862,9 @@ listener only on a home network that you trust. To close it, remove the line
    ```
 
    A job that has not succeeded, an unknown job id and a request without the
-   token get no PNG ([the download route](mcp.md#the-download-route)). Give
-   `generate_image` no `out_path`: a path of this device is not a folder of
-   the PC.
+   token get no file ([the download route](mcp.md#the-download-route)). Give
+   `generate_image` and `generate_speech` no `out_path`: a path of this device is
+   not a folder of the PC.
 
 ## For developers: work in a clone
 

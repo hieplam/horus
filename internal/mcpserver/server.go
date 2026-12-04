@@ -47,7 +47,8 @@ const serverInstructions = `horus makes images and speech on this machine with l
    machine, download the PNG from download_url with the header Authorization: Bearer <your HORUS_API_TOKEN>, then open it.
 4. For speech, call generate_speech with the text and a voice. It waits until the audio file is on disk (seconds
    for a sentence) and returns its absolute path and its transcript: the words that horus read back from the file.
-   You cannot listen to the file, so compare the transcript with your text.
+   You cannot listen to the file, so compare the transcript with your text. When that path is not on your machine,
+   download the audio file from download_url with the header Authorization: Bearer <your HORUS_API_TOKEN>.
 Every result has ok, result and error. On ok=false, read error.code, error.action_by and error.next_step:
 action_by "retry" = call again, "caller" = change your arguments, "human" = ask the user to do error.next_step.
 Never install or uninstall a workflow without the user's consent: those tools ask for it.`

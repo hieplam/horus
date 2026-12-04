@@ -1329,6 +1329,7 @@ Postgres. These tests read its URL from `HORUS_TEST_DATABASE_URL`:
 - `TestPostgresBroker` and `TestPostgresStore` of `internal/brokertest`;
 - `TestWorkerOnPostgres` of `cmd/horus`: `horus worker` on a new database, with the fake ComfyUI over HTTP;
 - `TestWorkerTakesTheLockAgain` of `cmd/horus`: the test ends the session of the worker lock, then each session of the worker, with `pg_terminate_backend`. A session must hold the worker lock again in 10 s or less.
+- `TestWorkerRunsASpeechJobBesideAnImageJob` of `cmd/horus`: an image job holds the image slot in the fake ComfyUI, and two speech jobs still succeed in the speech slot, with the adapter `internal/speechworker` and the fake speech worker program. The speech worker starts one time.
 - `TestHorusUI` of `cmd/horus`: [the Horus UI](#the-horus-ui) with its two fixtures, against SQL counts.
 
 Without the variable, they skip, and the goal rows `broker-contract` and

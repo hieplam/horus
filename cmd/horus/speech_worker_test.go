@@ -25,14 +25,14 @@ import (
 	"github.com/hieplam/horus/internal/speak"
 )
 
-// TestSpeechJobBesideAnImageJobOnPostgres: horus worker on a new database,
+// TestWorkerRunsASpeechJobBesideAnImageJob: horus worker on a new database,
 // with the default settings of the slots (1 image slot, 1 speech slot). An
 // image job runs for ever in the fake ComfyUI and holds the image slot. A
 // speech job on jobs.speech still runs: the worker starts the fake speech
 // worker program, the audio file is at the path of the plan, and the job
 // row has the result of the speak service. A second speech job uses the same
 // speech worker. When the worker stops, the speech worker ends.
-func TestSpeechJobBesideAnImageJobOnPostgres(t *testing.T) {
+func TestWorkerRunsASpeechJobBesideAnImageJob(t *testing.T) {
 	pgtest.Need(t)
 	url := pgtest.URL(t)
 	f := imageEnv(t)

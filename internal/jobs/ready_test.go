@@ -87,3 +87,22 @@ func TestWorkerCheckLimit(t *testing.T) {
 		t.Errorf("a heartbeat %s old: %+v, want down", jobs.WorkerFresh+time.Second, c)
 	}
 }
+
+// TestWorkerCheckNamesBothSlotCounts: the detail of an up worker names the
+// image slots and the speech slots of its row, each count with its own word.
+func TestWorkerCheckNamesBothSlotCounts(t *testing.T) {
+	for _, c := range []struct {
+		image, speech int
+		want          string
+	}{
+		{2, 1, "2 image slots and 1 speech slot,"},
+		{1, 3, "1 image slot and 3 speech slots,"},
+		{1, 0, "1 image slot and no speech slot,"},
+	} {
+		w := &jobdata.Worker{ID: "w1", Slots: c.image, SpeechSlots: c.speech, HeartbeatAt: readyNow.Add(-4 * time.Second)}
+		got := jobs.WorkerCheck(w, true, readyNow)
+		if !got.Up || !strings.Contains(got.Detail, c.want) {
+			t.Errorf("image %d, speech %d: %+v, want up with %q", c.image, c.speech, got, c.want)
+		}
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -260,14 +261,37 @@ type Event struct {
 
 // Worker is one row of horus.workers.
 type Worker struct {
-	ID                string    `json:"id"`
-	Host              string    `json:"host"`
-	PID               int       `json:"pid"`
-	Version           string    `json:"version"`
-	Slots             int       `json:"slots"`
+	ID      string `json:"id"`
+	Host    string `json:"host"`
+	PID     int    `json:"pid"`
+	Version string `json:"version"`
+	// Slots is the count of image slots (HORUS_WORKER_CONCURRENCY).
+	Slots int `json:"slots"`
+	// SpeechSlots is the count of speech slots (HORUS_SPEECH_CONCURRENCY): 0
+	// when the worker runs no speech job.
+	SpeechSlots       int       `json:"speech_slots"`
 	StartedAt         time.Time `json:"started_at"`
 	HeartbeatAt       time.Time `json:"heartbeat_at"`
 	LoadedResourceKey string    `json:"loaded_resource_key"`
+}
+
+// SlotsText names the two counts of slots of a worker in plain words, for
+// example "2 image slots and 1 speech slot". A count of 0 speech slots reads
+// "no speech slot": the worker runs no speech job.
+func SlotsText(image, speech int) string {
+	return SlotCount(image, "image") + " and " + SlotCount(speech, "speech")
+}
+
+// SlotCount names one count of slots: "no speech slot", "1 image slot" or
+// "2 image slots". kind is "image" or "speech".
+func SlotCount(n int, kind string) string {
+	switch n {
+	case 0:
+		return "no " + kind + " slot"
+	case 1:
+		return "1 " + kind + " slot"
+	}
+	return fmt.Sprintf("%d %s slots", n, kind)
 }
 
 // Summary is what the job store tells about the jobs now: the counts and the

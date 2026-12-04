@@ -72,7 +72,7 @@ func WorkerCheck(w *jobdata.Worker, lockHeld bool, now time.Time) jobdata.CheckR
 		c.Detail = fmt.Sprintf("no worker holds the worker lock (the newest row is the worker %s)", w.ID)
 	default:
 		c.Up = true
-		c.Detail = fmt.Sprintf("the worker %s, %d slots, heartbeat %s ago", w.ID, w.Slots, now.Sub(w.HeartbeatAt).Round(time.Second))
+		c.Detail = fmt.Sprintf("the worker %s, %s, heartbeat %s ago", w.ID, jobdata.SlotsText(w.Slots, w.SpeechSlots), now.Sub(w.HeartbeatAt).Round(time.Second))
 	}
 	return c
 }

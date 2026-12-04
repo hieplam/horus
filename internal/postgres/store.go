@@ -406,10 +406,10 @@ WHERE n <= 10 GROUP BY queue`)
 func newestWorker(ctx context.Context, tx pgx.Tx) (*jobdata.Worker, error) {
 	var w jobdata.Worker
 	var host, version, loaded *string
-	var pid, slots *int
+	var pid, slots, speechSlots *int
 	var started, beat *time.Time
-	err := tx.QueryRow(ctx, `SELECT id, host, pid, version, slots, started_at, heartbeat_at, loaded_resource_key
-FROM horus.workers ORDER BY heartbeat_at DESC NULLS LAST, id LIMIT 1`).Scan(&w.ID, &host, &pid, &version, &slots, &started, &beat, &loaded)
+	err := tx.QueryRow(ctx, `SELECT id, host, pid, version, slots, speech_slots, started_at, heartbeat_at, loaded_resource_key
+FROM horus.workers ORDER BY heartbeat_at DESC NULLS LAST, id LIMIT 1`).Scan(&w.ID, &host, &pid, &version, &slots, &speechSlots, &started, &beat, &loaded)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -423,6 +423,9 @@ FROM horus.workers ORDER BY heartbeat_at DESC NULLS LAST, id LIMIT 1`).Scan(&w.I
 	if slots != nil {
 		w.Slots = *slots
 	}
+	if speechSlots != nil {
+		w.SpeechSlots = *speechSlots
+	}
 	w.StartedAt, w.HeartbeatAt = tm(started), tm(beat)
 	return &w, nil
 }
@@ -431,12 +434,12 @@ FROM horus.workers ORDER BY heartbeat_at DESC NULLS LAST, id LIMIT 1`).Scan(&w.I
 // heartbeat_at at the time now. The first call inserts the row, and each
 // later call writes each column again.
 func (s *Store) Heartbeat(ctx context.Context, w jobdata.Worker) error {
-	_, err := s.db.pool.Exec(ctx, `INSERT INTO horus.workers (id, host, pid, version, slots, started_at, heartbeat_at, loaded_resource_key)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+	_, err := s.db.pool.Exec(ctx, `INSERT INTO horus.workers (id, host, pid, version, slots, speech_slots, started_at, heartbeat_at, loaded_resource_key)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 ON CONFLICT (id) DO UPDATE SET host = excluded.host, pid = excluded.pid, version = excluded.version,
-    slots = excluded.slots, started_at = excluded.started_at, heartbeat_at = excluded.heartbeat_at,
+    slots = excluded.slots, speech_slots = excluded.speech_slots, started_at = excluded.started_at, heartbeat_at = excluded.heartbeat_at,
     loaded_resource_key = excluded.loaded_resource_key`,
-		w.ID, nullStr(w.Host), w.PID, nullStr(w.Version), w.Slots, nullTime(w.StartedAt), s.now(), nullStr(w.LoadedResourceKey))
+		w.ID, nullStr(w.Host), w.PID, nullStr(w.Version), w.Slots, w.SpeechSlots, nullTime(w.StartedAt), s.now(), nullStr(w.LoadedResourceKey))
 	if err != nil {
 		return fmt.Errorf("postgres: the heartbeat of the worker %s: %w", w.ID, err)
 	}

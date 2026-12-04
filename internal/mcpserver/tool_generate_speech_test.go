@@ -101,7 +101,7 @@ func TestGenerateSpeechToolCallsTheService(t *testing.T) {
 // voice. No argument names an engine, Python, ffmpeg or the loudness (the
 // goal row speech-hidden).
 func TestGenerateSpeechArgumentsNameNoSpeechSetup(t *testing.T) {
-	tl := generateSpeech(nil, false)
+	tl := generateSpeech(nil, nil)
 	names := []string{}
 	for _, a := range tl.args {
 		names = append(names, a.name)
@@ -115,4 +115,10 @@ func TestGenerateSpeechArgumentsNameNoSpeechSetup(t *testing.T) {
 	if strings.Join(names, ",") != "workflow,text,voice,out_path,overwrite" {
 		t.Fatalf("arguments %v", names)
 	}
+}
+
+// Check is the argument check of the real speak service: it reads the
+// manifest of the workflow and starts no speech worker.
+func (f *fakeSpeech) Check(r speak.Request) (speak.Plan, error) {
+	return speak.New(nil, nil).Check(r)
 }

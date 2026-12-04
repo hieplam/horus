@@ -305,6 +305,26 @@ func stackWith(ctx context.Context, apiURL string, cfg jobs.Config) (mcpserver.S
 // its check of ComfyUI: the worker runs each job.
 func stackImages() *generate.Service { return generate.New(comfy.New(""), noStart{}) }
 
+// stackSpeech is the speak service of an API process of the stack. The API
+// process only checks the arguments of generate_speech (speak.Check): horus
+// worker runs the speech job (ADR 0047). So its speech worker never starts.
+func stackSpeech() *speak.Service {
+	return speak.New(func(speechsetup.Place) speak.Worker { return noSpeechWorker{} }, platform.Programs{})
+}
+
+// noSpeechWorker is the speech worker of an API process of the stack: it
+// never starts a process, and each request gives an error.
+type noSpeechWorker struct{}
+
+func (noSpeechWorker) Speak(context.Context, speak.Text) (speak.Speech, error) {
+	return speak.Speech{}, &speak.WorkerError{Stopped: true,
+		Message: "the API process of the stack starts no speech worker: horus worker runs each speech job"}
+}
+
+func (noSpeechWorker) Running() bool { return false }
+
+func (noSpeechWorker) Close() error { return nil }
+
 // stackSetup is the setup service of an API process of the stack (ADR 0041).
 // Its model files are only in HORUS_MODELS_DIR, the folder of horus-api where
 // horus stack-mounts mounts the host folder that ComfyUI reads. ComfyUI runs
@@ -370,7 +390,7 @@ func queueConfig() (jobs.Config, error) {
 }
 
 // stackMCP gives the parts of horus mcp in the stack: the readiness gate and
-// the job queue of generate_image with the shared folders of
+// the job queue of generate_image and generate_speech with the shared folders of
 // HORUS_SHARED_DIRS. done closes the database pool.
 func stackMCP(ctx context.Context) (mcpserver.Options, func(), error) {
 	opts, _, done, err := stackParts(ctx, localAPI())
@@ -480,7 +500,8 @@ func runAPI(ctx context.Context, listen, lanListen string, out io.Writer) error 
 	queue, _ := stack.Queue.(webui.Queue)
 	mux := http.NewServeMux()
 	mainHTTP := mcpserver.HTTPConfig{Token: token, Ports: ports}
-	mux.Handle("/mcp", mcpserver.NewHTTP(stackImages(), setup, opts, mainHTTP))
+	speech := stackSpeech()
+	mux.Handle("/mcp", mcpserver.NewHTTP(stackImages(), setup, speech, opts, mainHTTP))
 	mux.Handle(mcpserver.FilesPrefix, mcpserver.NewFiles(opts.Queue, mainHTTP))
 	mux.Handle("/", webui.Handler(webui.Config{
 		Ready:        func(ctx context.Context) jobdata.Readiness { return stack.Ready(ctx) },
@@ -515,7 +536,7 @@ func runAPI(ctx context.Context, listen, lanListen string, out io.Writer) error 
 		}
 		lanAddr = lln.Addr().String()
 		lanHTTP := mcpserver.HTTPConfig{Token: token, LAN: &lan}
-		lanMCP := mcpserver.NewHTTP(stackImages(), setup, opts, lanHTTP)
+		lanMCP := mcpserver.NewHTTP(stackImages(), setup, speech, opts, lanHTTP)
 		servers = append(servers, server{newServer(lanRoutes(lanMCP, mcpserver.NewFiles(opts.Queue, lanHTTP))), lln})
 	}
 	fmt.Fprintf(out, "horus api: serves /mcp, the Horus UI, /readyz and /livez on http://%s\n", ln.Addr())

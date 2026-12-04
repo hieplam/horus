@@ -9,6 +9,8 @@ import (
 	"path"
 	"strconv"
 	"strings"
+
+	"github.com/hieplam/horus/internal/jobdata"
 )
 
 // RecipeVersion is the v of the fingerprint text. A new recipe gets a new v
@@ -111,13 +113,10 @@ func Recipe(r Request) (Fingerprint, error) {
 		}
 		t.OutPath = &p
 	}
-	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(t); err != nil {
+	text, err := compactJSON(t)
+	if err != nil {
 		return Fingerprint{}, err
 	}
-	text := strings.TrimSuffix(b.String(), "\n")
 	f := Fingerprint{Text: text, Hash: sha256Hex([]byte(text))}
 	switch {
 	case r.CallerKey != "":
@@ -126,6 +125,78 @@ func Recipe(r Request) (Fingerprint, error) {
 		f.Key = "f1:" + f.Hash
 	}
 	return f, nil
+}
+
+// SpeechRequest is the input of the recipe of generate_speech: the arguments
+// of one call after the argument check.
+type SpeechRequest struct {
+	Workflow string
+	// WorkflowRev is the revision of the workflow: WorkflowRev of its
+	// manifest.json and no graph, because a speech workflow has no
+	// workflow.json.
+	WorkflowRev string
+	// Text is the text as the caller wrote it. The recipe joins its words
+	// with one space, as the speech worker does.
+	Text string
+	// Voice is the voice after the default of the workflow.
+	Voice string
+	// OutPath is the host path of the caller. "": none.
+	OutPath string
+	// PathStyle is the system of OutPath. It must be set when OutPath is.
+	PathStyle PathStyle
+	Overwrite bool
+}
+
+// speechText is the fingerprint text of generate_speech: the keys v, tool,
+// workflow and workflow_rev of ADR 0027, then the fields of generate_speech.
+type speechText struct {
+	V           int     `json:"v"`
+	Tool        string  `json:"tool"`
+	Workflow    string  `json:"workflow"`
+	WorkflowRev string  `json:"workflow_rev"`
+	Text        string  `json:"text"`
+	Voice       string  `json:"voice"`
+	OutPath     *string `json:"out_path"`
+	Overwrite   bool    `json:"overwrite"`
+}
+
+// SpeechRecipe computes the fingerprint of a call of generate_speech, with
+// recipe version 1. The key is always "" (NULL): generate_speech has no
+// idempotency_key and no seed, so each call asks for a new audio file.
+func SpeechRecipe(r SpeechRequest) (Fingerprint, error) {
+	t := speechText{
+		V:           RecipeVersion,
+		Tool:        jobdata.ToolSpeech,
+		Workflow:    r.Workflow,
+		WorkflowRev: r.WorkflowRev,
+		Text:        strings.Join(strings.Fields(r.Text), " "),
+		Voice:       r.Voice,
+		Overwrite:   r.Overwrite,
+	}
+	if r.OutPath != "" {
+		p, err := CleanPath(r.OutPath, r.PathStyle)
+		if err != nil {
+			return Fingerprint{}, err
+		}
+		t.OutPath = &p
+	}
+	text, err := compactJSON(t)
+	if err != nil {
+		return Fingerprint{}, err
+	}
+	return Fingerprint{Text: text, Hash: sha256Hex([]byte(text))}, nil
+}
+
+// compactJSON is the JSON text of v with no spaces and no line end. It keeps
+// <, > and & as they are.
+func compactJSON(v any) (string, error) {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return "", err
+	}
+	return strings.TrimSuffix(b.String(), "\n"), nil
 }
 
 // WorkflowRev is the revision of a workflow: the hex SHA-256 of manifest.json,

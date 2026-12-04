@@ -127,7 +127,7 @@ var commands = map[string]command{
 			}
 			// In the stack (HORUS_DATABASE_URL is set), the session starts
 			// only when horus is ready, each call checks the readiness, and
-			// generate_image goes through the job queue.
+			// generate_image and generate_speech go through the job queue.
 			opts, done, err := stackMCP(ctx)
 			if err != nil {
 				fmt.Fprintln(os.Stderr, "horus mcp:", err)
@@ -135,7 +135,7 @@ var commands = map[string]command{
 			}
 			defer done()
 			return cli.MCP(ctx, args, os.Stderr, cli.Readiness(opts.Ready), func(ctx context.Context) error {
-				return mcpserver.Run(ctx, stackImages(), stackSetup(), nil, opts)
+				return mcpserver.Run(ctx, stackImages(), stackSetup(), stackSpeech(), opts)
 			})
 		})
 	}},

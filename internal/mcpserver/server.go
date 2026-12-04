@@ -1,6 +1,6 @@
 // Package mcpserver is the horus MCP server (stdio), the readiness of horus
-// in the stack (ready.go), and generate_image through the job queue of the
-// stack (queue.go, paths.go).
+// in the stack (ready.go), and generate_image and generate_speech through the
+// job queue of the stack (queue.go, queue_speech.go).
 //
 // Tools (one file each, tool_<name>.go):
 //
@@ -93,8 +93,9 @@ type Options struct {
 	// a call while a dependency is down gets NOT_READY. nil: no gate.
 	Ready ReadyFunc
 	// Queue is the job queue of the stack. With it, generate_image goes
-	// through the queue and never calls ComfyUI, list_workflows shows the
-	// queue, and generate_speech refuses (ADR 0039). nil: the direct path.
+	// through the queue and never calls ComfyUI, generate_speech goes through
+	// the queue and never starts a speech worker, and list_workflows shows
+	// the queue. nil: the direct path.
 	Queue *Queue
 	// Models is the models folder of the stack (ADR 0041). With it,
 	// install_workflow and uninstall_workflow refuse a speech workflow, and
@@ -113,7 +114,7 @@ func tools(images Images, setup Setup, speech Speech, o Options) []tool {
 		m = &Models{}
 	}
 	return []tool{listWorkflows(images, setup, q), describeWorkflow(setup, m), installWorkflow(setup, m), uninstallWorkflow(images, setup, speech, m),
-		generateImage(images, q), generateSpeech(speech, q != nil)}
+		generateImage(images, q), generateSpeech(speech, q)}
 }
 
 func (t tool) definition() *mcp.Tool {

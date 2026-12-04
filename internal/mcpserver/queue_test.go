@@ -374,16 +374,11 @@ func TestQueueJobErrors(t *testing.T) {
 	}
 }
 
-// TestQueueSpeechAndList: in the stack, generate_speech refuses with a cause
-// and starts nothing, and list_workflows gives the readiness and the queue.
-// On the direct path both fields are null.
+// TestQueueSpeechAndList: in the stack, list_workflows gives the readiness
+// and the queue. On the direct path both fields are null. generate_speech in
+// the stack goes through the job queue: TestQueueGenerateSpeech.
 func TestQueueSpeechAndList(t *testing.T) {
 	e := newStackEnv(t, jobs.Config{})
-	res := callTool(t, e.cs, "generate_speech", map[string]any{"workflow": "vi-speech", "text": "Xin chào các bạn."})
-	er := queueError(t, envelopeOf(t, res))
-	if er["code"] != "BACKEND_UNAVAILABLE" || er["retryable"] != false || !strings.Contains(er["message"].(string), "stack") {
-		t.Errorf("generate_speech in the stack: %v", er)
-	}
 	e.worker(t, func(ctx context.Context, j jobdata.Job, _ func(jobdata.Progress)) (json.RawMessage, error) {
 		<-ctx.Done()
 		return nil, ctx.Err()

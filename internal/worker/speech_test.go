@@ -519,3 +519,34 @@ func containsAll(list []int, want ...int) bool {
 	}
 	return true
 }
+
+// TestSpeakingProgress: the job row of a running speech job holds the
+// progress text "speaking, N s", with the seconds since the start of the run.
+// The first job of a speech slot also says that it starts the speech worker.
+// The API process sends this text to the agent.
+func TestSpeakingProgress(t *testing.T) {
+	interval := speak.ReportInterval
+	speak.ReportInterval = 600 * time.Millisecond // the first report after the start says 1 s
+	t.Cleanup(func() { speak.ReportInterval = interval })
+	e := setup(t, options{})
+	farm := speechEnv(t)
+	farm.setHold(true)
+	sp, _ := e.submitSpeech(t, farm, "")
+	e.start(t, e.speechConfig(farm, 1))
+	text := func() string {
+		if p := e.get(t, sp.ID).Progress; p != nil {
+			return p.Message
+		}
+		return ""
+	}
+	waitFor(t, "the speech job runs", func() bool { _, _, _, held, _ := farm.counts(); return held == 1 })
+	const starting = "speaking, 0 s, starting the speech worker: the first job of a speech slot loads the models (5 to 20 s)"
+	if got := text(); got != starting {
+		t.Errorf("the progress text at the start of the first speech job: %q, want %q", got, starting)
+	}
+	waitFor(t, "the progress text speaking, 1 s", func() bool { return text() == "speaking, 1 s" })
+	farm.release()
+	if s := e.endedWithin(t, sp.ID, 5*time.Second); s != jobdata.Succeeded {
+		t.Fatalf("the speech job: %s, want succeeded", s)
+	}
+}

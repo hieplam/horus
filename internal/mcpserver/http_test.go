@@ -41,7 +41,7 @@ func newHTTPEnv(t *testing.T, token string) *httpEnv {
 	e := newStackEnv(t, jobs.Config{})
 	srv := httptest.NewUnstartedServer(nil)
 	port := srv.Listener.Addr().(*net.TCPAddr).Port
-	srv.Config.Handler = NewHTTP(e.images, noFilesSetup{}, e.opts, HTTPConfig{Token: token, Ports: []int{port}})
+	srv.Config.Handler = NewHTTP(e.images, noFilesSetup{}, nil, e.opts, HTTPConfig{Token: token, Ports: []int{port}})
 	srv.Start()
 	t.Cleanup(func() {
 		srv.CloseClientConnections()
@@ -326,7 +326,7 @@ func newLANEnv(t *testing.T, token string, hosts []string) *httpEnv {
 	e := newStackEnv(t, jobs.Config{})
 	srv := httptest.NewUnstartedServer(nil)
 	port := srv.Listener.Addr().(*net.TCPAddr).Port
-	srv.Config.Handler = NewHTTP(e.images, noFilesSetup{}, e.opts, HTTPConfig{Token: token, LAN: &LANConfig{Hosts: hosts, Port: port}})
+	srv.Config.Handler = NewHTTP(e.images, noFilesSetup{}, nil, e.opts, HTTPConfig{Token: token, LAN: &LANConfig{Hosts: hosts, Port: port}})
 	srv.Start()
 	t.Cleanup(func() {
 		srv.CloseClientConnections()

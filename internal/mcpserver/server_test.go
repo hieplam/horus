@@ -93,6 +93,7 @@ func TestToolsMatchPython(t *testing.T) {
 	addSetupConsent(t, g.Tools)
 	addJobQueue(t, g.Tools)
 	addDownloadURL(t, &g)
+	addSpeechJobID(t, g.Tools)
 	cs := connect(t, New(&fakeImages{}, nil, nil), nil)
 
 	init := cs.InitializeResult()
@@ -451,4 +452,23 @@ func addDownloadURL(t *testing.T, g *golden) {
 		return
 	}
 	t.Fatal("the golden file has no generate_image")
+}
+
+// addSpeechJobID puts the result field job_id of generate_speech into the
+// golden tool list (spec docs/specs/2026-12-04-speech-in-the-stack.md, "The
+// speech job"): the horus job id in the stack, null on the direct path. The
+// golden file itself does not change.
+func addSpeechJobID(t *testing.T, tools []map[string]any) {
+	t.Helper()
+	for _, py := range tools {
+		if py["name"] != "generate_speech" {
+			continue
+		}
+		res := py["outputSchema"].(map[string]any)["$defs"].(map[string]any)["SpeechResult"].(map[string]any)
+		res["properties"].(map[string]any)["job_id"] = map[string]any{"anyOf": []any{map[string]any{"type": "string"}, map[string]any{"type": "null"}},
+			"title": "Job Id", "description": "The horus job id of the speech job in the stack. Null: no horus queue."}
+		res["required"] = append(res["required"].([]any), "job_id")
+		return
+	}
+	t.Fatal("the golden file has no generate_speech")
 }

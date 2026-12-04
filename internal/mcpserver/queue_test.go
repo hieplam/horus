@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -621,6 +622,52 @@ func TestFolderOfRoot(t *testing.T) {
 	} {
 		if got := folderOfRoot(uri); got != want {
 			t.Errorf("folderOfRoot(%q) = %q, want %q", uri, got, want)
+		}
+	}
+}
+
+// TestCancelledCallLogsInfoNotCrashed: when the client cancels generate_image
+// while the job waits in the queue, the log has one INFO line that says that
+// the client cancelled the call, and no line with "crashed".
+func TestCancelledCallLogsInfoNotCrashed(t *testing.T) {
+	e := newStackEnv(t, jobs.Config{}) // it resets the log, so set the log after it
+	log := &lockedBuffer{}
+	logTo(log)
+	t.Cleanup(func() { logTo(os.Stderr) })
+	ctx, cancel := context.WithCancel(context.Background())
+	e.start(ctx, map[string]any{"workflow": "it-illustration", "subject": testSubject})
+	<-e.progress
+	cancel()
+	deadline := time.Now().Add(5 * time.Second)
+	for !strings.Contains(log.String(), "call generate_image cancelled") && !strings.Contains(log.String(), "crashed") {
+		if time.Now().After(deadline) {
+			t.Fatalf("no line about the cancel 5 s after it\nlog: %q", log.String())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	out := log.String()
+	if strings.Contains(out, "crashed") || strings.Contains(out, " ERROR ") {
+		t.Errorf("a cancel by the client is logged as a crash or an ERROR:\n%s", out)
+	}
+	if !strings.Contains(out, " INFO call generate_image cancelled: the client cancelled the call") {
+		t.Errorf("no INFO line that says that the client cancelled the call:\n%s", out)
+	}
+}
+
+// TestGuardKeepsERRORForARealError: an error that is not a cancel, and a
+// panic, stay ERROR lines with "crashed".
+func TestGuardKeepsERRORForARealError(t *testing.T) {
+	log := &lockedBuffer{}
+	logTo(log)
+	t.Cleanup(func() { logTo(os.Stderr) })
+	guard(context.Background(), "generate_image", func(context.Context) (any, error) { return nil, errors.New("boom") })
+	// A cancel error while the context of the call still runs is not a cancel of the client.
+	guard(context.Background(), "generate_speech", func(context.Context) (any, error) { return nil, context.Canceled })
+	guard(context.Background(), "install_workflow", func(context.Context) (any, error) { panic("bang") })
+	out := log.String()
+	for _, tool := range []string{"generate_image", "generate_speech", "install_workflow"} {
+		if !strings.Contains(out, " ERROR call "+tool+" crashed") {
+			t.Errorf("no ERROR line with crashed for %s:\n%s", tool, out)
 		}
 	}
 }

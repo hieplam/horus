@@ -199,7 +199,7 @@ func TestInstallReportsProgressAndACancelStopsTheDownload(t *testing.T) {
 	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Errorf("CallTool: %v", err)
 	}
-	for !strings.Contains(log.String(), "call install_workflow crashed\ncontext canceled") {
+	for !strings.Contains(log.String(), "call install_workflow cancelled: the client cancelled the call") {
 		if time.Since(cancelled) > 10*time.Second {
 			t.Fatalf("the tool did not return 10 s after the cancel\n%s", log)
 		}

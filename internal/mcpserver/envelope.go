@@ -85,6 +85,11 @@ func guard(ctx context.Context, name string, body func(context.Context) (any, er
 		logf("INFO", "call %s failed: %s", name, he)
 		return failResult(he)
 	}
+	if errors.Is(err, context.Canceled) && ctx.Err() != nil {
+		// The context of the request ended: the client cancelled the call.
+		logf("INFO", "call %s cancelled: the client cancelled the call", name)
+		return failResult(herr.New("INTERNAL", err.Error(), map[string]any{"tool": name}))
+	}
 	logf("ERROR", "call %s crashed\n%v", name, err)
 	return failResult(herr.New("INTERNAL", err.Error(), map[string]any{"tool": name}))
 }

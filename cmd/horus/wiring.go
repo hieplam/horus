@@ -219,14 +219,21 @@ func doctorAt(p cli.DoctorPlace) (cli.Doctor, cli.Setup) {
 
 // runWorker is horus worker. It connects the job store and the broker of
 // HORUS_DATABASE_URL, applies the schema horus, and runs the loop of
-// internal/worker with the ComfyUI of HORUS_COMFYUI_URL until ctx ends. Each
-// start gets a new worker id. The worker never starts ComfyUI.
+// internal/worker until ctx ends: the image jobs with the ComfyUI of
+// HORUS_COMFYUI_URL in HORUS_WORKER_CONCURRENCY slots, and the speech jobs in
+// HORUS_SPEECH_CONCURRENCY slots, each slot with its own speech worker of the
+// speech setup of HORUS_SPEECH_DIR. Each start gets a new worker id. The
+// worker never starts ComfyUI.
 func runWorker(ctx context.Context, out io.Writer) error {
 	url := settings.DatabaseURL()
 	if url == "" {
 		return errors.New("HORUS_DATABASE_URL is not set: the worker needs the job store and the broker in Postgres (docs/mcp.md#the-worker)")
 	}
 	slots, err := settings.WorkerConcurrency()
+	if err != nil {
+		return err
+	}
+	speechSlots, err := settings.SpeechConcurrency()
 	if err != nil {
 		return err
 	}
@@ -242,13 +249,14 @@ func runWorker(ctx context.Context, out io.Writer) error {
 	if err := db.Migrate(ctx); err != nil {
 		return err
 	}
-	queue := jobs.New(postgres.NewStore(db), postgres.NewBroker(db, postgres.BrokerOptions{}), jobs.Config{Slots: slots})
+	queue := jobs.New(postgres.NewStore(db), postgres.NewBroker(db, postgres.BrokerOptions{}), jobs.Config{Slots: slots, SpeechSlots: speechSlots})
 	id, err := jobs.NewID(time.Now(), rand.Reader)
 	if err != nil {
 		return err
 	}
 	host, _ := os.Hostname()
 	cfg := worker.Config{ID: id, Host: host, PID: os.Getpid(), Version: version.Version, Slots: slots,
+		SpeechSlots: speechSlots, Speech: func() *speak.Service { return newSpeech(ctx) },
 		Retention: time.Duration(days) * 24 * time.Hour, Log: out}
 	return worker.Run(ctx, cfg, queue, generate.New(comfy.New(""), noStart{}))
 }
@@ -333,8 +341,8 @@ func stackModels() *mcpserver.Models {
 }
 
 // queueConfig gives the settings of the job queue of an API process:
-// HORUS_QUEUE_MAX, HORUS_QUEUE_TIMEOUT, HORUS_WORKER_CONCURRENCY (for the
-// estimated start) and HORUS_RUN_ESTIMATE.
+// HORUS_QUEUE_MAX, HORUS_QUEUE_TIMEOUT, HORUS_WORKER_CONCURRENCY and
+// HORUS_SPEECH_CONCURRENCY (for the estimated start) and HORUS_RUN_ESTIMATE.
 func queueConfig() (jobs.Config, error) {
 	max, err := settings.QueueMax()
 	if err != nil {
@@ -348,11 +356,15 @@ func queueConfig() (jobs.Config, error) {
 	if err != nil {
 		return jobs.Config{}, err
 	}
+	speechSlots, err := settings.SpeechConcurrency()
+	if err != nil {
+		return jobs.Config{}, err
+	}
 	run, err := settings.RunEstimate()
 	if err != nil {
 		return jobs.Config{}, err
 	}
-	return jobs.Config{QueueMax: max, QueueTimeout: time.Duration(timeout) * time.Second, Slots: slots,
+	return jobs.Config{QueueMax: max, QueueTimeout: time.Duration(timeout) * time.Second, Slots: slots, SpeechSlots: speechSlots,
 		DefaultRun: time.Duration(run) * time.Second}, nil
 }
 

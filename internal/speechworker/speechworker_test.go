@@ -315,3 +315,45 @@ func TestTheWorkerFileIsWrittenAgainWhenItChanged(t *testing.T) {
 		t.Errorf("the worker file is not the embedded worker.py after a start")
 	}
 }
+
+// TestTwoWorkersWriteTheWorkerFileAtTheSameTime: two speech slots of horus
+// worker start their workers at the same time, so writeScript runs at the
+// same time for one path. Each call ends with the whole file at the path, and
+// leaves no temporary file.
+func TestTwoWorkersWriteTheWorkerFileAtTheSameTime(t *testing.T) {
+	for round := range 20 {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "worker.py")
+		if round%2 == 1 {
+			if err := os.WriteFile(path, []byte("an older worker file"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var wg sync.WaitGroup
+		errs := make([]error, 8)
+		for i := range errs {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				errs[i] = writeScript(path)
+			}()
+		}
+		wg.Wait()
+		for i, err := range errs {
+			if err != nil {
+				t.Errorf("round %d, call %d: %v", round, i, err)
+			}
+		}
+		if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, Script()) {
+			t.Fatalf("round %d: the worker file has %d bytes (%v), want the %d bytes of worker.py", round, len(got), err, len(Script()))
+		}
+		entries, _ := os.ReadDir(dir)
+		if len(entries) != 1 {
+			var names []string
+			for _, e := range entries {
+				names = append(names, e.Name())
+			}
+			t.Fatalf("round %d: the folder holds %v, want only worker.py", round, names)
+		}
+	}
+}

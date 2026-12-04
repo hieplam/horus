@@ -63,11 +63,11 @@ type Store interface {
 	Move(ctx context.Context, id string, from []jobdata.State, to jobdata.State, c jobdata.Change) (bool, error)
 	// Touch writes the time now to waiter_seen_at.
 	Touch(ctx context.Context, id string) error
-	// Position gives the place of a queued job among the queued jobs, oldest
-	// first (1 is the next to start), and the count of queued jobs. pos is 0
-	// when the job is not queued.
+	// Position gives the place of a queued job among the queued jobs of its
+	// work queue, oldest first (1 is the next to start), and the count of the
+	// queued jobs of that work queue. pos is 0 when the job is not queued.
 	Position(ctx context.Context, id string) (pos, total int, err error)
-	// Queued gives the count of queued jobs.
+	// Queued gives the count of queued jobs of all work queues.
 	Queued(ctx context.Context) (int, error)
 	// Sweep moves each queued job to the state of jobdata.Job.SweepState at
 	// the time now: expired after its deadline, abandoned after
@@ -102,9 +102,12 @@ type Config struct {
 	// QueueTimeout is HORUS_QUEUE_TIMEOUT: the longest wait in the queue.
 	// Default 7200 s.
 	QueueTimeout time.Duration
-	// Slots is HORUS_WORKER_CONCURRENCY: the count of jobs that the worker
-	// runs at the same time. Default 1.
+	// Slots is HORUS_WORKER_CONCURRENCY: the count of image jobs (the work
+	// queue jobs.comfyui) that the worker runs at the same time. Default 1.
 	Slots int
+	// SpeechSlots is HORUS_SPEECH_CONCURRENCY: the count of speech jobs (the
+	// work queue jobs.speech) that the worker runs at the same time. Default 1.
+	SpeechSlots int
 	// DefaultRun is the run time of a job that the estimate uses before a job
 	// succeeded. Default 240 s.
 	DefaultRun time.Duration
@@ -138,6 +141,9 @@ func (c Config) withDefaults() Config {
 	if c.Slots <= 0 {
 		c.Slots = DefaultSlots
 	}
+	if c.SpeechSlots <= 0 {
+		c.SpeechSlots = DefaultSlots
+	}
 	if c.DefaultRun <= 0 {
 		c.DefaultRun = DefaultRunTime
 	}
@@ -165,6 +171,15 @@ type Service struct {
 // A test gives it the in-memory broker and store of internal/brokertest.
 func New(s Store, b Broker, c Config) *Service {
 	return &Service{store: s, broker: b, cfg: c.withDefaults()}
+}
+
+// slotsOf gives the slots of the work queue: SpeechSlots for jobs.speech,
+// else Slots.
+func (c Config) slotsOf(queue string) int {
+	if queue == WorkQueue(jobdata.BackendSpeech) {
+		return c.SpeechSlots
+	}
+	return c.Slots
 }
 
 // Report sends one progress report. total 0 means unknown.

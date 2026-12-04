@@ -337,7 +337,9 @@ func (w *Worker) start(ctx context.Context) (*process, error) {
 }
 
 // writeScript writes the worker file to path, when the file there is not
-// the same.
+// the same. Each call writes its own temporary file and renames it, so two
+// workers that start at the same time (two speech slots of horus worker)
+// never give Python a half-written file.
 func writeScript(path string) error {
 	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, script) {
 		return nil
@@ -345,12 +347,28 @@ func writeScript(path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("write the speech worker file: %w", err)
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, script, 0o644); err != nil {
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	if err != nil {
 		return fmt.Errorf("write the speech worker file: %w", err)
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	tmp := f.Name()
+	_, err = f.Write(script)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chmod(tmp, 0o644)
+	}
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
 		os.Remove(tmp)
+		// Windows refuses a rename while another process or call holds the
+		// file open. When the other call wrote the same file, the file is right.
+		if now, rerr := os.ReadFile(path); rerr == nil && bytes.Equal(now, script) {
+			return nil
+		}
 		return fmt.Errorf("write the speech worker file: %w", err)
 	}
 	return nil

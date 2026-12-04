@@ -42,6 +42,7 @@ var storeChecks = []storeCheck{
 	{"worker_lock_lost", checkWorkerLockLost},
 	{"heartbeat", checkHeartbeat},
 	{"delete_old", checkDeleteOld},
+	{"work_queues", checkWorkQueues},
 }
 
 // StoreNames are the names of the checks of the store contract.
@@ -748,4 +749,58 @@ func checkDeleteOld(t testing.TB, s jobs.Store, events func(string) []string, cl
 	}
 	young.HeartbeatAt = t0
 	sameWorker(t, "after a second DeleteOld", summaryWorker(t, s), young)
+}
+
+// checkWorkQueues: the place of a queued job and the count of Position are
+// among the queued jobs of its own work queue, and Queued counts the queued
+// jobs of all work queues. Summary gives the mean run time of the last 10
+// succeeded jobs of each work queue (mean_run_by_queue).
+func checkWorkQueues(t testing.TB, s jobs.Store, _ func(string) []string, _ *clock, _ func()) {
+	ctx := context.Background()
+	speech := func(j jobdata.Job) jobdata.Job {
+		j.Tool, j.Workflow, j.Backend, j.WorkQueue = "generate_speech", "vi-speech", "speech", "jobs.speech"
+		return j
+	}
+	insert(t, s, queuedJob(1, t0.Add(-40*time.Second)))
+	insert(t, s, speech(queuedJob(2, t0.Add(-30*time.Second))))
+	insert(t, s, queuedJob(3, t0.Add(-20*time.Second)))
+	insert(t, s, speech(queuedJob(4, t0.Add(-10*time.Second))))
+	for i, want := range []int{1, 1, 2, 2} {
+		pos, total, err := s.Position(ctx, uid(i+1))
+		if err != nil || pos != want || total != 2 {
+			t.Errorf("Position of the job %d: %d of %d, %v; want %d of 2 in its work queue", i+1, pos, total, err, want)
+		}
+	}
+	if n, err := s.Queued(ctx); err != nil || n != 4 {
+		t.Errorf("Queued: %d, %v; want 4 (all work queues)", n, err)
+	}
+	// Two image jobs run 100 s and 200 s. Twelve speech jobs: the 10 newest
+	// run 5 s, the 2 oldest run 50 s.
+	ended := func(i int, started time.Time, run time.Duration) jobdata.Job {
+		j := queuedJob(i, started.Add(-time.Minute))
+		j.State, j.StartedAt, j.FinishedAt, j.Attempt = jobdata.Succeeded, started, started.Add(run), 1
+		return j
+	}
+	insert(t, s, ended(11, t0.Add(-50*time.Minute), 100*time.Second))
+	insert(t, s, ended(12, t0.Add(-40*time.Minute), 200*time.Second))
+	for i := 1; i <= 12; i++ {
+		run := 5 * time.Second
+		if i <= 2 {
+			run = 50 * time.Second
+		}
+		insert(t, s, speech(ended(20+i, t0.Add(-30*time.Minute+time.Duration(i)*time.Minute), run)))
+	}
+	sum, err := s.Summary(ctx, time.Time{})
+	if err != nil {
+		t.Fatalf("Summary: %v", err)
+	}
+	want := map[string]float64{"jobs.comfyui": 150, "jobs.speech": 5}
+	if len(sum.MeanRunByQueue) != len(want) {
+		t.Errorf("Summary mean_run_by_queue: %v, want %v", sum.MeanRunByQueue, want)
+	}
+	for q, w := range want {
+		if got, ok := sum.MeanRunByQueue[q]; !ok || math.Abs(got-w) > 1e-9 {
+			t.Errorf("Summary mean_run_by_queue[%s]: %v, want %v (the last 10 succeeded jobs of the work queue)", q, got, w)
+		}
+	}
 }

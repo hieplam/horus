@@ -241,9 +241,15 @@ func positive(name, def string) (int, error) {
 	return n, nil
 }
 
-// WorkerConcurrency is HORUS_WORKER_CONCURRENCY: the slots of the worker,
-// the count of jobs that it runs at the same time. Default 1.
+// WorkerConcurrency is HORUS_WORKER_CONCURRENCY: the image slots of the
+// worker, the count of image jobs (the work queue jobs.comfyui) that it runs
+// at the same time. Default 1.
 func WorkerConcurrency() (int, error) { return positive("HORUS_WORKER_CONCURRENCY", "1") }
+
+// SpeechConcurrency is HORUS_SPEECH_CONCURRENCY: the speech slots of the
+// worker, the count of speech jobs (the work queue jobs.speech) that it runs
+// at the same time. Each speech slot has its own speech worker. Default 1.
+func SpeechConcurrency() (int, error) { return positive("HORUS_SPEECH_CONCURRENCY", "1") }
 
 // JobRetentionDays is HORUS_JOB_RETENTION_DAYS: the age in days at which the
 // worker deletes an ended job and its events. Default 30.

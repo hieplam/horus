@@ -79,7 +79,7 @@ jobs:
         shell: bash
         run: |
           if grep -E -- '--- SKIP' postgres.log; then echo "a test skipped"; exit 1; fi
-          for t in TestMemoryBroker TestPostgresBroker TestMemoryStore TestPostgresStore TestWorkerOnPostgres TestWorkerTakesTheLockAgain; do
+          for t in TestMemoryBroker TestPostgresBroker TestMemoryStore TestPostgresStore TestWorkerOnPostgres TestWorkerTakesTheLockAgain TestWorkerRunsASpeechJobBesideAnImageJob; do
             grep -E -- "^--- PASS: $t " postgres.log || { echo "$t did not pass"; exit 1; }
           done
 

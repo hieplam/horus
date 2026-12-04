@@ -33,6 +33,8 @@ x-horus: &horus
     HORUS_COMFYUI_URL: ${HORUS_COMFYUI_URL:-http://host.docker.internal:8188}
     HORUS_AUTOSTART: "0"
     HORUS_WORKER_CONCURRENCY: ${HORUS_WORKER_CONCURRENCY:-1}
+    # The speech slots of horus-worker, and the estimated start of a speech job in horus-api.
+    HORUS_SPEECH_CONCURRENCY: ${HORUS_SPEECH_CONCURRENCY:-1}
     HORUS_GENERATE_TIMEOUT: ${HORUS_GENERATE_TIMEOUT:-1800}
     HORUS_JOB_RETENTION_DAYS: ${HORUS_JOB_RETENTION_DAYS:-30}
     # The port of horus api in the container and on 127.0.0.1 of the host is

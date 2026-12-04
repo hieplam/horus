@@ -122,20 +122,25 @@ func (s *Store) queued() []*jobdata.Job {
 	return out
 }
 
-// Position gives the place of a queued job and the count of queued jobs.
+// Position gives the place of a queued job and the count of queued jobs, both
+// among the queued jobs of the work queue of the job.
 func (s *Store) Position(ctx context.Context, id string) (pos, total int, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.jobs[id]; !ok {
+	me, ok := s.jobs[id]
+	if !ok {
 		return 0, 0, jobdata.ErrNotFound
 	}
-	q := s.queued()
-	for i, j := range q {
+	for _, j := range s.queued() {
+		if j.WorkQueue != me.WorkQueue {
+			continue
+		}
+		total++
 		if j.ID == id {
-			pos = i + 1
+			pos = total
 		}
 	}
-	return pos, len(q), nil
+	return pos, total, nil
 }
 
 // Queued gives the count of queued jobs.
@@ -221,12 +226,24 @@ func (s *Store) Summary(ctx context.Context, today time.Time) (jobdata.Summary, 
 	byEnd(ended)
 	sum.Recent = append(sum.Recent, ended[:min(10, len(ended))]...)
 	byEnd(succeeded)
-	if n := min(10, len(succeeded)); n > 0 {
+	mean := func(list []jobdata.Job) float64 {
+		n := min(10, len(list))
 		var total time.Duration
-		for _, j := range succeeded[:n] {
+		for _, j := range list[:n] {
 			total += j.FinishedAt.Sub(j.StartedAt)
 		}
-		sum.MeanRunSeconds = total.Seconds() / float64(n)
+		return total.Seconds() / float64(n)
+	}
+	if len(succeeded) > 0 {
+		sum.MeanRunSeconds = mean(succeeded)
+	}
+	byQueue := map[string][]jobdata.Job{}
+	for _, j := range succeeded {
+		byQueue[j.WorkQueue] = append(byQueue[j.WorkQueue], j)
+	}
+	sum.MeanRunByQueue = map[string]float64{}
+	for q, list := range byQueue {
+		sum.MeanRunByQueue[q] = mean(list)
 	}
 	return sum, nil
 }

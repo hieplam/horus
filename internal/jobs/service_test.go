@@ -732,3 +732,60 @@ func TestSubmitStatus(t *testing.T) {
 		t.Errorf("state %s", got.State)
 	}
 }
+
+// TestTheEstimateCountsTheWorkQueueOfTheJob: the place and the estimated
+// start of a speech job count only the jobs of jobs.speech and the speech
+// slots (ADR 0048). An image job that runs and an image job that waits do not
+// delay it, and its own mean run time counts. The rule of QUEUE_FULL still
+// counts the queued jobs of all work queues.
+func TestTheEstimateCountsTheWorkQueueOfTheJob(t *testing.T) {
+	e := newEnv(t, jobs.Config{Slots: 1, SpeechSlots: 1, QueueMax: 3, DefaultRun: 240 * time.Second})
+	ctx := context.Background()
+	speech := func() jobdata.Job {
+		j := request()
+		j.Tool, j.Workflow, j.Backend = jobdata.ToolSpeech, "vi-speech", jobdata.BackendSpeech
+		return j
+	}
+	running := submit(t, e)
+	if ok, err := e.store.Move(ctx, running.ID, []jobdata.State{jobdata.Queued}, jobdata.Running, jobdata.Change{At: t0}); !ok || err != nil {
+		t.Fatalf("move the image job to running: %v %v", ok, err)
+	}
+	waiting := submit(t, e)
+
+	first, st, err := e.svc.SubmitStatus(ctx, speech())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.WorkQueue != "jobs.speech" || st.Position != 1 || st.Total != 1 || !st.Start.Equal(t0) ||
+		st.Message != "waiting in the horus queue, position 1 of 1, start in less than 1 min" {
+		t.Fatalf("the first speech job: work queue %s, %+v; want position 1 of 1 of jobs.speech and a start now", first.WorkQueue, st)
+	}
+	if p, err := e.svc.Progress(ctx, waiting.ID); err != nil || p.Position != 1 || p.Total != 1 || !p.Start.Equal(t0.Add(240*time.Second)) {
+		t.Errorf("the waiting image job: %+v, %v; want position 1 of 1 of jobs.comfyui, start after the running image job", p, err)
+	}
+
+	// A speech job ran 5 s: the second speech job waits one speech run, not
+	// the default run time of 240 s.
+	done := speech()
+	done.ID, done.WorkQueue, done.State = "019aa000-0000-7000-8000-000000000099", "jobs.speech", jobdata.Succeeded
+	done.CreatedAt, done.StartedAt, done.FinishedAt = t0.Add(-time.Minute), t0.Add(-50*time.Second), t0.Add(-45*time.Second)
+	if err := e.store.Insert(ctx, done); err != nil {
+		t.Fatal(err)
+	}
+	second, st, err := e.svc.SubmitStatus(ctx, speech())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Position != 2 || st.Total != 2 || !st.Start.Equal(t0.Add(5*time.Second)) {
+		t.Errorf("the second speech job: %+v; want position 2 of 2 and a start after one speech run of 5 s", st)
+	}
+	if p, err := e.svc.Progress(ctx, second.ID); err != nil || p.Position != 2 || p.Total != 2 || !p.Start.Equal(t0.Add(5*time.Second)) {
+		t.Errorf("the progress of the second speech job: %+v, %v; want position 2 of 2, start in 5 s", p, err)
+	}
+
+	// 3 jobs wait in two work queues: HORUS_QUEUE_MAX=3 refuses the next call.
+	var full *jobs.QueueFullError
+	if _, err := e.svc.Submit(ctx, speech()); !errors.As(err, &full) || full.Reason != jobs.FullCount || full.Queued != 3 {
+		t.Errorf("a call with 3 queued jobs and HORUS_QUEUE_MAX=3: %v, want QUEUE_FULL by count", err)
+	}
+}

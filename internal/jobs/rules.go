@@ -139,21 +139,46 @@ func QueueText(pos, total int, startIn time.Duration) string {
 	return fmt.Sprintf("waiting in the horus queue, position %d of %d, %s", pos, total, when)
 }
 
-// runningStarts gives the start times of the running jobs of a summary,
-// oldest first.
-func runningStarts(s jobdata.Summary) []time.Time {
+// runningStarts gives the start times of the running jobs of the work queue
+// queue in a summary, oldest first.
+func runningStarts(s jobdata.Summary, queue string) []time.Time {
 	var out []time.Time
 	for _, j := range s.RunningJobs {
-		out = append(out, j.StartedAt)
+		if j.WorkQueue == queue {
+			out = append(out, j.StartedAt)
+		}
 	}
 	sort.Slice(out, func(a, b int) bool { return out[a].Before(out[b]) })
 	return out
 }
 
-// meanRun gives the mean run time of a summary, or def when no job succeeded.
-func meanRun(s jobdata.Summary, def time.Duration) time.Duration {
-	if s.MeanRunSeconds <= 0 {
+// queuedIn gives the count of the queued jobs of the work queue queue in a
+// summary.
+func queuedIn(s jobdata.Summary, queue string) int {
+	n := 0
+	for _, j := range s.QueuedJobs {
+		if j.WorkQueue == queue {
+			n++
+		}
+	}
+	return n
+}
+
+// meanRun gives the mean run time of the work queue queue in a summary, or
+// def when no job of that work queue succeeded.
+func meanRun(s jobdata.Summary, queue string, def time.Duration) time.Duration {
+	m := s.MeanRunByQueue[queue]
+	if m <= 0 {
 		return def
 	}
-	return time.Duration(s.MeanRunSeconds * float64(time.Second))
+	return time.Duration(m * float64(time.Second))
+}
+
+// estimate gives the estimated start of a queued job of the work queue queue
+// at the place pos among the queued jobs of that work queue: the running
+// jobs of the work queue, its slots and the mean run time of its succeeded
+// jobs (def before the first one). The jobs of another work queue do not
+// count, because they run in their own slots (ADR 0048).
+func estimate(now time.Time, pos int, queue string, slots int, s jobdata.Summary, def time.Duration) time.Time {
+	return EstimateStart(now, pos, slots, runningStarts(s, queue), meanRun(s, queue, def))
 }

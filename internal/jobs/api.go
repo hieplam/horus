@@ -40,7 +40,10 @@ func (s *Service) Submit(ctx context.Context, j jobdata.Job) (jobdata.Job, error
 // SubmitStatus is Submit, and it also gives the place of the job in the
 // queue at its insert, with its estimated start and the progress text. A
 // caller can report it at once: a free worker can move the job to running
-// before the first read of Wait.
+// before the first read of Wait. The place and the estimated start count the
+// jobs and the slots of the work queue of the job only. The rule of
+// QUEUE_FULL counts the queued jobs of all work queues against
+// HORUS_QUEUE_MAX.
 func (s *Service) SubmitStatus(ctx context.Context, j jobdata.Job) (jobdata.Job, Status, error) {
 	now := s.cfg.Now()
 	queued, err := s.store.Queued(ctx)
@@ -51,10 +54,12 @@ func (s *Service) SubmitStatus(ctx context.Context, j jobdata.Job) (jobdata.Job,
 	if err != nil {
 		return jobdata.Job{}, Status{}, err
 	}
-	run := meanRun(sum, s.cfg.DefaultRun)
-	start := EstimateStart(now, queued+1, s.cfg.Slots, runningStarts(sum), run)
+	queue := WorkQueue(j.Backend)
+	slots := s.cfg.slotsOf(queue)
+	pos := queuedIn(sum, queue) + 1
+	start := estimate(now, pos, queue, slots, sum, s.cfg.DefaultRun)
 	deadline := now.Add(s.cfg.QueueTimeout)
-	if c := CheckQueue(queued, s.cfg.QueueMax, start, deadline, run, s.cfg.Slots); c.Full {
+	if c := CheckQueue(queued, s.cfg.QueueMax, start, deadline, meanRun(sum, queue, s.cfg.DefaultRun), slots); c.Full {
 		return jobdata.Job{}, Status{}, &QueueFullError{QueueCheck: c, Queued: queued, Max: s.cfg.QueueMax, Start: start, Deadline: deadline}
 	}
 	id, err := NewID(now, rand.Reader)
@@ -62,7 +67,7 @@ func (s *Service) SubmitStatus(ctx context.Context, j jobdata.Job) (jobdata.Job,
 		return jobdata.Job{}, Status{}, err
 	}
 	j.ID = id
-	j.WorkQueue = WorkQueue(j.Backend)
+	j.WorkQueue = queue
 	j.State = jobdata.Queued
 	j.Attempt = 0
 	j.CreatedAt = now
@@ -79,15 +84,15 @@ func (s *Service) SubmitStatus(ctx context.Context, j jobdata.Job) (jobdata.Job,
 		return jobdata.Job{}, Status{}, err
 	}
 	s.notify(ctx, j.ID, jobdata.EventType(jobdata.Queued), now)
-	pos := queued + 1
 	return j, Status{State: jobdata.Queued, Position: pos, Total: pos, Start: start, Message: QueueText(pos, pos, start.Sub(now))}, nil
 }
 
 // Status is what a waiter tells about a job now.
 type Status struct {
 	State jobdata.State
-	// Position and Total: the place of a queued job and the count of queued
-	// jobs. 0 for a job that is not queued.
+	// Position and Total: the place of a queued job and the count of the
+	// queued jobs, both in the work queue of the job. 0 for a job that is not
+	// queued.
 	Position, Total int
 	// Start is the estimated start of a queued job.
 	Start time.Time
@@ -122,7 +127,7 @@ func (s *Service) status(ctx context.Context, j jobdata.Job, now time.Time) (Sta
 			return Status{}, err
 		}
 		st.Position, st.Total = pos, total
-		st.Start = EstimateStart(now, pos, s.cfg.Slots, runningStarts(sum), meanRun(sum, s.cfg.DefaultRun))
+		st.Start = estimate(now, pos, j.WorkQueue, s.cfg.slotsOf(j.WorkQueue), sum, s.cfg.DefaultRun)
 		st.Message = QueueText(pos, total, st.Start.Sub(now))
 	case j.State == jobdata.Running:
 		st.Message = "running"

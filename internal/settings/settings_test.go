@@ -526,3 +526,29 @@ func TestLANSettings(t *testing.T) {
 		}
 	}
 }
+
+// TestSpeechConcurrency: HORUS_SPEECH_CONCURRENCY is 1 without the setting,
+// comes from .env, the environment wins, and a value that is not a whole
+// number of 1 or more is an error that names the setting.
+func TestSpeechConcurrency(t *testing.T) {
+	sandbox(t, "")
+	t.Setenv("HORUS_SPEECH_CONCURRENCY", "")
+	if n, err := SpeechConcurrency(); err != nil || n != 1 {
+		t.Errorf("SpeechConcurrency default: %d, %v", n, err)
+	}
+	sandbox(t, "HORUS_SPEECH_CONCURRENCY=2\n")
+	t.Setenv("HORUS_SPEECH_CONCURRENCY", "")
+	if n, err := SpeechConcurrency(); err != nil || n != 2 {
+		t.Errorf("SpeechConcurrency from .env: %d, %v", n, err)
+	}
+	t.Setenv("HORUS_SPEECH_CONCURRENCY", "3")
+	if n, err := SpeechConcurrency(); err != nil || n != 3 {
+		t.Errorf("SpeechConcurrency: %d, %v", n, err)
+	}
+	for _, v := range []string{"0", "-2", "two"} {
+		t.Setenv("HORUS_SPEECH_CONCURRENCY", v)
+		if _, err := SpeechConcurrency(); err == nil || !strings.Contains(err.Error(), "HORUS_SPEECH_CONCURRENCY must be a whole number of 1 or more") {
+			t.Errorf("SpeechConcurrency %q: %v", v, err)
+		}
+	}
+}

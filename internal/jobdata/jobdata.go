@@ -216,6 +216,13 @@ const (
 	BackendComfyUI = "comfyui"
 )
 
+// The tool and the backend of a speech job: the work queue jobs.speech. The
+// payload of a speech job is the JSON of speak.Plan.
+const (
+	ToolSpeech    = "generate_speech"
+	BackendSpeech = "speech"
+)
+
 // MessageVersion is the v of a Message and of an Event.
 const MessageVersion = 1
 
@@ -281,8 +288,13 @@ type Summary struct {
 	// MeanRunSeconds is the mean run time of the last 10 succeeded jobs, from
 	// started_at to finished_at. 0 when no job succeeded.
 	MeanRunSeconds float64 `json:"mean_run_seconds"`
-	RunningJobs    []Job   `json:"running_jobs"` // oldest start first
-	QueuedJobs     []Job   `json:"queued_jobs"`  // oldest first
-	Recent         []Job   `json:"recent"`       // the last 10 ended jobs, newest first
-	Worker         *Worker `json:"worker"`       // the newest worker row, or nil
+	// MeanRunByQueue gives, for each work queue, the mean run time in seconds
+	// of its last 10 succeeded jobs. A work queue with no succeeded job has
+	// no key. The estimated start of a queued job uses the value of its work
+	// queue.
+	MeanRunByQueue map[string]float64 `json:"mean_run_by_queue"`
+	RunningJobs    []Job              `json:"running_jobs"` // oldest start first
+	QueuedJobs     []Job              `json:"queued_jobs"`  // oldest first
+	Recent         []Job              `json:"recent"`       // the last 10 ended jobs, newest first
+	Worker         *Worker            `json:"worker"`       // the newest worker row, or nil
 }

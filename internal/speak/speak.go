@@ -17,6 +17,11 @@
 //  6. Return the file, the length of the audio and the transcript. horus does
 //     not compare the transcript with the text: the caller does (ADR 0024).
 //
+// Check is steps 1 and 2, and gives a Plan. Run runs a plan: steps 3 to 6.
+// Speak is Check, then Run. In the stack, the API process calls Check and
+// puts the plan in the payload of a speech job, and horus worker calls Run
+// (ADR 0034, ADR 0048).
+//
 // The service declares the interface of the speech worker (Worker) and of the
 // programs of this machine (Programs). cmd/horus gives it the adapter
 // internal/speechworker and platform.Programs. A test gives it fakes.
@@ -198,26 +203,87 @@ func (s *Service) worker(p speechsetup.Place) (Worker, error) {
 	return w, nil
 }
 
-// Speak makes one speech file.
+// Plan is a request that passed the argument check (step 2): the text as the
+// caller wrote it, the voice after the default, the format and the absolute
+// path of the audio file. Check makes it, and Run runs it. The job queue keeps
+// it as the payload of a speech job (ADR 0034), so a new field needs a zero
+// value that keeps the old behaviour.
+type Plan struct {
+	Workflow string `json:"workflow"`
+	Text     string `json:"text"`
+	Voice    string `json:"voice"`
+	Format   string `json:"format"` // "wav" or "mp3"
+	// Path is the absolute path of the audio file. In the stack it is the
+	// container path.
+	Path string `json:"path"`
+	// Overwrite: Run replaces a file at Path. Without it, a file that is at
+	// Path when the run starts gives OUTPUT_EXISTS.
+	Overwrite bool `json:"overwrite"`
+}
+
+// Speak makes one speech file: Check, then Run.
 func (s *Service) Speak(ctx context.Context, r Request, o Options) (*Result, error) {
 	t0 := time.Now()
-	w, err := catalog.Get(r.Workflow)
+	w, p, err := checkRequest(r)
 	if err != nil {
 		return nil, err
+	}
+	return s.run(ctx, w, p, o, t0)
+}
+
+// Check checks the arguments against the manifest of the workflow (steps 1
+// and 2), and gives the plan of the run. It starts no speech worker and does
+// not look at the speech setup. The default output path is fixed here, so
+// that a later Run writes the same file.
+func (s *Service) Check(r Request) (Plan, error) {
+	_, p, err := checkRequest(r)
+	return p, err
+}
+
+// Run runs a plan that Check made: steps 3 to 6. A workflow that is gone gives
+// WORKFLOW_NOT_FOUND. When the context ends, or the time limit passes, before
+// the answer of the speech worker, Run leaves no file of this run at the path
+// of the plan: a file that was there before the run stays.
+func (s *Service) Run(ctx context.Context, p Plan, o Options) (*Result, error) {
+	t0 := time.Now()
+	w, err := catalog.Get(p.Workflow)
+	if err != nil {
+		return nil, err
+	}
+	return s.run(ctx, w, p, o, t0)
+}
+
+// checkRequest is steps 1 and 2: the workflow, its kind and the arguments.
+func checkRequest(r Request) (*catalog.Workflow, Plan, error) {
+	w, err := catalog.Get(r.Workflow)
+	if err != nil {
+		return nil, Plan{}, err
 	}
 	if k := w.Kind(); k != catalog.KindSpeech {
 		e := invalid(fmt.Sprintf("workflow %s is of the kind %s: generate_speech makes speech only", quote(w.Name), quote(k)),
 			map[string]any{"field": "workflow", "kind": k})
 		e.NextStep = fmt.Sprintf("Call generate_image with workflow=%s, or choose a workflow of the kind speech from list_workflows.", quote(w.Name))
-		return nil, e
+		return nil, Plan{}, e
 	}
 	c, err := check(w, r)
 	if err != nil {
-		return nil, err
+		return nil, Plan{}, err
 	}
+	return w, Plan{Workflow: w.Name, Text: r.Text, Voice: c.voice, Format: c.format, Path: c.path, Overwrite: r.Overwrite}, nil
+}
+
+// run is steps 3 to 6. t0 is the start of the call, for Result.Seconds.
+func (s *Service) run(ctx context.Context, w *catalog.Workflow, c Plan, o Options, t0 time.Time) (*Result, error) {
 	place := speechsetup.Here()
 	if err := s.installed(w, place); err != nil {
 		return nil, err
+	}
+	before, err := os.Stat(c.Path)
+	if err == nil && !c.Overwrite {
+		return nil, herr.New("OUTPUT_EXISTS", c.Path+" exists", map[string]any{"path": c.Path})
+	}
+	if err != nil {
+		before = nil
 	}
 	timeout := o.Timeout
 	if timeout == 0 {
@@ -249,7 +315,7 @@ func (s *Service) Speak(ctx context.Context, r Request, o Options) (*Result, err
 	}
 	done := make(chan answer, 1)
 	go func() {
-		sp, err := wk.Speak(cctx, Text{Text: r.Text, Voice: c.voice, Out: c.path, Format: c.format})
+		sp, err := wk.Speak(cctx, Text{Text: c.Text, Voice: c.Voice, Out: c.Path, Format: c.Format})
 		done <- answer{sp, err}
 	}()
 	tick := time.NewTicker(ReportInterval)
@@ -265,6 +331,11 @@ func (s *Service) Speak(ctx context.Context, r Request, o Options) (*Result, err
 		}
 	}
 	if a.err != nil {
+		if cctx.Err() != nil {
+			// The adapter ended the speech worker before its answer. The
+			// worker can have written the file and still read it back.
+			removeNew(c.Path, before)
+		}
 		switch {
 		case ctx.Err() != nil:
 			return nil, ctx.Err()
@@ -277,19 +348,19 @@ func (s *Service) Speak(ctx context.Context, r Request, o Options) (*Result, err
 		}
 		return nil, s.failed(w, a.err)
 	}
-	fi, err := os.Stat(c.path)
+	fi, err := os.Stat(c.Path)
 	if err != nil || !fi.Mode().IsRegular() {
-		e := herr.New("GENERATION_FAILED", "the speech worker answered, but no audio file is at "+c.path,
-			map[string]any{"workflow": w.Name, "path": c.path, "worker_message": "no file"})
+		e := herr.New("GENERATION_FAILED", "the speech worker answered, but no audio file is at "+c.Path,
+			map[string]any{"workflow": w.Name, "path": c.Path, "worker_message": "no file"})
 		e.NextStep = failedNextStep
 		return nil, e
 	}
 	return &Result{
 		Workflow:      w.Name,
-		Voice:         c.voice,
-		Path:          c.path,
+		Voice:         c.Voice,
+		Path:          c.Path,
 		Bytes:         fi.Size(),
-		Format:        c.format,
+		Format:        c.Format,
 		AudioSeconds:  a.sp.AudioSeconds,
 		Transcript:    a.sp.Transcript,
 		Seconds:       math.Round(time.Since(t0).Seconds()*10) / 10,
@@ -352,6 +423,19 @@ func (s *Service) installed(w *catalog.Workflow, p speechsetup.Place) error {
 
 func installNextStep(w *catalog.Workflow) string {
 	return fmt.Sprintf("Call install_workflow with workflow=%s, then call generate_speech again.", quote(w.Name))
+}
+
+// removeNew removes the file at path and its file .part, unless the file is
+// the file before: the file that was at path when the run started (nil: no
+// file). A run that ended before the answer of the speech worker then leaves
+// no file of its own.
+func removeNew(path string, before os.FileInfo) {
+	_ = os.Remove(path + ".part")
+	now, err := os.Stat(path)
+	if err != nil || before != nil && os.SameFile(before, now) {
+		return
+	}
+	_ = os.Remove(path)
 }
 
 // fileSize gives the size of the file at path, or -1 when no file is there.

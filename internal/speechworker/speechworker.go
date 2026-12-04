@@ -336,20 +336,40 @@ func (w *Worker) start(ctx context.Context) (*process, error) {
 	}
 }
 
+// scriptMu makes the writes of the worker file of this process one at a
+// time: the speech slots of horus worker start their workers at the same
+// time, and Windows refuses a rename onto a file that another rename
+// replaces.
+var scriptMu sync.Mutex
+
 // writeScript writes the worker file to path, when the file there is not
-// the same.
+// the same. It writes a temporary file of its own and renames it, so Python
+// never reads a half-written file.
 func writeScript(path string) error {
+	scriptMu.Lock()
+	defer scriptMu.Unlock()
 	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, script) {
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("write the speech worker file: %w", err)
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, script, 0o644); err != nil {
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	if err != nil {
 		return fmt.Errorf("write the speech worker file: %w", err)
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	tmp := f.Name()
+	_, err = f.Write(script)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chmod(tmp, 0o644)
+	}
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
 		os.Remove(tmp)
 		return fmt.Errorf("write the speech worker file: %w", err)
 	}

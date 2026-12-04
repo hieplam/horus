@@ -245,15 +245,18 @@ func (s *Store) Touch(ctx context.Context, id string) error {
 	return err
 }
 
-// Position gives the place of a queued job among the queued jobs, oldest
-// first, and the count of queued jobs. pos is 0 when the job is not queued.
+// Position gives the place of a queued job among the queued jobs of its work
+// queue, oldest first, and the count of the queued jobs of that work queue.
+// pos is 0 when the job is not queued.
 func (s *Store) Position(ctx context.Context, id string) (pos, total int, err error) {
 	var state *string
 	err = s.db.pool.QueryRow(ctx, `SELECT
     (SELECT state FROM horus.jobs WHERE id = $1),
-    (SELECT count(*) FROM horus.jobs WHERE state = 'queued'),
     (SELECT count(*) FROM horus.jobs q JOIN horus.jobs me ON me.id = $1
-        WHERE me.state = 'queued' AND q.state = 'queued' AND (q.created_at, q.id) <= (me.created_at, me.id))`,
+        WHERE q.state = 'queued' AND q.work_queue IS NOT DISTINCT FROM me.work_queue),
+    (SELECT count(*) FROM horus.jobs q JOIN horus.jobs me ON me.id = $1
+        WHERE me.state = 'queued' AND q.state = 'queued' AND q.work_queue IS NOT DISTINCT FROM me.work_queue
+        AND (q.created_at, q.id) <= (me.created_at, me.id))`,
 		id).Scan(&state, &total, &pos)
 	if notUUID(err) || err == nil && state == nil {
 		return 0, 0, jobdata.ErrNotFound
@@ -351,6 +354,23 @@ WHERE state IN ('succeeded', 'failed') AND finished_at >= $1 GROUP BY 1`, today)
     SELECT finished_at, started_at FROM horus.jobs WHERE state = 'succeeded'
     ORDER BY finished_at DESC LIMIT 10) AS last`).Scan(&sum.MeanRunSeconds)
 		if err != nil {
+			return err
+		}
+		rows, err = tx.Query(ctx, `SELECT queue, avg(extract(epoch FROM finished_at - started_at))::float8 FROM (
+    SELECT coalesce(work_queue, '') AS queue, finished_at, started_at,
+        row_number() OVER (PARTITION BY work_queue ORDER BY finished_at DESC) AS n
+    FROM horus.jobs WHERE state = 'succeeded') AS last
+WHERE n <= 10 GROUP BY queue`)
+		if err != nil {
+			return err
+		}
+		sum.MeanRunByQueue = map[string]float64{}
+		var queue string
+		var mean float64
+		if _, err := pgx.ForEachRow(rows, []any{&queue, &mean}, func() error {
+			sum.MeanRunByQueue[queue] = mean
+			return nil
+		}); err != nil {
 			return err
 		}
 		lists := []struct {

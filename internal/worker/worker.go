@@ -1,11 +1,17 @@
 // Package worker is the handler of horus worker: the loop of the one worker
-// of the job queue. It joins the services internal/jobs and
-// internal/generate. It takes the deliveries of the work queue jobs.comfyui
-// into its slots, and runs the plan of each job (generate.Check made it in
-// the API process) with generate.Run.
+// of the job queue. It joins the services internal/jobs, internal/generate
+// and internal/speak. It takes the deliveries of the work queue jobs.comfyui
+// into its image slots, and runs the plan of each image job (generate.Check
+// made it in the API process) with generate.Run. It takes the deliveries of
+// the work queue jobs.speech into its speech slots, and runs the plan of each
+// speech job (speak.Check made it) with speak.Run (ADR 0048).
 //
-//	slots      HORUS_WORKER_CONCURRENCY: the jobs that run at the same time, and the prefetch of Consume
-//	gate       no delivery starts while ComfyUI does not answer, or while the worker has no worker lock; the queued jobs keep their place
+//	slots      HORUS_WORKER_CONCURRENCY: the image jobs that run at the same time, and the prefetch of their Consume
+//	speech     HORUS_SPEECH_CONCURRENCY: the speech jobs that run at the same time, and the prefetch of their Consume.
+//	           Each speech slot has its own speech worker: it starts at the first job of the slot and runs
+//	           until the worker stops. An image job and a speech job run at the same time
+//	gate       no image job starts while ComfyUI does not answer, and no job starts while the worker has no
+//	           worker lock; the queued jobs keep their place
 //	consumer   jobs.Service.Handle: a run only after the move from queued to running (the idempotent consumer)
 //	cancel     a cancel request of a running job ends its run (jobs.Service.Handle): the event, and the job store every 5 s
 //	heartbeat  every 5 s: a check of the worker lock, then the row of this worker in horus.workers
@@ -38,6 +44,7 @@ import (
 	"github.com/hieplam/horus/internal/herr"
 	"github.com/hieplam/horus/internal/jobdata"
 	"github.com/hieplam/horus/internal/jobs"
+	"github.com/hieplam/horus/internal/speak"
 )
 
 // The backend and the tool of the jobs that this worker runs.
@@ -70,8 +77,16 @@ type Config struct {
 	Host    string
 	PID     int
 	Version string
-	// Slots is HORUS_WORKER_CONCURRENCY. Default 1.
+	// Slots is HORUS_WORKER_CONCURRENCY: the image jobs of jobs.comfyui that
+	// run at the same time. Default 1.
 	Slots int
+	// SpeechSlots is HORUS_SPEECH_CONCURRENCY: the speech jobs of jobs.speech
+	// that run at the same time. Default 1.
+	SpeechSlots int
+	// Speech makes the speak service of one speech slot: each slot has its
+	// own speech worker. Run calls it one time for each slot. nil: the worker
+	// consumes no speech job.
+	Speech func() *speak.Service
 	// Retention is HORUS_JOB_RETENTION_DAYS as a duration. Default 30 days.
 	Retention time.Duration
 	// Heartbeat is how often the worker checks its worker lock and writes its
@@ -95,6 +110,9 @@ type Config struct {
 func (c Config) withDefaults() Config {
 	if c.Slots <= 0 {
 		c.Slots = DefaultSlots
+	}
+	if c.SpeechSlots <= 0 {
+		c.SpeechSlots = DefaultSlots
 	}
 	if c.Retention <= 0 {
 		c.Retention = DefaultRetention
@@ -141,6 +159,8 @@ type loop struct {
 	cfg  Config
 	jobs *jobs.Service
 	gen  *generate.Service
+	// speech holds the speech slots, or nil when Config.Speech is nil.
+	speech *speechSlots
 
 	// rowMu guards row: the heartbeat reads it while the jobs change
 	// LoadedResourceKey.
@@ -168,7 +188,9 @@ func (l *loop) logf(format string, args ...any) {
 
 // Run is the loop of horus worker. It takes the worker lock, writes the
 // heartbeat, sweeps, deletes the old jobs, and consumes the work queue
-// jobs.comfyui until ctx ends. Then it returns nil. A worker lock that another
+// jobs.comfyui, and jobs.speech when Config.Speech is set, until ctx ends.
+// Then it ends the speech worker of each speech slot, and returns nil. A
+// worker lock that another
 // worker holds gives a *LockedError at once. At each heartbeat, Run checks the
 // lock, and takes it again when its session ended (keepLock). When another
 // worker took the lock in that time, Run stops its jobs and gives a
@@ -191,6 +213,9 @@ func Run(ctx context.Context, cfg Config, j *jobs.Service, g *generate.Service) 
 		return err
 	}
 	l.logf("started: id %s, %d slots, work queue %s", cfg.ID, cfg.Slots, jobs.WorkQueue(Backend))
+	if cfg.Speech != nil {
+		l.logf("speech: %d speech slots, work queue %s", cfg.SpeechSlots, jobs.WorkQueue(jobdata.BackendSpeech))
+	}
 	l.sweep(ctx)
 	l.deleteOld(ctx)
 
@@ -219,14 +244,27 @@ func Run(ctx context.Context, cfg Config, j *jobs.Service, g *generate.Service) 
 	every(cfg.Sweep, l.sweep)
 	every(cfg.DeleteEvery, l.deleteOld)
 
-	err = j.Consume(rctx, jobs.Consumer{
+	consumers := []jobs.Consumer{{
 		WorkerID: cfg.ID,
 		Queue:    jobs.WorkQueue(Backend),
 		Slots:    cfg.Slots,
 		Run:      l.run,
 		Ready:    l.ready,
 		Done:     l.done,
-	})
+	}}
+	if cfg.Speech != nil {
+		l.speech = newSpeechSlots(cfg.SpeechSlots, cfg.Speech)
+		defer l.speech.close()
+		consumers = append(consumers, jobs.Consumer{
+			WorkerID: cfg.ID,
+			Queue:    jobs.WorkQueue(jobdata.BackendSpeech),
+			Slots:    cfg.SpeechSlots,
+			Run:      l.runSpeech,
+			Ready:    l.holdsLock,
+			Done:     l.done,
+		})
+	}
+	err = consumeAll(rctx, j, consumers)
 	stop()
 	wg.Wait()
 	var le *LockedError
@@ -389,6 +427,140 @@ func (l *loop) ready(ctx context.Context) error {
 		case <-time.After(l.cfg.ComfyPoll):
 		}
 	}
+}
+
+// holdsLock is the gate of the speech jobs: it returns when this worker holds
+// the worker lock, or with the error of ctx. The speech worker runs in the
+// process of the worker, so ComfyUI does not hold a speech job.
+func (l *loop) holdsLock(ctx context.Context) error {
+	for l.noLock.Load() {
+		if l.lockWait.CompareAndSwap(false, true) {
+			l.logf("a delivery waits until the worker holds the worker lock again")
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(l.cfg.ComfyPoll):
+		}
+	}
+	return nil
+}
+
+// consumeAll runs one consumer for each work queue until ctx ends. When a
+// consumer ends with an error first, consumeAll stops the other consumers and
+// gives that error.
+func consumeAll(ctx context.Context, j *jobs.Service, cs []jobs.Consumer) error {
+	cctx, end := context.WithCancel(ctx)
+	defer end()
+	errs := make(chan error, len(cs))
+	for _, c := range cs {
+		go func() { errs <- j.Consume(cctx, c) }()
+	}
+	var first error
+	for range cs {
+		if err := <-errs; first == nil {
+			first = err
+		}
+		end()
+	}
+	return first
+}
+
+// speechSlots are the speech slots of the worker. Each slot is a speak service
+// with its own speech worker: the service starts the speech worker at the
+// first job of the slot and keeps it for the next jobs. A run takes a free
+// slot and gives it back at its end. The slot that ended a job last is taken
+// first, so one job at a time keeps one speech worker busy and starts no
+// second one.
+type speechSlots struct {
+	tokens chan struct{} // one token for each free slot
+	mu     sync.Mutex
+	free   []*speak.Service // the free slots: the last one ended a job last
+	all    []*speak.Service
+}
+
+func newSpeechSlots(n int, newSlot func() *speak.Service) *speechSlots {
+	s := &speechSlots{tokens: make(chan struct{}, n)}
+	for range n {
+		sp := newSlot()
+		s.all = append(s.all, sp)
+		s.free = append(s.free, sp)
+		s.tokens <- struct{}{}
+	}
+	return s
+}
+
+// take gives a free slot, and waits for one, or gives the error of ctx.
+func (s *speechSlots) take(ctx context.Context) (*speak.Service, error) {
+	select {
+	case <-s.tokens:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sp := s.free[len(s.free)-1]
+	s.free = s.free[:len(s.free)-1]
+	return sp, nil
+}
+
+// put gives the slot back.
+func (s *speechSlots) put(sp *speak.Service) {
+	s.mu.Lock()
+	s.free = append(s.free, sp)
+	s.mu.Unlock()
+	s.tokens <- struct{}{}
+}
+
+// close ends the speech worker of each slot. Run calls it after each
+// consumer ended, so no job runs.
+func (s *speechSlots) close() {
+	for _, sp := range s.all {
+		_ = sp.Close()
+	}
+}
+
+// runSpeech runs one speech job: the plan of its payload, in a free speech
+// slot (speak.Service.Run). The progress reports of the speak service go to
+// the job row. HORUS_GENERATE_TIMEOUT limits the run. When the run ends before
+// the answer of the speech worker (a cancel, the time limit), the speak
+// service leaves no file of the run at the path of the plan.
+func (l *loop) runSpeech(ctx context.Context, j jobdata.Job, progress func(jobdata.Progress)) (json.RawMessage, error) {
+	if j.Tool != jobdata.ToolSpeech {
+		return nil, herr.New("INTERNAL", "the worker has no speech run for the tool "+j.Tool, map[string]any{"job_id": j.ID, "tool": j.Tool})
+	}
+	var p speak.Plan
+	if err := json.Unmarshal(j.Payload, &p); err != nil || p.Workflow == "" || p.Path == "" {
+		return nil, herr.New("INTERNAL", "the payload of the job is not a plan of generate_speech", map[string]any{"job_id": j.ID})
+	}
+	sp, err := l.speech.take(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer l.speech.put(sp)
+	res, err := sp.Run(ctx, p, speak.Options{
+		Report: func(_ context.Context, value, total float64, message string) {
+			progress(jobdata.Progress{Value: value, Total: total, Message: message})
+		},
+	})
+	if err != nil {
+		return nil, notInstalledInStack(err)
+	}
+	return json.Marshal(res)
+}
+
+// notInstalledInStack gives the error of a speech job whose speech setup
+// misses parts (the speech venv, a program or a model file):
+// BACKEND_NOT_INSTALLED, as for an image in the stack, so that the caller
+// gets install_workflow in next_step and the user does the setup (the spec
+// of speech in the stack). The message and the details stay. Each other
+// error keeps its code.
+func notInstalledInStack(err error) error {
+	var he *herr.Error
+	if !errors.As(err, &he) || he.Code != "WORKFLOW_NOT_INSTALLED" {
+		return err
+	}
+	return herr.New("BACKEND_NOT_INSTALLED", he.Message, he.Details)
 }
 
 // run runs one job: the plan of its payload, on ComfyUI.

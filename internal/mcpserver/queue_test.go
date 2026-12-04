@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -499,8 +500,9 @@ func TestQueueCallerAndResourceKey(t *testing.T) {
 	callAs(connectAs(v1, &mcp.Implementation{Name: "claude-code", Title: "Claude Code", Version: "2"}, &mcp.Root{URI: "file:///C:/work/horus"}), "a.png")
 	callAs(connectAs(v1, &mcp.Implementation{Name: "codex", Version: "1"}, &mcp.Root{URI: "file:///work/blog/"}, &mcp.Root{URI: "file:///work/other"}), "b.png")
 	callAs(connectAs(v1, &mcp.Implementation{Name: "plain", Version: "1"}), "c.png")
-	// Protocol version 2026-07-28: the server cannot ask for roots in a request.
-	callAs(connectAs("", &mcp.Implementation{Name: "newest", Version: "1"}, &mcp.Root{URI: "file:///x/lost"}), "d.png")
+	// Protocol version 2026-07-28: the server asks for the roots in the result
+	// of the call, and the client calls again with its roots.
+	callAs(connectAs("", &mcp.Implementation{Name: "newest", Version: "1"}, &mcp.Root{URI: "file:///x/found"}), "d.png")
 
 	got := map[string]bool{}
 	for _, j := range e.jobsOf(t) {
@@ -509,13 +511,90 @@ func TestQueueCallerAndResourceKey(t *testing.T) {
 			t.Errorf("resource_key %q of the job of %q is not 64 hex characters", j.ResourceKey, j.Caller)
 		}
 	}
-	for _, want := range []string{"Claude Code · folder horus", "codex · folder blog", "plain", "newest"} {
+	for _, want := range []string{"Claude Code · folder horus", "codex · folder blog", "plain", "newest · folder found"} {
 		if !got[want] {
 			t.Errorf("no job with the caller %q: callers %v", want, got)
 		}
 	}
 	if len(got) != 4 {
 		t.Errorf("callers %v, want 4 different texts", got)
+	}
+}
+
+// TestQueueCallerAsksRootsInTheResult: a client on the protocol version
+// 2026-07-28 with the capability roots (Claude Code over stdio) gets an input
+// request roots/list as the result of its first generate_image, and no job
+// exists. Its next call with the roots makes the job with the folder. A third
+// call of the session gets no input request. A client on 2026-07-28 without
+// the capability roots gets no input request: its caller is the name only.
+func TestQueueCallerAsksRootsInTheResult(t *testing.T) {
+	e := newStackEnv(t, jobs.Config{DefaultRun: 4 * time.Minute})
+	e.worker(t, nil)
+	ctx := context.Background()
+	// connectAs connects a client on 2026-07-28 that does not answer an input
+	// request by itself, so that the test sees each step.
+	connectAs := func(impl *mcp.Implementation, caps *mcp.ClientCapabilities) *mcp.ClientSession {
+		st, ct := mcp.NewInMemoryTransports()
+		ss, err := e.server.Connect(ctx, st, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = ss.Close() })
+		c := mcp.NewClient(impl, &mcp.ClientOptions{Capabilities: caps, MultiRoundTrip: &mcp.MultiRoundTripOptions{Disabled: true}})
+		cs, err := c.Connect(ctx, ct, &mcp.ClientSessionOptions{ProtocolVersion: "2026-07-28"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = cs.Close() })
+		return cs
+	}
+	params := func(out string) *mcp.CallToolParams {
+		return &mcp.CallToolParams{Name: "generate_image", Arguments: map[string]any{
+			"workflow": "it-illustration", "subject": testSubject, "seed": 1, "out_path": hostShared + `\` + out}}
+	}
+	callOK := func(cs *mcp.ClientSession, p *mcp.CallToolParams) {
+		t.Helper()
+		res, err := cs.CallTool(ctx, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.NeedsInput() {
+			t.Fatalf("the call got an input request again: %v", res.InputRequests)
+		}
+		if env := envelopeOf(t, res); env["ok"] != true {
+			t.Fatalf("envelope %v", env)
+		}
+	}
+
+	cs := connectAs(&mcp.Implementation{Name: "claude-code", Title: "Claude Code", Version: "2"}, nil)
+	first, err := cs.CallTool(ctx, params("a.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !first.NeedsInput() {
+		t.Fatalf("the first call got no input request roots/list: content %v, jobs %v", first.Content, len(e.jobsOf(t)))
+	}
+	if _, ok := first.InputRequests["roots"].(*mcp.ListRootsParams); !ok || len(first.InputRequests) != 1 {
+		t.Fatalf("input requests %v, want only roots: roots/list", first.InputRequests)
+	}
+	if n := len(e.jobsOf(t)); n != 0 {
+		t.Fatalf("the call that asks for the roots made %d jobs, want 0", n)
+	}
+	again := params("a.png")
+	again.InputResponses = mcp.InputResponseMap{"roots": &mcp.ListRootsResult{Roots: []*mcp.Root{{URI: "file:///C:/work/x"}}}}
+	again.RequestState = first.RequestState
+	callOK(cs, again)
+	callOK(cs, params("b.png"))
+
+	callOK(connectAs(&mcp.Implementation{Name: "bare", Version: "1"}, &mcp.ClientCapabilities{}), params("c.png"))
+
+	var callers []string
+	for _, j := range e.jobsOf(t) {
+		callers = append(callers, j.Caller)
+	}
+	slices.Sort(callers)
+	if want := []string{"Claude Code · folder x", "Claude Code · folder x", "bare"}; !slices.Equal(callers, want) {
+		t.Errorf("callers %q, want %q", callers, want)
 	}
 }
 

@@ -309,7 +309,8 @@ func stackImages() *generate.Service { return generate.New(comfy.New(""), noStar
 // Its model files are only in HORUS_MODELS_DIR, the folder of horus-api where
 // horus stack-mounts mounts the host folder that ComfyUI reads. ComfyUI runs
 // on the host (hostComfyUI), so a plan has no ComfyUI step and no system
-// package step: only model files. The check of the model files asks the
+// package step: only model files. A speech workflow has only its model files in
+// the speech models folder (SpeechModelsOnly). The check of the model files asks the
 // ComfyUI of HORUS_COMFYUI_URL.
 func stackSetup() *provision.Service { return stackSetupFor(seams{}) }
 
@@ -317,7 +318,7 @@ func stackSetup() *provision.Service { return stackSetupFor(seams{}) }
 // s.download.
 func stackSetupFor(s seams) *provision.Service {
 	files := &modelfiles.Store{OnlyModelsDir: true}
-	return provision.New(files, downloader{s.download}, comfy.New(""), hostComfyUI{}, "")
+	return provision.New(files, downloader{s.download}, comfy.New(""), hostComfyUI{}, "").SpeechModelsOnly()
 }
 
 // hostComfyUI is the ComfyUI install of the setup service of the stack. The

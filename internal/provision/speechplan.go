@@ -67,7 +67,9 @@ func (s *Service) speechPlan(req Request, dir string) (Plan, error) {
 			pl.Files = append(pl.Files, FileState{Role: sp.file.Role, File: sp.part.Name, Path: sp.part.Path, Bytes: sp.part.Bytes, Present: sp.found})
 		}
 	}
-	if s.sys.Programs != nil {
+	if s.speechFilesOnly {
+		sf.HasPython, sf.VenvReady = true, true // the plan has no venv step and no package step
+	} else if s.sys.Programs != nil {
 		sf.FFmpegPath, sf.FFprobePath = s.lookPath("ffmpeg"), s.lookPath("ffprobe")
 		if pkg := s.sys.Speech.Python; pkg != nil {
 			sf.Python = pkg

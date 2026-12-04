@@ -61,6 +61,9 @@ func (s *Service) speechParts(name, dir string) ([]speechPart, error) {
 	out := make([]speechPart, 0, len(parts))
 	next := 0
 	for _, p := range parts {
+		if s.speechFilesOnly && p.Kind != speechsetup.KindModelFile {
+			continue
+		}
 		sp := speechPart{part: p, size: -1}
 		switch p.Kind {
 		case speechsetup.KindVenv:

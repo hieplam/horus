@@ -116,12 +116,26 @@ type Service struct {
 	serverURL string
 	sys       System          // the programs and the needs of the backend (WithSystem)
 	un        UninstallSystem // the ComfyUI install, the OS and the programs of horus uninstall (WithUninstall)
+	// speechFilesOnly: a speech workflow has only its model files as parts: no
+	// speech venv and no program (SpeechModelsOnly).
+	speechFilesOnly bool
 }
 
 // New makes the service. serverURL is the address of comfy, for the text of
 // a check that gets no answer; "" means the HORUS_COMFYUI_URL setting.
 func New(files ModelFiles, dl Downloader, comfy ComfyUI, backend Backend, serverURL string) *Service {
 	return &Service{files: files, dl: dl, comfy: comfy, backend: backend, serverURL: serverURL}
+}
+
+// SpeechModelsOnly makes the service treat the parts of a speech workflow as
+// its model files only, in the speech models folder. The speech venv and the
+// programs ffmpeg and ffprobe are not parts, and the plan has no step for
+// them. horus-api in the stack uses it (ADR 0047): the worker image holds the
+// venv and FFmpeg, and horus-api only lists, installs and removes the model
+// files. It returns the service.
+func (s *Service) SpeechModelsOnly() *Service {
+	s.speechFilesOnly = true
+	return s
 }
 
 func (s *Service) server() string {

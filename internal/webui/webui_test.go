@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/hieplam/horus/internal/brokertest"
+	"github.com/hieplam/horus/internal/generate"
 	"github.com/hieplam/horus/internal/jobdata"
 	"github.com/hieplam/horus/internal/jobs"
 	"github.com/hieplam/horus/internal/provision"
@@ -439,5 +440,61 @@ func TestFormats(t *testing.T) {
 	}
 	if got := Ports(18190, "127.0.0.1:18191"); !slices.Equal(got, []int{18190, 18191}) {
 		t.Errorf("Ports: %v", got)
+	}
+}
+
+// TestRunningPanelShortIDAndSubject: two running jobs of the same minute have
+// ids with the same first 8 characters, so the panel Running shows the last 8
+// characters (the random part of the UUIDv7), and each short id is a part of
+// its own job id. The subject of 900 characters takes one line (class subj
+// without the class full), and its hover text holds the whole subject.
+func TestRunningPanelShortIDAndSubject(t *testing.T) {
+	f := uifixture.Reference(at)
+	var run jobdata.Job
+	for _, j := range f.Jobs {
+		if j.State == jobdata.Running {
+			run = j
+		}
+	}
+	long := strings.Repeat("a flat vector illustration of a queue, ", 24)[:900]
+	var p generate.Plan
+	if err := json.Unmarshal(run.Payload, &p); err != nil {
+		t.Fatal(err)
+	}
+	p.Subject = long
+	run.Payload, _ = json.Marshal(p)
+	second := run
+	second.ID = run.ID[:24] + "ffffffffffff"
+	if run.ID[:8] != second.ID[:8] || run.ID[len(run.ID)-8:] == second.ID[len(second.ID)-8:] {
+		t.Fatalf("bad ids %s %s", run.ID, second.ID)
+	}
+	for i := range f.Jobs {
+		if f.Jobs[i].ID == run.ID {
+			f.Jobs[i] = run
+		}
+	}
+	f.Jobs = append(f.Jobs, second)
+
+	_, html := send(t, handlerFor(t, f, report()), "GET", "127.0.0.1:8190", "/"+viewer)
+	panel := partOf(html, "panel-running")
+	var shorts []string
+	for _, j := range []jobdata.Job{run, second} {
+		short := j.ID[len(j.ID)-8:]
+		shorts = append(shorts, short)
+		if !strings.Contains(panel, "job "+short) {
+			t.Errorf("the panel Running has no short id %q for job %s", short, j.ID)
+		}
+		if !strings.Contains(panel, `title="`+j.ID+`"`) {
+			t.Errorf("the short id of job %s has no hover text with the whole id", j.ID)
+		}
+	}
+	if shorts[0] == shorts[1] {
+		t.Errorf("the two short ids are equal: %s", shorts[0])
+	}
+	if strings.Contains(panel, `class="subj full"`) {
+		t.Error("the subject in the panel Running takes many lines (class full)")
+	}
+	if !strings.Contains(panel, `class="subj" style="max-width:none" title="`+long+`"`) {
+		t.Error("the subject in the panel Running has no hover text with the whole subject")
 	}
 }

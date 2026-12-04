@@ -79,7 +79,6 @@ th { font-weight: 600; font-size: 12.5px; color: var(--fg-2); background: var(--
 tr:last-child td { border-bottom: none; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 .subj { color: var(--fg-2); max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.subj.full { max-width: none; white-space: normal; }
 .kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; font-size: 13px; margin: 0; }
 .kv dt { color: var(--fg-2); } .kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .empty { font-size: 13px; color: var(--muted); margin: 0; }
@@ -112,8 +111,8 @@ tr:last-child td { border-bottom: none; }
         <h4>Running <span>{{.SlotText}}</span></h4>
         {{- range .RunningJobs}}
         <div class="run-job" data-job="{{.ID}}">
-          <div class="meta"><b>{{.Workflow}}</b><span class="mono">{{.Meta}}</span></div>
-          <div class="subj full">{{.Subject}}</div>
+          <div class="meta"><b>{{.Workflow}}</b><span class="mono"><span title="{{.ID}}">job {{.ShortID}}</span>{{if .Caller}} · {{.Caller}}{{end}}</span></div>
+          <div class="subj" style="max-width:none" title="{{.Subject}}">{{.Subject}}</div>
           <div class="bar-outer" title="{{.BarTitle}}"><div class="bar-inner" style="width:{{.Percent}}"></div></div>
           <div class="meta"><span>{{.Line}}</span><span>{{.Limit}}</span></div>
         </div>

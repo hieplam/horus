@@ -850,13 +850,16 @@ listener only on a home network that you trust. To close it, remove the line
    agent sends `GET download_url` with the header
    `Authorization: Bearer <HORUS_API_TOKEN>`, and writes the answer to a file
    of this device. The descriptions of the tool tell the agent to do this. With
-   `curl`, the token comes from standard input, so it is not on the command
-   line. For an audio file, write `speech.wav` (or the end of `path`) in place of
-   `cover.png`:
+   `curl`, the option `--variable %HORUS_API_TOKEN` reads the token from the
+   environment, so the token is not on the command line. The command has no
+   pipe and no shell variable, so Claude Code runs it with the permission rule
+   `Bash(curl:*)` only. It needs curl 8.3 or later: `curl --version` shows the
+   version. For an audio file, write `speech.wav` (or the end of `path`) in
+   place of `cover.png`:
 
    ```
    # macOS (Terminal)
-   printf 'Authorization: Bearer %s\n' "$HORUS_API_TOKEN" | curl -sf -H @- -o cover.png "<download_url>"
+   curl -sf --variable %HORUS_API_TOKEN --expand-header "Authorization: Bearer {{HORUS_API_TOKEN}}" -o cover.png "<download_url>"
    # Windows (PowerShell)
    Invoke-WebRequest -Uri "<download_url>" -Headers @{ Authorization = "Bearer $env:HORUS_API_TOKEN" } -OutFile cover.png
    ```

@@ -864,8 +864,9 @@ request, for example with `curl` in a shell. The token comes from the environmen
 never from a command line:
 
 ```sh
-# macOS or Linux: the header comes from standard input, so the token is not on the command line.
-printf 'Authorization: Bearer %s\n' "$HORUS_API_TOKEN" | curl -sf -H @- -o cover.png "<download_url>"
+# macOS or Linux, curl 8.3 or later: curl reads the token from the environment, so the token
+# is not on the command line. Claude Code runs it with the permission rule Bash(curl:*) only.
+curl -sf --variable %HORUS_API_TOKEN --expand-header "Authorization: Bearer {{HORUS_API_TOKEN}}" -o cover.png "<download_url>"
 ```
 
 ```powershell

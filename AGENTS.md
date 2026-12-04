@@ -122,9 +122,9 @@ cmd/horus/                        wiring: main.go (the command table) and wiring
 internal/cli/                     handler: one file for each command group (flags in, text out)
 internal/mcpserver/               handler: the 6 MCP tools, the envelope, the progress notifications, the readiness of the stack (the 4 checks) and the NOT_READY gate, and /mcp over Streamable HTTP (http.go)
 internal/webui/                   handler: the HTTP routes of horus api that are not MCP: the Horus UI (the page with go:embed, /api/summary, /api/events), /readyz and /livez; webui/uifixture holds the two fixtures of the page
-internal/worker/                  handler: the loop of horus worker: the slots, the gate of ComfyUI, the heartbeat, the worker lock, the sweep, the deletion of old jobs
+internal/worker/                  handler: the loop of horus worker: the image slots and the speech slots (each speech slot has its own speech worker), the gate of ComfyUI, the heartbeat, the worker lock, the sweep, the deletion of old jobs
 internal/generate/                service: make one image
-internal/speak/                   service: make one speech file (the checks of generate_speech, the speech worker of horus mcp)
+internal/speak/                   service: make one speech file (the checks of generate_speech and the plan of a speech job, the speech worker)
 internal/provision/               service: set up a machine (backend, model files, comfy-mcp and `horus comfy-mcp`, register, the plan of `horus setup`, the plan of `horus uninstall`)
 internal/doctor/                  service: the checks of `horus doctor`
 internal/devtools/                service: new-workflow and sync-workflows

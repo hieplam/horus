@@ -537,7 +537,8 @@ Each setting is an environment variable or a line in `.env`. The environment win
 | `HORUS_WORKFLOWS_DIR` | `workflows` in this repo, else the copy of the built-in workflows | Another workflows folder (tests use it). It replaces the built-in workflows. `horus workflow`, `horus setup` and `horus doctor -workflow` also use it. |
 | `HORUS_LOG_FILE` | none | Also write the server log to this file. Each call logs its tool name and its `progressToken`. |
 | `HORUS_DATABASE_URL` | none | The Postgres database of the job queue: the job store and the broker. [`horus worker`](#the-worker) and `horus api` need it. With it, `horus mcp` runs as in the stack: it serves only when horus is ready. The password can come from `PGPASSWORD`, so the URL needs none. horus never writes the password to a log. |
-| `HORUS_WORKER_CONCURRENCY` | `1` | The slots of `horus worker`: the count of jobs that it runs at the same time. |
+| `HORUS_WORKER_CONCURRENCY` | `1` | The image slots of `horus worker`: the count of image jobs (the work queue `jobs.comfyui`) that it runs at the same time. |
+| `HORUS_SPEECH_CONCURRENCY` | `1` | The speech slots of `horus worker`: the count of speech jobs (the work queue `jobs.speech`) that it runs at the same time. Each speech slot has its own speech worker, of about 2 GB of memory. An image job and a speech job run at the same time ([the speech jobs](#the-speech-jobs)). |
 | `HORUS_JOB_RETENTION_DAYS` | `30` | `horus worker` deletes a job and its events this many days after the job ended. |
 | `HORUS_API_PORT` | `8190` | The port of `horus api` on 127.0.0.1: [`/mcp`](#mcp-over-http-mcp), the [Horus UI](#the-horus-ui), `/readyz` and `/livez`. In the stack, `horus api` listens on this port in the container, and `compose.yaml` publishes the same port only on 127.0.0.1 of the host. `/mcp` and the Horus UI answer only to a `Host` header with this port. |
 | `HORUS_API_TOKEN` | none | The bearer token of [`/mcp`](#mcp-over-http-mcp). Put it in the `.env` of the stack: `compose.yaml` gives it only to `horus-api`. An agent over HTTP gets the same value in its environment. Without it, `/mcp` refuses each request. horus never writes it to a log, a URL or a command line. |
@@ -548,7 +549,7 @@ Each setting is an environment variable or a line in `.env`. The environment win
 | `HORUS_DB_PASSWORD` | none | Only for `docker compose`: the password of the database in `horus-db`. `compose.yaml` gives it to the containers as `PGPASSWORD`. |
 | `HORUS_QUEUE_MAX` | `20` | In the stack: the count of queued jobs at which a new call gets `QUEUE_FULL`. |
 | `HORUS_QUEUE_TIMEOUT` | `7200` | In the stack: the most seconds that a job waits in the queue. The deadline of a job is its insert time plus this time. A job after its deadline never starts. |
-| `HORUS_RUN_ESTIMATE` | `240` | In the stack: the seconds of one run that the estimated start of a queued job uses until a job succeeded. Then the mean run time of the last 10 succeeded jobs counts. |
+| `HORUS_RUN_ESTIMATE` | `240` | In the stack: the seconds of one run that the estimated start of a queued job uses until a job of its work queue succeeded. Then the mean run time of the last 10 succeeded jobs of that work queue counts. |
 | `HORUS_SHARED_DIRS` | the output folder of horus and `/shared/outputs` | The shared folders of the stack: pairs `<host folder>=<container folder>`, with `;` between two pairs, for example `C:\Users\you\Pictures\horus=/shared/pictures`. Each container folder is one folder under `/shared/`. `horus stack-mounts` reads it on the host. |
 | `HORUS_HOST_OS` | set by `horus stack-mounts` | In the stack: the system of the host (`windows`, `darwin` or `linux`). It gives the rules of a host path. |
 | `HORUS_MODELS_DIR` | `<HORUS_COMFYUI_DIR>/ComfyUI/models` on this machine; none in the stack | The folder of the model files, with one subfolder for each kind of file. On this machine, horus looks for a model file there first, and a new download goes there. For the stack, it is the host folder of the model files that ComfyUI reads: `horus stack-mounts` mounts it into `horus-api` at `/models` and sets `HORUS_MODELS_DIR=/models` there ([the model files in the stack](#the-model-files-in-the-stack)). |
@@ -564,9 +565,9 @@ process, so the token is in the memory of `horus mcp` while an install runs. The
 `horus worker` runs the jobs of the job queue (the spec
 [`2026-11-19-job-queue.md`](specs/2026-11-19-job-queue.md)). It is the main
 process of the container `horus-worker`. An API process checks the arguments
-of a call at once (`generate.Check`), writes the job to the job store and
-publishes one message. The worker takes the message and runs the job later
-(`generate.Run`).
+of a call at once (`generate.Check` for an image, `speak.Check` for speech),
+writes the job to the job store and publishes one message. The worker takes
+the message and runs the job later (`generate.Run` or `speak.Run`).
 
 Terms:
 
@@ -574,13 +575,15 @@ Terms:
 - **Broker:** the part that moves the messages to the worker. The Postgres broker uses the table `horus.messages`.
 - **Delivery:** the broker gives one message to the worker. The worker sends an ack when the job ends, and the broker deletes the message.
 - **Slot:** a place in the worker for one running job.
+- **Image job:** a job of `generate_image`, on the work queue `jobs.comfyui`.
+- **Speech job:** a job of `generate_speech`, on the work queue `jobs.speech`.
 
 | Part | What the worker does |
 |---|---|
-| Slots | It runs `HORUS_WORKER_CONCURRENCY` jobs at the same time. This count is also the prefetch: the broker gives at most that many deliveries without an ack. |
-| Gate | No delivery starts while ComfyUI does not answer at `HORUS_COMFYUI_URL`, or while the worker does not hold the worker lock. The queued jobs keep their place. The worker asks ComfyUI again every 2 s. It never starts ComfyUI. |
+| Slots | It has two counts of slots. It runs `HORUS_WORKER_CONCURRENCY` image jobs and `HORUS_SPEECH_CONCURRENCY` speech jobs at the same time, so a speech job does not wait for a running image job. Each count is also the prefetch of its work queue: the broker gives at most that many deliveries without an ack. |
+| Gate | No image job starts while ComfyUI does not answer at `HORUS_COMFYUI_URL`, and no job starts while the worker does not hold the worker lock. The queued jobs keep their place. The worker asks ComfyUI again every 2 s. It never starts ComfyUI. A speech job does not wait for ComfyUI. |
 | Idempotent consumer | A delivery runs only when the job store moves its job from `queued` to `running`. Else the worker sends the ack and does nothing. A second delivery of a job that runs on a worker that is gone ends the job with the error `WORKER_LOST`. |
-| Run | The worker saves `backend_job_id` (the id of the job in ComfyUI) before it waits. It writes the PNG as `<file>.part`, then renames it. `HORUS_GENERATE_TIMEOUT` counts from the start of the run. |
+| Run | For an image job, the worker saves `backend_job_id` (the id of the job in ComfyUI) before it waits. It writes the PNG as `<file>.part`, then renames it. For a speech job, the speech worker of the slot makes the audio file ([the speech jobs](#the-speech-jobs)). `HORUS_GENERATE_TIMEOUT` counts from the start of the run. |
 | Progress | The worker writes the progress of a running job to its job row every 10 s, and at each new [step of the sampler node](#the-step-of-a-running-job) that ComfyUI reports. With a step, the row holds the step and the total (`"value": 9, "total": 15`) and the text `rendering, step 9 of 15, 42 s`. Without a step, the total is 0. |
 | Heartbeat | Every 5 s, the worker checks its worker lock. Then the row of the worker in `horus.workers` gets a new `heartbeat_at`. A worker without the lock writes no heartbeat. |
 | Worker lock | Only one worker runs. A second `horus worker` prints the first one and exits with 1. The lock is a session lock in Postgres, so a restart of `horus-db` releases it. The worker finds this at its next heartbeat. Then it starts no new delivery, and it takes the lock again on a new session every 2 s. When another worker took the lock first, the worker stops its jobs and exits with 1. |
@@ -594,6 +597,47 @@ its standard output. Ctrl+C, or the signal SIGTERM of `docker stop`, stops it.
 A job that runs at the stop gets no ack, and the worker removes the job from
 ComfyUI. The broker then gives the message again, and the next worker ends the
 job with `WORKER_LOST`.
+
+### The speech jobs
+
+The worker runs each speech job in a speech slot
+([ADR 0048](adr/0048-speech-jobs-have-their-own-slots.md)). Each speech slot
+has its own speech worker: the Python process `worker.py` of the speech setup
+of `HORUS_SPEECH_DIR`, which holds the speech models in memory. The worker
+starts the speech worker of a slot at the first speech job of that slot, and
+keeps it for the next jobs until `horus worker` stops. A free slot whose
+speech worker runs takes the next job first, so one job at a time starts one
+speech worker only.
+
+The job row of a speech job:
+
+| Field | Value |
+|---|---|
+| `tool` | `generate_speech` |
+| `backend` | `speech` |
+| `work_queue` | `jobs.speech` |
+| `payload` | the JSON of `speak.Plan`, from `speak.Check` in the API process |
+| `result` | the JSON of `speak.Result`: the fields of the result of `generate_speech` on the host, with the container path in `path` |
+
+The payload of a speech job (`speak.Plan`):
+
+```json
+{"workflow": "vi-speech", "text": "Xin chào các bạn.", "voice": "Hải Đăng", "format": "wav",
+ "path": "/shared/outputs/vi-speech/20261204T101500Z-1a2b3c4d.wav", "overwrite": false}
+```
+
+- `text` is the text of the caller as written. `voice` is the voice after the default of the workflow. `format` is `wav` or `mp3`, from the end of `path`.
+- `path` is the absolute container path of the audio file. `speak.Check` fixes the default path, so the run writes the file that the check named.
+- `overwrite` false: a file at `path` at the start of the run gives `OUTPUT_EXISTS`. true: the run replaces the file.
+
+The run of a speech job is `speak.Run` with the plan:
+
+- It checks the speech setup of the container first: the Python of the speech venv, `ffmpeg`, `ffprobe` and each model file. A missing part gives `WORKFLOW_NOT_INSTALLED` with `details.missing`.
+- `HORUS_GENERATE_TIMEOUT` limits the run. Over the limit, the job fails with `GENERATION_TIMEOUT`, and the speech worker of the slot ends.
+- The progress of the speak service goes to the job row: `starting the speech worker: the first call loads the models (5 to 20 s)` or `making the speech file` at the start, then `making the speech file, 10 s` every 10 s.
+- An error of the speech worker keeps its code in the job row, for example `GENERATION_FAILED` with `details.worker_message`.
+- A cancel of a running speech job ends the speech worker of the slot, because it cannot stop a request half way. The job becomes `cancelled`, and no file of the run stays at `path`: a file that was there before the run stays. The next job of the slot starts a new speech worker.
+- `started_worker` in the result is true when the job started the speech worker of its slot.
 
 ## The stack and its readiness
 
@@ -896,7 +940,7 @@ sequenceDiagram
 
 - **The shared folders.** `HORUS_SHARED_DIRS` holds pairs `<host folder>=<container folder>`, with `;` between two pairs. Each container folder is one folder under `/shared/`. Without the setting, the one pair is the output folder of horus on the host and `/shared/outputs`. `horus stack-mounts`, in the clone, writes `compose.override.yaml` next to `compose.yaml`: one mount of each pair into `horus-api` and `horus-worker`, and the settings `HORUS_SHARED_DIRS`, `HORUS_OUTPUT_DIR` and `HORUS_HOST_OS` of the two containers. `docker compose up -d` reads that file ([ADR 0039](adr/0039-generate-image-in-the-stack-uses-shared-folders-of-host-paths.md)). After a change of `HORUS_SHARED_DIRS`, run `horus stack-mounts` again, then `docker compose up -d`.
 - **The paths.** The API process changes the host path of `out_path` to its container path, and the job row holds the container path. The result gives the host path. Over HTTP, the result also gives `download_url`: an agent on another device downloads the PNG there ([the download route](#the-download-route)). An agent on another device gives no `out_path`, or a host path of a shared folder of the PC. A call without `out_path` writes its PNG into the first shared folder. An `out_path` outside the shared folders gets `INVALID_ARGUMENT`, and `details.shared_dirs` lists the host folders. A stack without a shared folder gets `BACKEND_NOT_INSTALLED`, and `next_step` names `horus stack-mounts`.
-- **The queue.** A call gets `QUEUE_FULL` at once when `HORUS_QUEUE_MAX` jobs wait, or when the estimated start of its job is after the deadline. A job waits up to `HORUS_QUEUE_TIMEOUT`. A job after its deadline never starts, and its call gets `GENERATION_TIMEOUT` with `details.phase` `queued`. `HORUS_GENERATE_TIMEOUT` counts from the start of the run: then `details.phase` is `running`.
+- **The queue.** A call gets `QUEUE_FULL` at once when `HORUS_QUEUE_MAX` jobs wait (image jobs and speech jobs together), or when the estimated start of its job is after the deadline. The place of a job and its estimated start count only the jobs and the slots of its own work queue. A job waits up to `HORUS_QUEUE_TIMEOUT`. A job after its deadline never starts, and its call gets `GENERATION_TIMEOUT` with `details.phase` `queued`. `HORUS_GENERATE_TIMEOUT` counts from the start of the run: then `details.phase` is `running`.
 - **Progress.** While the job waits, the progress text is `waiting in the horus queue, position P of T, start in about M min`. While it runs, the text is the text of the run: `rendering, step 9 of 15, 42 s` with the [step of the sampler node](#the-step-of-a-running-job) that ComfyUI reports, else `rendering, 42 s`. The first message is the place of the job at its insert, also when a free worker starts the job at once. Then the API process sends one message every 5 s.
 - **Cancel.** A cancel of the call, or the end of the session (the agent leaves), cancels the job. A queued job moves to `cancelled` at once and never reaches ComfyUI. The worker stops a running job, and ComfyUI gets the cancel of the job.
 - **The key.** Each job row holds `request_hash` (the request fingerprint) and `idempotency_key` of recipe version 1 ([ADR 0027](adr/0027-the-idempotency-key-and-the-idempotent-consumer.md)). The dedupe is off: two equal calls make two jobs.

@@ -2,6 +2,7 @@ package speak
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -446,5 +447,111 @@ func TestAnotherPlaceGetsAnotherWorker(t *testing.T) {
 	}
 	if len(e.made) != 2 || e.made[1] != other {
 		t.Fatalf("workers %+v", e.made)
+	}
+}
+
+// TestCheckThenRun: Check gives the plan of the run without a speech worker:
+// the text as written, the default voice, the format and the default path.
+// The plan survives JSON, as the payload of a speech job, and Run writes the
+// file at its path.
+func TestCheckThenRun(t *testing.T) {
+	e := newEnv(t)
+	text := "  Xin chào  [laugh] các bạn.\n"
+	plan, err := e.svc.Check(Request{Workflow: "talk", Text: text})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Workflow != "talk" || plan.Text != text || plan.Voice != "alpha" || plan.Format != "wav" || plan.Overwrite ||
+		filepath.Dir(plan.Path) != filepath.Join(e.root, "out", "talk") || !strings.HasSuffix(plan.Path, ".wav") {
+		t.Fatalf("the plan %+v", plan)
+	}
+	if len(e.made) != 0 || len(e.worker.texts) != 0 {
+		t.Fatalf("Check made %d workers and sent %d requests, want none", len(e.made), len(e.worker.texts))
+	}
+	raw, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back Plan
+	if err := json.Unmarshal(raw, &back); err != nil || back != plan {
+		t.Fatalf("the plan after JSON: %+v, %v; want %+v", back, err, plan)
+	}
+	for _, key := range []string{`"workflow"`, `"text"`, `"voice"`, `"format"`, `"path"`, `"overwrite"`} {
+		if !strings.Contains(string(raw), key) {
+			t.Errorf("the JSON of the plan %s has no key %s", raw, key)
+		}
+	}
+	res, err := e.svc.Run(context.Background(), back, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Path != plan.Path || res.Transcript != text || res.Voice != "alpha" || !res.StartedWorker || e.worker.texts[0].Out != plan.Path {
+		t.Fatalf("result %+v, the worker got %+v", res, e.worker.texts)
+	}
+}
+
+// TestRunRefusesAFileThatCameAfterTheCheck: a plan without overwrite does
+// not replace a file that a person or another job wrote at its path after the
+// check. The run answers OUTPUT_EXISTS and does not reach the worker.
+func TestRunRefusesAFileThatCameAfterTheCheck(t *testing.T) {
+	e := newEnv(t)
+	out := filepath.Join(e.root, "later.wav")
+	plan, err := e.svc.Check(Request{Workflow: "talk", Text: "xin chào", OutPath: &out})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(out, []byte("a file of later"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err = e.svc.Run(context.Background(), plan, Options{})
+	herrOf(t, err, "OUTPUT_EXISTS")
+	if data, _ := os.ReadFile(out); string(data) != "a file of later" || len(e.worker.texts) != 0 {
+		t.Fatalf("the file %q, %d requests to the worker; want the file kept and no request", data, len(e.worker.texts))
+	}
+	plan.Overwrite = true
+	if _, err := e.svc.Run(context.Background(), plan, Options{}); err != nil {
+		t.Fatalf("the same plan with overwrite: %v", err)
+	}
+}
+
+// TestARunThatEndsBeforeTheAnswerLeavesNoFile: the speech worker writes the
+// file, and the context of the run ends (a cancel) or the time limit passes
+// before its answer. The adapter then ends the worker, and the run removes
+// the file of the run and its file .part.
+func TestARunThatEndsBeforeTheAnswerLeavesNoFile(t *testing.T) {
+	for _, how := range []string{"cancel", "time limit"} {
+		t.Run(how, func(t *testing.T) {
+			e := newEnv(t)
+			wrote := make(chan struct{})
+			e.worker.answer = func(ctx context.Context, t Text) (Speech, error) {
+				os.MkdirAll(filepath.Dir(t.Out), 0o755)
+				os.WriteFile(t.Out+".part", []byte("RI"), 0o644)
+				os.WriteFile(t.Out, []byte("RIFF"), 0o644)
+				close(wrote)
+				<-ctx.Done() // the worker reads the file back
+				return Speech{}, ctx.Err()
+			}
+			plan, err := e.svc.Check(Request{Workflow: "talk", Text: "xin chào"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			o := Options{}
+			if how == "cancel" {
+				go func() { <-wrote; cancel() }()
+			} else {
+				o.Timeout = 200 * time.Millisecond
+			}
+			_, err = e.svc.Run(ctx, plan, o)
+			if err == nil {
+				t.Fatal("the run gave no error")
+			}
+			for _, p := range []string{plan.Path, plan.Path + ".part"} {
+				if _, err := os.Stat(p); !os.IsNotExist(err) {
+					t.Errorf("%s is there after the %s (%v), want no file", p, how, err)
+				}
+			}
+		})
 	}
 }

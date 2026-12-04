@@ -336,11 +336,18 @@ func (w *Worker) start(ctx context.Context) (*process, error) {
 	}
 }
 
+// scriptMu makes the writes of the worker file of this process one at a
+// time: the speech slots of horus worker start their workers at the same
+// time, and Windows refuses a rename onto a file that another rename
+// replaces.
+var scriptMu sync.Mutex
+
 // writeScript writes the worker file to path, when the file there is not
-// the same. Each call writes its own temporary file and renames it, so two
-// workers that start at the same time (two speech slots of horus worker)
-// never give Python a half-written file.
+// the same. It writes a temporary file of its own and renames it, so Python
+// never reads a half-written file.
 func writeScript(path string) error {
+	scriptMu.Lock()
+	defer scriptMu.Unlock()
 	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, script) {
 		return nil
 	}
@@ -364,11 +371,6 @@ func writeScript(path string) error {
 	}
 	if err != nil {
 		os.Remove(tmp)
-		// Windows refuses a rename while another process or call holds the
-		// file open. When the other call wrote the same file, the file is right.
-		if now, rerr := os.ReadFile(path); rerr == nil && bytes.Equal(now, script) {
-			return nil
-		}
 		return fmt.Errorf("write the speech worker file: %w", err)
 	}
 	return nil

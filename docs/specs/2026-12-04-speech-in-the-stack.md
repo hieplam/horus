@@ -11,6 +11,33 @@ This work builds on the stack of
 network of [`2026-12-03-home-network.md`](2026-12-03-home-network.md). The
 suites of the three specs are frozen.
 
+> **Record of a finished phase.** All 4 goal rows passed on 2026-12-04 on
+> `main` at commit 2dddd90, on the PC, with the real stack, the real ComfyUI
+> and the real speech models
+> ([pull request #327](https://github.com/hieplam/horus/pull/327)). The frozen
+> suites of text to speech, the job queue and the home network still passed.
+> On the same day and on the same build of the stack, the agent acceptance
+> found no open defect
+> ([issue #315](https://github.com/hieplam/horus/issues/315)): 3 real agent
+> sessions, over stdio, over HTTP on the PC and over the LAN address of the PC,
+> each got an audio file and its transcript. The shares of wrong words were
+> 0.033, 0.088 and 0.138, below the limit 0.344. The session over the LAN
+> address downloaded its file, with the same SHA-256 as the file on the PC.
+> The sessions over HTTP and over the LAN address ran while an image job ran.
+> The Horus UI showed the folder of each agent. 5 screenshots of that run are
+> next to the reference: the files `speech-acceptance-*.png` in
+> [`2026-11-19-job-queue-ui/`](2026-11-19-job-queue-ui/), for example
+> [a speech job beside an image job](2026-11-19-job-queue-ui/speech-acceptance-2-beside-image.png).
+> The acceptance does not prove the tone or the quality of the voice: no
+> person listened. The test on the Mac is not done: the owner does it later,
+> with the steps of [`docs/setup.md`](../setup.md#serve-the-home-network). The
+> loop added no issue to the epic. Three follow-ups are outside the epic:
+> [#323](https://github.com/hieplam/horus/issues/323),
+> [#326](https://github.com/hieplam/horus/issues/326) and
+> [#330](https://github.com/hieplam/horus/issues/330). The suite
+> `goals/2026-12-04-speech-in-the-stack/` is frozen: nobody edits it. A change
+> to this work gets a new spec and a new suite.
+
 ## What this work delivers
 
 Today an agent of the stack cannot make speech:

@@ -38,6 +38,7 @@ import (
 	"github.com/hieplam/horus/internal/herr"
 	"github.com/hieplam/horus/internal/jobdata"
 	"github.com/hieplam/horus/internal/jobs"
+	"github.com/hieplam/horus/internal/speak"
 )
 
 // The backend and the tool of the jobs that this worker runs.
@@ -70,8 +71,16 @@ type Config struct {
 	Host    string
 	PID     int
 	Version string
-	// Slots is HORUS_WORKER_CONCURRENCY. Default 1.
+	// Slots is HORUS_WORKER_CONCURRENCY: the image jobs of jobs.comfyui that
+	// run at the same time. Default 1.
 	Slots int
+	// SpeechSlots is HORUS_SPEECH_CONCURRENCY: the speech jobs of jobs.speech
+	// that run at the same time. Default 1.
+	SpeechSlots int
+	// Speech makes the speak service of one speech slot: each slot has its
+	// own speech worker. Run calls it one time for each slot. nil: the worker
+	// consumes no speech job.
+	Speech func() *speak.Service
 	// Retention is HORUS_JOB_RETENTION_DAYS as a duration. Default 30 days.
 	Retention time.Duration
 	// Heartbeat is how often the worker checks its worker lock and writes its
@@ -95,6 +104,9 @@ type Config struct {
 func (c Config) withDefaults() Config {
 	if c.Slots <= 0 {
 		c.Slots = DefaultSlots
+	}
+	if c.SpeechSlots <= 0 {
+		c.SpeechSlots = DefaultSlots
 	}
 	if c.Retention <= 0 {
 		c.Retention = DefaultRetention

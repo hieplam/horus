@@ -216,6 +216,13 @@ const (
 	BackendComfyUI = "comfyui"
 )
 
+// The tool and the backend of a speech job: the work queue jobs.speech. The
+// payload of a speech job is the JSON of speak.Plan.
+const (
+	ToolSpeech    = "generate_speech"
+	BackendSpeech = "speech"
+)
+
 // MessageVersion is the v of a Message and of an Event.
 const MessageVersion = 1
 

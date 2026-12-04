@@ -171,3 +171,53 @@ func TestTimesOfTheBrowserZone(t *testing.T) {
 		}
 	}
 }
+
+// TestSummaryListsSpeechJobs: /api/summary lists the speech jobs of the job
+// store (the goal row speech-in-stack): a queued one in queue, a running one
+// in running_jobs, and one that succeeded in recent, with the host path of
+// its audio file.
+func TestSummaryListsSpeechJobs(t *testing.T) {
+	now := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+	store := brokertest.NewStore()
+	speechJob := func(n byte, state jobdata.State, result string) string {
+		t.Helper()
+		created := now.Add(-time.Duration(n) * time.Minute)
+		id, err := jobs.NewID(created, strings.NewReader(strings.Repeat(string(rune(n)), 10)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload := json.RawMessage(`{"workflow":"vi-speech","text":"Xin chào.","voice":"Hải Đăng","format":"wav","path":"/shared/outputs/a.wav"}`)
+		j := jobdata.Job{ID: id, Tool: jobdata.ToolSpeech, Workflow: "vi-speech", Backend: jobdata.BackendSpeech, WorkQueue: jobs.WorkQueue(jobdata.BackendSpeech),
+			Payload: payload, State: state, CreatedAt: created, WaiterSeenAt: now, Deadline: created.Add(jobs.DefaultQueueTimeout)}
+		if state != jobdata.Queued {
+			j.StartedAt, j.Attempt = created.Add(time.Second), 1
+		}
+		if state == jobdata.Succeeded {
+			j.FinishedAt, j.Result = created.Add(5*time.Second), json.RawMessage(result)
+		}
+		if err := store.Insert(context.Background(), j); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	done := speechJob(3, jobdata.Succeeded, `{"workflow":"vi-speech","path":"/shared/outputs/vi-speech/a.wav","format":"wav"}`)
+	running := speechJob(2, jobdata.Running, "")
+	queued := speechJob(1, jobdata.Queued, "")
+	s := settingsOf()
+	s.Paths = jobs.PathsOf([]settings.SharedDir{{Host: `C:\Users\you\horus\outputs`, Container: "/shared/outputs"}}, "windows")
+	h := stackHandler(t, store, s, now)
+	_, body := send(t, h, "GET", "127.0.0.1:8190", "/api/summary")
+	var v struct {
+		Running []struct{ ID string } `json:"running_jobs"`
+		Queue   []struct{ ID string } `json:"queue"`
+	}
+	if err := json.Unmarshal([]byte(body), &v); err != nil {
+		t.Fatalf("/api/summary: %v\n%s", err, body)
+	}
+	if len(v.Running) != 1 || v.Running[0].ID != running || len(v.Queue) != 1 || v.Queue[0].ID != queued {
+		t.Errorf("/api/summary: running_jobs %v and queue %v, want the speech jobs %s and %s", v.Running, v.Queue, running, queued)
+	}
+	if got := recentPaths(t, h); got[done] != `C:\Users\you\horus\outputs\vi-speech\a.wav` {
+		t.Errorf("/api/summary: recent %v, want the speech job %s with the host path of its audio file", got, done)
+	}
+}

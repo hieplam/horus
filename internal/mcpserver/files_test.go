@@ -50,7 +50,7 @@ func newFilesEnv(t *testing.T, token string, hosts []string, wrap ...func(jobs.S
 		c = HTTPConfig{Token: token, LAN: &LANConfig{Hosts: hosts, Port: port}}
 	}
 	mux := http.NewServeMux()
-	mux.Handle("/mcp", NewHTTP(e.images, noFilesSetup{}, e.opts, c))
+	mux.Handle("/mcp", NewHTTP(e.images, noFilesSetup{}, nil, e.opts, c))
 	mux.Handle(FilesPrefix, NewFiles(e.opts.Queue, c))
 	srv.Config.Handler = mux
 	srv.Start()

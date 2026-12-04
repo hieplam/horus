@@ -36,6 +36,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -540,13 +541,24 @@ func (l *loop) runSpeech(ctx context.Context, j jobdata.Job, progress func(jobda
 	defer l.speech.put(sp)
 	res, err := sp.Run(ctx, p, speak.Options{
 		Report: func(_ context.Context, value, total float64, message string) {
-			progress(jobdata.Progress{Value: value, Total: total, Message: message})
+			progress(jobdata.Progress{Value: value, Total: total, Message: speakingText(value, message == speak.StartText)})
 		},
 	})
 	if err != nil {
 		return nil, notInstalledInStack(err)
 	}
 	return json.Marshal(res)
+}
+
+// speakingText is the progress text of a running speech job: "speaking, 3 s"
+// with the seconds since the start of the run. starting: the run starts the
+// speech worker of its slot, and the text says so.
+func speakingText(seconds float64, starting bool) string {
+	text := fmt.Sprintf("speaking, %d s", int64(math.Round(seconds)))
+	if starting {
+		text += ", starting the speech worker: the first job of a speech slot loads the models (5 to 20 s)"
+	}
+	return text
 }
 
 // notInstalledInStack gives the error of a speech job whose speech setup

@@ -107,6 +107,11 @@ func (e *WorkerError) Error() string {
 // Report sends one progress report. total 0 means unknown.
 type Report func(ctx context.Context, progress, total float64, message string)
 
+// StartText is the first progress text of a run that starts the speech
+// worker. horus worker reads it to name the start in the progress text of a
+// speech job.
+const StartText = "starting the speech worker: the first call loads the models (5 to 20 s)"
+
 // ReportInterval is the time between two progress reports while the worker
 // runs. Tests make it short.
 var ReportInterval = 10 * time.Second
@@ -307,7 +312,7 @@ func (s *Service) run(ctx context.Context, w *catalog.Workflow, c Plan, o Option
 	if wk.Running() {
 		report(ctx, 0, 0, "making the speech file")
 	} else {
-		report(ctx, 0, 0, "starting the speech worker: the first call loads the models (5 to 20 s)")
+		report(ctx, 0, 0, StartText)
 	}
 	type answer struct {
 		sp  Speech

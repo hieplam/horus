@@ -15,6 +15,8 @@
 //  5. It gives the result of the job with the host path, or the error of the
 //     job. A call over HTTP also gets download_url: the download route of
 //     the job at the Host header of the call (ADR 0046).
+//
+// generate_speech goes through the same steps (queue_speech.go).
 package mcpserver
 
 import (
@@ -35,7 +37,8 @@ import (
 	"github.com/hieplam/horus/internal/jobs"
 )
 
-// Queue is the job queue of the stack, for the tool generate_image.
+// Queue is the job queue of the stack, for the tools generate_image and
+// generate_speech.
 type Queue struct {
 	Jobs  *jobs.Service
 	Paths jobs.Paths
@@ -68,9 +71,10 @@ func (q *Queue) state(ctx context.Context) (*QueueState, error) {
 }
 
 // noShared is the error of a call when the stack has no shared folder, or
-// when the output folder of the stack is not in one.
-func noShared(why string) *herr.Error {
-	e := herr.New("BACKEND_NOT_INSTALLED", "horus in the stack cannot write a PNG that this machine can open: "+why, nil)
+// when the output folder of the stack is not in one. file names the output:
+// "a PNG" or "an audio file".
+func noShared(file, why string) *herr.Error {
+	e := herr.New("BACKEND_NOT_INSTALLED", "horus in the stack cannot write "+file+" that this machine can open: "+why, nil)
 	e.NextStep = "Ask the user to run horus stack-mounts in the horus clone, then docker compose up -d " +
 		"(docs/setup.md, section Run horus as a stack). Then call again."
 	return e
@@ -87,31 +91,20 @@ func (q *Queue) generate(ctx context.Context, images Images, c *call) (any, erro
 		Height:    c.args["height"],
 		Overwrite: c.args.boolean("overwrite"),
 	}
-	if len(q.Paths.Dirs) == 0 {
-		return nil, noShared("HORUS_SHARED_DIRS has no shared folder")
+	container, host, err := q.outPath(c, "a PNG")
+	if err != nil {
+		return nil, err
 	}
-	host := ""
-	if out := c.args.strPtr("out_path"); out != nil && *out != "" {
-		container, h, ok := q.Paths.ToContainer(*out)
-		if !ok {
-			e := herr.New("INVALID_ARGUMENT", "out_path must be an absolute path in a shared folder of horus: "+strings.Join(q.Paths.HostDirs(), ", "),
-				map[string]any{"field": "out_path", "got": *out, "shared_dirs": q.Paths.HostDirs()})
-			e.NextStep = "Pass an out_path in one of the folders of details.shared_dirs, or no out_path. Then call again."
-			return nil, e
-		}
-		host, req.OutPath = h, &container
+	if container != "" {
+		req.OutPath = &container
 	}
 	plan, err := images.Check(req)
 	if err != nil {
 		return nil, err
 	}
-	hostOut := host
-	if hostOut == "" {
-		h, ok := q.Paths.ToHost(plan.Path)
-		if !ok {
-			return nil, noShared("the output folder " + plan.Path + " is not in a shared folder")
-		}
-		hostOut = h
+	hostOut, err := q.hostOut(host, plan.Path, "a PNG")
+	if err != nil {
+		return nil, err
 	}
 	fp, err := q.fingerprint(c, plan, host)
 	if err != nil {
@@ -129,19 +122,70 @@ func (q *Queue) generate(ctx context.Context, images Images, c *call) (any, erro
 	if err != nil {
 		return nil, err
 	}
-	j, st, err := q.Jobs.SubmitStatus(ctx, jobdata.Job{
+	done, err := q.runJob(ctx, c, jobdata.Job{
 		Tool: jobdata.ToolImage, Workflow: plan.Workflow, Backend: jobdata.BackendComfyUI,
 		ResourceKey: resourceKey, Payload: payload,
 		RequestHash: fp.Hash, IdempotencyKey: fp.Key, Caller: caller,
 	})
-	var full *jobs.QueueFullError
-	if errors.As(err, &full) {
-		return nil, queueFull(full)
-	}
 	if err != nil {
 		return nil, err
 	}
-	logf("INFO", "call generate_image: job %s queued", j.ID)
+	return q.result(done, hostOut, callHost(c), t0)
+}
+
+// outPath gives the container path of the out_path of the call, and its
+// host path after the clean. Both are "" when the call has no out_path. A
+// stack without a shared folder gets BACKEND_NOT_INSTALLED, and an out_path
+// outside the shared folders gets INVALID_ARGUMENT with the list of the
+// shared folders. file names the output for the error: "a PNG" or "an audio
+// file".
+func (q *Queue) outPath(c *call, file string) (container, host string, err error) {
+	if len(q.Paths.Dirs) == 0 {
+		return "", "", noShared(file, "HORUS_SHARED_DIRS has no shared folder")
+	}
+	out := c.args.strPtr("out_path")
+	if out == nil || *out == "" {
+		return "", "", nil
+	}
+	container, host, ok := q.Paths.ToContainer(*out)
+	if !ok {
+		e := herr.New("INVALID_ARGUMENT", "out_path must be an absolute path in a shared folder of horus: "+strings.Join(q.Paths.HostDirs(), ", "),
+			map[string]any{"field": "out_path", "got": *out, "shared_dirs": q.Paths.HostDirs()})
+		e.NextStep = "Pass an out_path in one of the folders of details.shared_dirs, or no out_path. Then call again."
+		return "", "", e
+	}
+	return container, host, nil
+}
+
+// hostOut gives the host path of the output of the job: host, the host path
+// of the out_path of the call, or else the host path of the container path
+// of the plan (the default path in the output folder).
+func (q *Queue) hostOut(host, planPath, file string) (string, error) {
+	if host != "" {
+		return host, nil
+	}
+	h, ok := q.Paths.ToHost(planPath)
+	if !ok {
+		return "", noShared(file, "the output folder "+planPath+" is not in a shared folder")
+	}
+	return h, nil
+}
+
+// runJob submits the job j of the call c, or gives QUEUE_FULL. It reports
+// the place of the job at the insert, then the progress of the job, and
+// waits until the job ends. A cancel of the call, or the end of its session,
+// cancels the job: a queued job never runs, and the worker stops a running
+// one.
+func (q *Queue) runJob(ctx context.Context, c *call, j jobdata.Job) (jobdata.Job, error) {
+	j, st, err := q.Jobs.SubmitStatus(ctx, j)
+	var full *jobs.QueueFullError
+	if errors.As(err, &full) {
+		return jobdata.Job{}, queueFull(full)
+	}
+	if err != nil {
+		return jobdata.Job{}, err
+	}
+	logf("INFO", "call %s: job %s queued", j.Tool, j.ID)
 	report := rising(c.report)
 	// The first message is the place at the insert: a free worker can start
 	// the job before the first read of the waiter.
@@ -154,11 +198,11 @@ func (q *Queue) generate(ctx context.Context, images Images, c *call) (any, erro
 			cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cancelWithin)
 			state, cerr := q.Jobs.Cancel(cctx, j.ID)
 			cancel()
-			logf("INFO", "call generate_image ended: job %s cancelled, state %s %v", j.ID, state, cerr)
+			logf("INFO", "call %s ended: job %s cancelled, state %s %v", j.Tool, j.ID, state, cerr)
 		}
-		return nil, err
+		return jobdata.Job{}, err
 	}
-	return q.result(done, hostOut, callHost(c), t0)
+	return done, nil
 }
 
 // callHost gives the Host header of the HTTP request of the call, as NewHTTP
@@ -254,36 +298,43 @@ func queueFull(e *jobs.QueueFullError) *herr.Error {
 // PNG and the download_url at the Host header callHost ("": none), or the
 // error of the job.
 func (q *Queue) result(j jobdata.Job, host, callHost string, t0 time.Time) (any, error) {
+	if j.State != jobdata.Succeeded {
+		return nil, q.endError(j)
+	}
+	var r generate.Result
+	if err := json.Unmarshal(j.Result, &r); err != nil {
+		return nil, herr.New("INTERNAL", "the result of the job is not a result of generate_image", map[string]any{"job_id": j.ID})
+	}
+	if r.BackendJobID == "" {
+		r.BackendJobID = r.JobID
+	}
+	if r.BackendJobID == "" {
+		r.BackendJobID = j.BackendJobID
+	}
+	r.JobID, r.Path = j.ID, host
+	r.Seconds = graph.Round1(time.Since(t0).Seconds())
+	if !j.StartedAt.IsZero() {
+		s := graph.Round1(j.StartedAt.Sub(j.CreatedAt).Seconds())
+		r.QueueSeconds = &s
+	}
+	return &ImageResult{Result: r, DownloadURL: downloadURL(callHost, j.ID)}, nil
+}
+
+// endError is the error of a job that ended without success: the error of
+// a failed job, or the error of its end state.
+func (q *Queue) endError(j jobdata.Job) error {
 	switch j.State {
-	case jobdata.Succeeded:
-		var r generate.Result
-		if err := json.Unmarshal(j.Result, &r); err != nil {
-			return nil, herr.New("INTERNAL", "the result of the job is not a result of generate_image", map[string]any{"job_id": j.ID})
-		}
-		if r.BackendJobID == "" {
-			r.BackendJobID = r.JobID
-		}
-		if r.BackendJobID == "" {
-			r.BackendJobID = j.BackendJobID
-		}
-		r.JobID, r.Path = j.ID, host
-		r.Seconds = graph.Round1(time.Since(t0).Seconds())
-		if !j.StartedAt.IsZero() {
-			s := graph.Round1(j.StartedAt.Sub(j.CreatedAt).Seconds())
-			r.QueueSeconds = &s
-		}
-		return &ImageResult{Result: r, DownloadURL: downloadURL(callHost, j.ID)}, nil
 	case jobdata.Expired:
-		return nil, herr.New("GENERATION_TIMEOUT", fmt.Sprintf("the job waited in the horus queue longer than %s s and never started", wholeSeconds(q.QueueTimeout)),
+		return herr.New("GENERATION_TIMEOUT", fmt.Sprintf("the job waited in the horus queue longer than %s s and never started", wholeSeconds(q.QueueTimeout)),
 			map[string]any{"phase": "queued", "job_id": j.ID, "queue_timeout_seconds": json.Number(wholeSeconds(q.QueueTimeout))})
 	case jobdata.Failed:
-		return nil, jobFailure(j)
+		return jobFailure(j)
 	case jobdata.Cancelled:
-		return nil, herr.New("CANCELLED", "the job was cancelled in the horus queue", map[string]any{"job_id": j.ID})
+		return herr.New("CANCELLED", "the job was cancelled in the horus queue", map[string]any{"job_id": j.ID})
 	case jobdata.Abandoned:
-		return nil, herr.New("GENERATION_FAILED", "the job never started: the queue saw no waiter for it for 60 s", map[string]any{"job_id": j.ID})
+		return herr.New("GENERATION_FAILED", "the job never started: the queue saw no waiter for it for 60 s", map[string]any{"job_id": j.ID})
 	}
-	return nil, herr.New("INTERNAL", "the job ended in the state "+string(j.State), map[string]any{"job_id": j.ID})
+	return herr.New("INTERNAL", "the job ended in the state "+string(j.State), map[string]any{"job_id": j.ID})
 }
 
 // jobFailure is the error of a failed job: the code, the message and the

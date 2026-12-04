@@ -252,3 +252,150 @@ func TestCleanPath(t *testing.T) {
 		t.Error("an out_path with no path style: no error")
 	}
 }
+
+// speechBase is the request of the speech vectors. Each vector changes one
+// part.
+func speechBase() SpeechRequest {
+	return SpeechRequest{Workflow: "vi-speech", WorkflowRev: revA, Text: "Máy chủ nhận yêu cầu & trả lời <ngay>.", Voice: "Hải Đăng"}
+}
+
+func withSpeech(f func(r *SpeechRequest)) SpeechRequest {
+	r := speechBase()
+	f(&r)
+	return r
+}
+
+// speechVector is one fixed vector of the recipe of generate_speech, version
+// 1: the input, the exact JSON text and its SHA-256. The key is always "".
+// The Go code is the source of the values (ADR 0027).
+type speechVector struct {
+	name string
+	in   SpeechRequest
+	text string
+	sha  string
+}
+
+var speechVectors = []speechVector{
+	{
+		name: "no out_path",
+		in:   speechBase(),
+		text: `{"v":1,"tool":"generate_speech","workflow":"vi-speech","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","text":"Máy chủ nhận yêu cầu & trả lời <ngay>.","voice":"Hải Đăng","out_path":null,"overwrite":false}`,
+		sha:  "d12ce46cc2574227b745188fa886285d36d027d61bb7761347f3dd71b7853175",
+	},
+	{
+		name: "spaces in the text",
+		in:   withSpeech(func(r *SpeechRequest) { r.Text = "  Máy chủ   nhận yêu cầu\t&\ntrả lời <ngay>.  " }),
+		text: `{"v":1,"tool":"generate_speech","workflow":"vi-speech","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","text":"Máy chủ nhận yêu cầu & trả lời <ngay>.","voice":"Hải Đăng","out_path":null,"overwrite":false}`,
+		sha:  "d12ce46cc2574227b745188fa886285d36d027d61bb7761347f3dd71b7853175",
+	},
+	{
+		name: "a tag in the text",
+		in:   withSpeech(func(r *SpeechRequest) { r.Text = "[cười] Máy chủ nhận yêu cầu & trả lời <ngay>." }),
+		text: `{"v":1,"tool":"generate_speech","workflow":"vi-speech","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","text":"[cười] Máy chủ nhận yêu cầu & trả lời <ngay>.","voice":"Hải Đăng","out_path":null,"overwrite":false}`,
+		sha:  "e5dc98f5aab7e8d8d89bc871d0b97a3b167dca3a7184bb31e73a893aa1d12dd0",
+	},
+	{
+		name: "another voice",
+		in:   withSpeech(func(r *SpeechRequest) { r.Voice = "Mai Anh" }),
+		text: `{"v":1,"tool":"generate_speech","workflow":"vi-speech","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","text":"Máy chủ nhận yêu cầu & trả lời <ngay>.","voice":"Mai Anh","out_path":null,"overwrite":false}`,
+		sha:  "c859e504be0caa10df4949559847b485e87aac2ba3ae795eb8fab73988c7bcec",
+	},
+	{
+		name: "out_path on Windows",
+		in: withSpeech(func(r *SpeechRequest) {
+			r.OutPath = `C:\Users\Public\Music\..\Shared/Talk\One.WAV`
+			r.PathStyle = PathWindows
+		}),
+		text: `{"v":1,"tool":"generate_speech","workflow":"vi-speech","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","text":"Máy chủ nhận yêu cầu & trả lời <ngay>.","voice":"Hải Đăng","out_path":"c:\\users\\public\\shared\\talk\\one.wav","overwrite":false}`,
+		sha:  "9d5432f609d6ecbdd409474d7d0c40171818e903bd91a99d167016a4a639f3d5",
+	},
+	{
+		name: "out_path on macOS",
+		in: withSpeech(func(r *SpeechRequest) {
+			r.OutPath = `/Volumes/Shared//Talk/./One.WAV`
+			r.PathStyle = PathMacOS
+		}),
+		text: `{"v":1,"tool":"generate_speech","workflow":"vi-speech","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","text":"Máy chủ nhận yêu cầu & trả lời <ngay>.","voice":"Hải Đăng","out_path":"/volumes/shared/talk/one.wav","overwrite":false}`,
+		sha:  "a2cb6115d6b34b7731e469fba900fb31f2e551d2533b1b46ab6673df9518a553",
+	},
+	{
+		name: "out_path on Linux",
+		in: withSpeech(func(r *SpeechRequest) {
+			r.OutPath = `/srv/shared/../shared/Talk/One.WAV`
+			r.PathStyle = PathLinux
+		}),
+		text: `{"v":1,"tool":"generate_speech","workflow":"vi-speech","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","text":"Máy chủ nhận yêu cầu & trả lời <ngay>.","voice":"Hải Đăng","out_path":"/srv/shared/Talk/One.WAV","overwrite":false}`,
+		sha:  "b819638968a653a5dd8978a5e437c264b9f9e6263d2b9c7bb08bd676d5fd0bbb",
+	},
+	{
+		name: "overwrite",
+		in:   withSpeech(func(r *SpeechRequest) { r.Overwrite = true }),
+		text: `{"v":1,"tool":"generate_speech","workflow":"vi-speech","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","text":"Máy chủ nhận yêu cầu & trả lời <ngay>.","voice":"Hải Đăng","out_path":null,"overwrite":true}`,
+		sha:  "fee5ca3d25e8a0944685dbcf73fbdc4e4b872c09a7923e0197c825b28b829c8a",
+	},
+	{
+		name: "another workflow_rev",
+		in:   withSpeech(func(r *SpeechRequest) { r.WorkflowRev = revB }),
+		text: `{"v":1,"tool":"generate_speech","workflow":"vi-speech","workflow_rev":"f558df07ffd5c763567e9ee1e174ed45f2d0d918873296504a9ecb267de2b573","text":"Máy chủ nhận yêu cầu & trả lời <ngay>.","voice":"Hải Đăng","out_path":null,"overwrite":false}`,
+		sha:  "ea76d9a115ef07d042efa244cef0171e5abfe201337af4060bd810e5c4685f01",
+	},
+}
+
+// TestSpeechRecipeVectors checks the 9 fixed vectors of the recipe of
+// generate_speech, version 1, and what they mean together: the same text
+// with other white space has one fingerprint, each other change gives
+// another, and no call has a key.
+func TestSpeechRecipeVectors(t *testing.T) {
+	if len(speechVectors) != 9 {
+		t.Fatalf("%d vectors, want 9", len(speechVectors))
+	}
+	for _, v := range speechVectors {
+		t.Run(v.name, func(t *testing.T) {
+			// The SHA-256 of the fixed text, apart from the code under test.
+			sum := sha256.Sum256([]byte(v.text))
+			if hex.EncodeToString(sum[:]) != v.sha {
+				t.Fatalf("the vector is wrong: SHA-256 of its text is %x, the vector says %s", sum, v.sha)
+			}
+			f, err := SpeechRecipe(v.in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if f.Text != v.text {
+				t.Errorf("text:\n%s\nwant:\n%s", f.Text, v.text)
+			}
+			if f.Hash != v.sha {
+				t.Errorf("hash %q, want %q", f.Hash, v.sha)
+			}
+			if f.Key != "" {
+				t.Errorf("key %q, want none: generate_speech has no idempotency_key and no seed", f.Key)
+			}
+		})
+	}
+	seen := map[string]string{}
+	for _, v := range speechVectors {
+		if other, ok := seen[v.sha]; ok && !(other == "no out_path" && v.name == "spaces in the text") {
+			t.Errorf("%q and %q have one fingerprint, want two", other, v.name)
+		}
+		if _, ok := seen[v.sha]; !ok {
+			seen[v.sha] = v.name
+		}
+	}
+	if speechVectors[0].sha != speechVectors[1].sha {
+		t.Error("the same text with other white space must have one fingerprint")
+	}
+	// An image call and a speech call never share a fingerprint: the tool is in the text.
+	for _, v := range vectors {
+		if _, ok := seen[v.sha]; ok {
+			t.Errorf("the image vector %q has the fingerprint of a speech vector", v.name)
+		}
+	}
+	if _, err := SpeechRecipe(withSpeech(func(r *SpeechRequest) { r.OutPath = "/x.wav" })); err == nil {
+		t.Error("an out_path with no path style: no error")
+	}
+	// The revision of a speech workflow: its manifest.json and one 0 byte.
+	manifest := []byte(`{"name":"vi-speech","kind":"speech"}`)
+	sum := sha256.Sum256(append(append([]byte{}, manifest...), 0))
+	if got := WorkflowRev(manifest, nil); got != hex.EncodeToString(sum[:]) {
+		t.Errorf("WorkflowRev of a manifest and no graph %s, want the SHA-256 of the manifest and one 0 byte %x", got, sum)
+	}
+}

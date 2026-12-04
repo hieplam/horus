@@ -78,10 +78,17 @@ make images, uses horus on the PC
 - `horus register -http -url http://<LAN address of the PC>:8191/mcp` adds
   horus at the LAN address to Claude Code or Codex.
 
+## Now: speech in the stack
+
+[Epic #235](https://github.com/hieplam/horus/issues/235), spec
+[`2026-12-04-speech-in-the-stack.md`](docs/specs/2026-12-04-speech-in-the-stack.md).
+`generate_speech` goes through the job queue of the stack, as
+`generate_image` does. `horus-worker` runs each speech job in a speech slot,
+and writes the audio file into a shared folder of the host. The result gives
+the host path and the horus job id.
+
 ## Later
 
-- **`generate_speech` through the job queue.** The stack makes images only
-  ([issue #235](https://github.com/hieplam/horus/issues/235)).
 - **MCP tasks for long calls.** Claude Code moves a long MCP call to the
   background after 2 minutes, so a direct call works today. Claude Code also
   supports MCP tasks (protocol revision 2026-07-28): the server returns a task

@@ -695,9 +695,8 @@ machine: set it up with the steps above, and start it with
    ```
 
    `-client codex` works with `-docker` and with `-http`. The agent gives and
-   gets host paths: a PNG is in a shared folder of this machine. The stack
-   makes images only: for speech, use `horus register` without `-docker` or
-   `-http`.
+   gets host paths: a PNG or an audio file of `generate_speech` is in a
+   shared folder of this machine.
 
 6. Open the Horus UI at `http://127.0.0.1:8190/` (the port is
    `HORUS_API_PORT`). The read-only page shows the readiness, the queue, the

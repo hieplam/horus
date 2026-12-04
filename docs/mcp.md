@@ -374,11 +374,13 @@ Python, ffmpeg or the loudness ([ADR 0023](adr/0023-a-workflow-has-a-kind-and-ea
 | `workflow` | A workflow of the kind `speech` from `list_workflows`. |
 | `text` | The text to speak. horus sends it to the speech worker as written: it adds no words and removes no words. Its length must be in `text.min_chars` to `text.max_chars` of `describe_workflow`. A `[tag]` in the text must be one of `tags` of `describe_workflow`, because the speech model reads any other `[tag]` aloud. |
 | `voice` | A name from `voices` of `describe_workflow`. Default: `default_voice`. |
-| `out_path` | An absolute path that ends with `.wav` or `.mp3`. The end gives the format. Default: a new `.wav` file in `HORUS_OUTPUT_DIR/<workflow>/`. |
+| `out_path` | An absolute path that ends with `.wav` or `.mp3`. The end gives the format. Default: a new `.wav` file in `HORUS_OUTPUT_DIR/<workflow>/`. In the stack, a host path in a shared folder ([`generate_speech` in the stack](#generate_speech-in-the-stack)). |
 | `overwrite` | Replace `out_path` when it exists. Default: `false`. |
 
 The result has `workflow`, `voice`, `path`, `bytes`, `format`, `audio_seconds`,
-`transcript`, `seconds` and `started_worker`. `.wav` is 48 kHz, 16-bit, mono.
+`transcript`, `seconds`, `started_worker` and `job_id`. `job_id` is the horus
+job id of the speech job in the stack. On this machine without the stack,
+`job_id` is `null`. `.wav` is 48 kHz, 16-bit, mono.
 `.mp3` is 44.1 kHz, 128 kbps, mono. The loudness of each file is -18 LUFS
 (Loudness Units relative to Full Scale), and the caller cannot change it.
 
@@ -634,7 +636,7 @@ The run of a speech job is `speak.Run` with the plan:
 
 - It checks the speech setup of the container first: the Python of the speech venv, `ffmpeg`, `ffprobe` and each model file. A missing part gives `BACKEND_NOT_INSTALLED` with `details.missing`, as for an image in the stack: its next step names `install_workflow`. On the host, the same check gives `WORKFLOW_NOT_INSTALLED`.
 - `HORUS_GENERATE_TIMEOUT` limits the run. Over the limit, the job fails with `GENERATION_TIMEOUT`, and the speech worker of the slot ends.
-- The progress of the speak service goes to the job row: `starting the speech worker: the first call loads the models (5 to 20 s)` or `making the speech file` at the start, then `making the speech file, 10 s` every 10 s.
+- The progress text of the job row is `speaking, 0 s` at the start, then `speaking, 10 s` every 10 s, with the seconds since the start of the run. When the job starts the speech worker of its slot, the first text is `speaking, 0 s, starting the speech worker: the first job of a speech slot loads the models (5 to 20 s)`.
 - An error of the speech worker keeps its code in the job row, for example `GENERATION_FAILED` with `details.worker_message`.
 - A cancel of a running speech job ends the speech worker of the slot, because it cannot stop a request half way. The job becomes `cancelled`, and no file of the run stays at `path`: a file that was there before the run stays. The next job of the slot starts a new speech worker.
 - `started_worker` in the result is true when the job started the speech worker of its slot.
@@ -944,10 +946,10 @@ sequenceDiagram
 - **Progress.** While the job waits, the progress text is `waiting in the horus queue, position P of T, start in about M min`. While it runs, the text is the text of the run: `rendering, step 9 of 15, 42 s` with the [step of the sampler node](#the-step-of-a-running-job) that ComfyUI reports, else `rendering, 42 s`. The first message is the place of the job at its insert, also when a free worker starts the job at once. Then the API process sends one message every 5 s.
 - **Cancel.** A cancel of the call, or the end of the session (the agent leaves), cancels the job. A queued job moves to `cancelled` at once and never reaches ComfyUI. The worker stops a running job, and ComfyUI gets the cancel of the job. `horus mcp` writes one `INFO` log line for the cancel (`call <tool> cancelled: the client cancelled the call`). A panic, or an error that is not a cancel, stays an `ERROR` line with `crashed`.
 - **The key.** Each job row holds `request_hash` (the request fingerprint) and `idempotency_key` of recipe version 1 ([ADR 0027](adr/0027-the-idempotency-key-and-the-idempotent-consumer.md)). The dedupe is off: two equal calls make two jobs.
-- **The agent and the models.** Each job row holds two more fields that the Horus UI shows. `caller` is the title of the MCP client (else its name), then ` · folder ` and the last element of the first root of the client (`roots/list`), for example `Claude Code · folder horus`. The API process asks for the roots one time for each session, at the first `generate_image` of the session. How it asks depends on the protocol version of the client ([the two ways](#the-roots-of-the-client)). A client that gives no root, that does not answer `roots/list` in 0.5 s, or that has no capability `roots` on the protocol version 2026-07-28, gives the name only. A client without a name gives an empty `caller`. `resource_key` is the SHA-256 of the sorted SHA-256 values of the model files of the workflow (`models.json`), as 64 hex characters. Two workflows with the same model files have the same key. A workflow without a model file has the SHA-256 of `workflow:<name>`. The worker writes `loaded_resource_key` in its row of `horus.workers` when a job reaches ComfyUI, and at once when the run ends: it is the `resource_key` of that job, the models that ComfyUI holds in memory. It is empty until the first job.
+- **The agent and the models.** Each job row holds two more fields that the Horus UI shows. `caller` is the title of the MCP client (else its name), then ` · folder ` and the last element of the first root of the client (`roots/list`), for example `Claude Code · folder horus`. The API process asks for the roots one time for each session, at the first `generate_image` or `generate_speech` of the session. How it asks depends on the protocol version of the client ([the two ways](#the-roots-of-the-client)). A client that gives no root, that does not answer `roots/list` in 0.5 s, or that has no capability `roots` on the protocol version 2026-07-28, gives the name only. A client without a name gives an empty `caller`. `resource_key` is the SHA-256 of the sorted SHA-256 values of the model files of the workflow (`models.json`), as 64 hex characters. Two workflows with the same model files have the same key. A workflow without a model file has the SHA-256 of `workflow:<name>`. The worker writes `loaded_resource_key` in its row of `horus.workers` when a job reaches ComfyUI, and at once when the run ends: it is the `resource_key` of that job, the models that ComfyUI holds in memory. It is empty until the first job.
 - **The errors of a job.** The error of a failed job comes to the call with its code, for example `WORKER_LOST`. `details.job_id` is the horus job id, and `details.backend_job_id` is the id of the job in ComfyUI.
 - **`list_workflows`.** In the stack, its result also has `ready` (the 4 dependencies and their state) and `queue` (`waiting`, `running` and `slots`). On this machine without the stack, both are `null`.
-- **`generate_speech`.** The stack makes images only. In the stack, `generate_speech` answers `BACKEND_UNAVAILABLE`, not retryable, and `next_step` sends the user to the horus program of the host for speech. Issue #235 puts it through the job queue.
+- **`generate_speech`.** It goes through the job queue too, with the same shared folders, progress, cancel and errors: [`generate_speech` in the stack](#generate_speech-in-the-stack).
 
 #### The roots of the client
 
@@ -958,7 +960,7 @@ protocol version of the client:
 | Protocol version of the client | How the API process asks | Example |
 |---|---|---|
 | Before 2026-07-28 | It sends the request `roots/list` while the call runs, and waits 0.5 s at most. | Claude Code over HTTP (`/mcp`). `horus api` offers the versions up to 2025-11-25 only, so Claude Code starts the session with `initialize` on 2025-11-25. |
-| 2026-07-28 or later, with the capability `roots` | A server cannot send `roots/list` while a call runs on this version. So the first `generate_image` of the session ends at once with an input request `roots/list` (`resultType` `input_required`, SEP-2322), and makes no job. The client calls again with the same arguments, its roots in `inputResponses` and the `requestState` of the input request. That call makes the job. | Claude Code over stdio (`horus mcp`, also through `docker exec -i horus-api horus mcp`). `horus mcp` offers 2026-07-28, so Claude Code takes it. |
+| 2026-07-28 or later, with the capability `roots` | A server cannot send `roots/list` while a call runs on this version. So the first `generate_image` or `generate_speech` of the session ends at once with an input request `roots/list` (`resultType` `input_required`, SEP-2322), and makes no job. The client calls again with the same arguments, its roots in `inputResponses` and the `requestState` of the input request. That call makes the job. | Claude Code over stdio (`horus mcp`, also through `docker exec -i horus-api horus mcp`). `horus mcp` offers 2026-07-28, so Claude Code takes it. |
 | 2026-07-28 or later, without the capability `roots` | It does not ask. `caller` is the name only. | |
 
 The input request is the one result of a horus tool without the envelope.
@@ -978,6 +980,48 @@ sequenceDiagram
   P->>S: insert the job, caller = Claude Code · folder x
   P-->>A: progress, then the result
 ```
+
+### `generate_speech` in the stack
+
+With `HORUS_DATABASE_URL`, `generate_speech` also goes through the job queue
+([ADR 0047](adr/0047-the-speech-worker-of-the-stack-runs-in-horus-worker-from-a-second-image.md)).
+The API process never starts a speech worker. It puts a speech job on the
+work queue `jobs.speech`, and `horus worker` runs the job in a speech slot
+([the speech jobs](#the-speech-jobs)) with the speech setup of its image
+([the speech worker in the stack](#the-speech-worker-in-the-stack)).
+
+```mermaid
+sequenceDiagram
+  participant A as Agent
+  participant P as API process (horus mcp in horus-api)
+  participant S as Job store (horus-db)
+  participant W as Worker (horus-worker)
+  participant K as Speech worker (in horus-worker)
+  participant D as Shared folder (host disk)
+  A->>P: call generate_speech, out_path = a host path
+  P->>P: the 4 checks, the host path to the container path, speak.Check
+  P->>P: the fingerprint of generate_speech (recipe version 1, no key)
+  P->>S: insert the speech job on jobs.speech (queued), publish one message
+  loop every 5 s while the job waits or runs
+    P->>S: read the job and its place in the queue
+    P-->>A: progress: waiting in the horus queue, position 1 of 1, then speaking, 10 s
+  end
+  W->>S: move queued to running in a free speech slot
+  W->>K: start the speech worker of the slot (first job of the slot only)
+  W->>K: speak the text with the voice into the container path
+  K->>D: write the audio file
+  W->>S: move running to succeeded, with the result
+  P->>S: read the result
+  P-->>A: the host path of the audio file, the transcript, job_id
+```
+
+- **The checks.** The API process checks the arguments with the speak service (`speak.Check`): the workflow, the length of the text, the tags, the voice and the end of `out_path`. A bad argument gets `INVALID_ARGUMENT` before any job exists, as on the host. A file at `out_path` gets `OUTPUT_EXISTS` unless `overwrite=true`.
+- **The paths.** `out_path` is a host path in a shared folder, as for a PNG. The API process changes it to the container path, and the payload of the job holds the container path. The result gives the host path. An `out_path` outside the shared folders gets `INVALID_ARGUMENT`, and `details.shared_dirs` lists the host folders. A call without `out_path` writes a new `.wav` file in `<workflow>/` of the output folder of the stack, the first shared folder. A stack without a shared folder gets `BACKEND_NOT_INSTALLED`, and `next_step` names `horus stack-mounts`.
+- **The fingerprint.** The job row holds `request_hash`, the SHA-256 of the compact JSON of the fields `v` (1), `tool` (`generate_speech`), `workflow`, `workflow_rev`, `text`, `voice`, `out_path` and `overwrite` ([ADR 0027](adr/0027-the-idempotency-key-and-the-idempotent-consumer.md)). `workflow_rev` is the SHA-256 of `manifest.json` and one 0 byte, because a speech workflow has no `workflow.json`. `text` has each run of white space as one space. `voice` is the voice after the default. `out_path` is the cleaned host path (in lower case on Windows and macOS), or `null` when the call has no `out_path`. `idempotency_key` is empty: `generate_speech` has no `idempotency_key` argument and no seed. The dedupe is off, so two equal calls make two jobs. The test vectors are `TestSpeechRecipeVectors` of `internal/jobs`.
+- **Progress.** While the job waits, the progress text is `waiting in the horus queue, position P of T, start in about M min`. While it runs, the text is `speaking, 10 s` ([the speech jobs](#the-speech-jobs)).
+- **Cancel.** A cancel of the call, or the end of the session, cancels the job. A queued job moves to `cancelled` at once and never reaches a speech worker. The worker stops a running job, and no audio file of the run stays at `out_path`.
+- **The errors of a job.** The error of a failed job comes to the call with its code, as on the host, and `details.job_id` is the horus job id. Missing speech model files in the stack give `BACKEND_NOT_INSTALLED`, with `install_workflow` in `next_step`.
+- **The agent and the models.** The job row holds `caller` and `resource_key`, as for an image. `resource_key` is the SHA-256 of the sorted SHA-256 values of the model files of the speech workflow (`models.json`).
 
 ### The speech worker in the stack
 

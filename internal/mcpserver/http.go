@@ -78,10 +78,11 @@ const hostHeader = "Horus-Call-Host"
 const linkKeep = time.Minute
 
 // NewHTTP gives the handler of /mcp. o holds the readiness gate and the job
-// queue of the stack: each new session and each call run o.Ready. The stack
-// starts no speech worker, so generate_speech refuses (ADR 0039).
-func NewHTTP(images Images, setup Setup, o Options, c HTTPConfig) http.Handler {
-	s := NewWith(images, setup, nil, o)
+// queue of the stack: each new session and each call run o.Ready. speech
+// checks the arguments of generate_speech: the speech job runs in horus
+// worker, so the API process starts no speech worker (ADR 0047).
+func NewHTTP(images Images, setup Setup, speech Speech, o Options, c HTTPConfig) http.Handler {
+	s := NewWith(images, setup, speech, o)
 	links := newCallLinks()
 	s.AddReceivingMiddleware(links.middleware)
 	// The SDK refuses a request that arrives at a loopback address with a

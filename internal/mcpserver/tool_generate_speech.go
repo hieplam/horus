@@ -6,7 +6,6 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/hieplam/horus/internal/herr"
 	"github.com/hieplam/horus/internal/speak"
 )
 
@@ -14,31 +13,31 @@ import (
 // internal/speak. cmd/horus gives the server a *speak.Service. A test gives
 // it a fake.
 type Speech interface {
-	// Speak makes one speech file.
+	// Speak makes one speech file (the tool generate_speech on the direct
+	// path).
 	Speak(ctx context.Context, r speak.Request, o speak.Options) (*speak.Result, error)
+	// Check checks the arguments of generate_speech, and gives the plan of
+	// the speech job (the tool generate_speech in the stack). It starts no
+	// speech worker.
+	Check(r speak.Request) (speak.Plan, error)
 	// StopWorkers ends each speech worker of this server. uninstall_workflow
 	// calls it before it deletes the model files of a speech workflow.
 	StopWorkers()
 }
 
-// SpeechResult is the result of generate_speech, in the key order that the tool shows.
-type SpeechResult = speak.Result
-
-// speechInStack is the error of generate_speech in the stack: the stack runs
-// only image jobs, and the API process never runs a backend for a job (ADR
-// 0025, ADR 0039).
-func speechInStack() *herr.Error {
-	e := herr.New("BACKEND_UNAVAILABLE", "horus in the Docker stack makes images only: generate_speech does not run in the stack",
-		map[string]any{"tool": "generate_speech", "stack": true})
-	e.Retryable = ptr(false)
-	e.NextStep = "Tell the user that horus in the Docker stack cannot make speech. For speech, the user registers the horus " +
-		"program of this machine (horus register) and sets up the speech workflow (horus setup <workflow> -yes)."
-	return e
+// SpeechResult is the result of generate_speech, in the key order that the
+// tool shows: the result of the speak service, then job_id.
+type SpeechResult struct {
+	speak.Result
+	// JobID is the horus job id of the speech job in the stack. nil on the
+	// direct path: no horus queue.
+	JobID *string `json:"job_id"`
 }
 
-// generateSpeech is the tool. In the stack (inStack), each call gets
-// speechInStack.
-func generateSpeech(speech Speech, inStack bool) tool {
+// generateSpeech is the tool. With q (the stack), the call goes through the
+// job queue (queue_speech.go), and the API process starts no speech worker.
+// Without q, the direct path calls the speak service.
+func generateSpeech(speech Speech, q *Queue) tool {
 	return tool{
 		name:  "generate_speech",
 		title: "Generate speech",
@@ -68,11 +67,12 @@ func generateSpeech(speech Speech, inStack bool) tool {
 				f("transcript", tString).d("The words that horus read back from the audio file. Compare them with your text."),
 				f("seconds", tNumber).d("Wall time of this call."),
 				f("started_worker", tBool).d("True: this call had to start the speech worker first."),
+				f("job_id", tString).null().d("The horus job id of the speech job in the stack. Null: no horus queue."),
 			),
 		}),
 		body: func(ctx context.Context, c *call) (any, error) {
-			if inStack {
-				return nil, speechInStack()
+			if q != nil {
+				return q.speakJob(ctx, speech, c)
 			}
 			res, err := speech.Speak(ctx, speak.Request{
 				Workflow:  c.args.str("workflow"),
@@ -84,7 +84,7 @@ func generateSpeech(speech Speech, inStack bool) tool {
 			if err != nil {
 				return nil, err
 			}
-			return res, nil
+			return &SpeechResult{Result: *res}, nil
 		},
 	}
 }

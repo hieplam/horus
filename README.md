@@ -182,8 +182,9 @@ Without `--build`, the stack keeps the old image and runs the old horus:
 
 The Horus UI is a read-only page at `http://127.0.0.1:8190/` (the port is `HORUS_API_PORT`).
 It shows the readiness, the queue, the running jobs, the recent results, the worker and the
-workflows. In the stack, `generate_speech` and the install of a speech workflow answer
-`BACKEND_UNAVAILABLE`. Use the horus program on the host for speech.
+workflows. In the stack, `generate_speech` answers `BACKEND_UNAVAILABLE`. Use the horus program on the host
+for speech calls. `install_workflow` of a speech workflow downloads only its model files, into the
+speech models folder.
 Full steps: [`docs/setup.md`](docs/setup.md#run-horus-as-a-stack).
 
 ## Uninstall

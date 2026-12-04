@@ -1,7 +1,7 @@
 // Tests of the model tools in the stack (ADR 0041): the plan of
 // install_workflow holds only model files in the models folder of the stack,
-// the tools show the host paths, and the tools refuse a speech workflow and a
-// stack without a models folder. The setup service is the real
+// the tools show the host paths, and the tools refuse a stack without a models
+// folder. The setup service is the real
 // provision.Service on the models folder of the test.
 package mcpserver
 
@@ -174,11 +174,12 @@ func TestModelToolsInTheStackWithoutAModelsFolder(t *testing.T) {
 	}
 }
 
-// TestModelToolsInTheStackRefuseASpeechWorkflow: a speech workflow does not
-// run in the stack, so install_workflow and uninstall_workflow answer
-// BACKEND_UNAVAILABLE, not retryable, with a next_step to the horus program
-// of the host.
-func TestModelToolsInTheStackRefuseASpeechWorkflow(t *testing.T) {
+// TestModelToolsInTheStackDoNotRefuseASpeechWorkflow: a speech workflow does
+// not need the models folder of the stack, so install_workflow and
+// uninstall_workflow do not answer BACKEND_UNAVAILABLE or
+// BACKEND_NOT_INSTALLED, also in a stack without HORUS_MODELS_DIR. The whole
+// setup is in TestInstallSpeechWorkflowInStack.
+func TestModelToolsInTheStackDoNotRefuseASpeechWorkflow(t *testing.T) {
 	models := setupSandbox(t)
 	flows := os.Getenv("HORUS_WORKFLOWS_DIR")
 	manifest, err := os.ReadFile(filepath.Join("..", "catalog", "testdata", "stand-in-speech", "manifest.json"))
@@ -191,14 +192,16 @@ func TestModelToolsInTheStackRefuseASpeechWorkflow(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(flows, "stand-in-speech", "manifest.json"), manifest, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("HORUS_SPEECH_DIR", filepath.Join(t.TempDir(), "speech"))
 	settings.Reset()
-	svc := provision.New(diskFiles{models}, &countingDownloads{}, downComfy{}, diskFiles{models}, "")
-	cs := connect(t, NewWith(&fakeImages{}, svc, nil, Options{Models: ModelsOf(models, hostModels, "windows")}), nil)
-	for _, tool := range []string{"install_workflow", "uninstall_workflow"} {
-		code, _, e := errorOf(t, envelopeOf(t, callTool(t, cs, tool, map[string]any{"workflow": "stand-in-speech"})))
-		ns, _ := e["next_step"].(string)
-		if code != "BACKEND_UNAVAILABLE" || e["retryable"] != false || e["action_by"] != "human" || !strings.Contains(ns, "horus register") {
-			t.Errorf("%s: %v", tool, e)
+	svc := provision.New(diskFiles{models}, &countingDownloads{}, downComfy{}, diskFiles{models}, "").SpeechModelsOnly()
+	for name, m := range map[string]*Models{"with a models folder": ModelsOf(models, hostModels, "windows"), "without one": ModelsOf("", "", "")} {
+		cs := connect(t, NewWith(&fakeImages{}, svc, nil, Options{Models: m}), nil)
+		for _, tool := range []string{"install_workflow", "uninstall_workflow"} {
+			code, _, _ := errorOf(t, envelopeOf(t, callTool(t, cs, tool, map[string]any{"workflow": "stand-in-speech"})))
+			if code == "BACKEND_UNAVAILABLE" || code == "BACKEND_NOT_INSTALLED" {
+				t.Errorf("%s, %s: the stack refuses a speech workflow with %s", name, tool, code)
+			}
 		}
 	}
 }

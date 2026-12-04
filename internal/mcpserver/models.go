@@ -60,21 +60,19 @@ func (m *Models) hostItems(res *provision.Result) {
 }
 
 // refusal gives the error of the tool (install_workflow or
-// uninstall_workflow) for the workflow w in the stack, or nil. A speech
-// workflow does not run in the stack (ADR 0039), and the stack changes model
-// files only in its models folder. On the direct path (m nil), it is nil.
+// uninstall_workflow) for the workflow w in the stack, or nil. An image
+// workflow needs the models folder of the stack. A speech workflow does not:
+// its model files are in the speech models folder, and the setup service of
+// the stack changes only those files (provision.Service.SpeechModelsOnly).
+// On the direct path (m nil), it is nil.
 func (m *Models) refusal(tool string, w *catalog.Workflow) error {
 	if m == nil {
 		return nil
 	}
 	if w.Kind() == catalog.KindSpeech {
-		e := herr.New("BACKEND_UNAVAILABLE",
-			fmt.Sprintf("horus in the Docker stack runs image workflows only: %s of the speech workflow %s does not run in the stack", tool, w.Name),
-			map[string]any{"tool": tool, "workflow": w.Name, "stack": true})
-		e.Retryable = ptr(false)
-		e.NextStep = "Tell the user that horus in the Docker stack cannot set up speech. For speech, the user registers the horus " +
-			"program of this machine (horus register) and sets up the speech workflow there (horus setup <workflow> -yes)."
-		return e
+		// The model files of a speech workflow are in the speech models
+		// folder, not in HORUS_MODELS_DIR (ADR 0047).
+		return nil
 	}
 	if m.Dir == "" {
 		e := herr.New("BACKEND_NOT_INSTALLED",

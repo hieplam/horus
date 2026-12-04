@@ -9,7 +9,7 @@ import (
 	"github.com/hieplam/horus/internal/catalog"
 )
 
-// The statuses of an item (17). The kind of an item is "file", "graph",
+// The statuses of an item (18). The kind of an item is "file", "graph",
 // "server" or "download".
 const (
 	StatusOK          = "OK"           // check: the file, the graph or the server is right
@@ -20,6 +20,7 @@ const (
 	StatusUnlisted    = "UNLISTED"     // check: workflow.json loads a file that models.json does not list
 	StatusNoNode      = "NO_NODE"      // check: the server has no node class of the graph
 	StatusNotSeen     = "NOT_SEEN"     // check: the server does not list the file
+	StatusRestart     = "RESTART"      // check: the server does not list the file, but this install added its folder to extra_model_paths.yaml, so ComfyUI must restart
 	StatusDownloaded  = "DOWNLOADED"   // install: downloaded and verified
 	StatusPresent     = "PRESENT"      // install: already present and verified
 	StatusFailed      = "FAILED"       // install: the download failed

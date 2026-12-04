@@ -117,7 +117,7 @@ func checkError(items []provision.Item) error {
 	if bad := append(byStatus(items, provision.StatusBadSize), byStatus(items, provision.StatusBadHash)...); len(bad) > 0 {
 		return herr.New("FILE_CONFLICT", "a model file on disk differs from models.json", map[string]any{"path": bad[0].Path, "files": bad})
 	}
-	if bad := byStatus(items, provision.StatusNotSeen); len(bad) > 0 {
+	if bad := byStatus(items, provision.StatusNotSeen, provision.StatusRestart); len(bad) > 0 {
 		return herr.New("BACKEND_RESTART_REQUIRED", "the backend does not list the new model files yet", map[string]any{"files": fileNames(bad)})
 	}
 	if bad := byStatus(items, provision.StatusMissing); len(bad) > 0 {

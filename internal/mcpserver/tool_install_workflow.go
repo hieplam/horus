@@ -149,6 +149,9 @@ func install(ctx context.Context, c *call, setup Setup, m *Models) (any, error) 
 	if err != nil {
 		return nil, installError(res, err, w)
 	}
+	if e := checkError(res.Items); e != nil { // RESTART: the files are on disk, but ComfyUI does not list them yet
+		return nil, e
+	}
 	files := fileRows(res.Items, "download", map[string]string{"DOWNLOADED": "downloaded", "PRESENT": "present"})
 	return InstallResult{Workflow: w.Name, InstallState: "installed", AlreadyInstalled: false, Files: files, Seconds: seconds(t0)}, nil
 }
@@ -381,6 +384,9 @@ func installWithSetup(ctx context.Context, c *call, setup Setup, w *catalog.Work
 		e := herr.New("BACKEND_NOT_INSTALLED", fmt.Sprintf("the setup step %s (%s) failed: %v", failed.Name, failed.Kind, err),
 			map[string]any{"step": row, "steps": steps, "output_tail": out.tail(20)})
 		e.NextStep = "Show the message and details.step to the user. When the user has fixed the cause, call install_workflow again with accept_setup=true."
+		return nil, e
+	}
+	if e := checkError(res.Items); e != nil { // RESTART: the files are on disk, but ComfyUI does not list them yet
 		return nil, e
 	}
 	return InstallResult{Workflow: w.Name, InstallState: "installed", AlreadyInstalled: false, Files: planFiles(pl, res), Seconds: seconds(t0)}, nil

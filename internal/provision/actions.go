@@ -172,8 +172,8 @@ func (s *Service) check(ctx context.Context, res *Result, m catalog.ModelList, g
 		res.add(Item{Status: StatusSkip, Kind: "server", Bytes: -1, Detail: "no answer at " + s.server()})
 		return failures, nil
 	}
-	for _, it := range serverCheck(files, refs.NodeTypes, info) {
-		if it.Status != StatusOK {
+	for _, it := range serverCheck(files, refs.NodeTypes, info, res.Mappings) {
+		if it.Status != StatusOK && it.Status != StatusRestart {
 			failures++
 		}
 		res.add(it)
@@ -232,7 +232,7 @@ func graphCheck(listed []catalog.ListedFile, wanted []string) []Item {
 
 // serverCheck compares the node classes of the graph and the checked files
 // with the /object_info of the server.
-func serverCheck(files []catalog.ListedFile, types []string, info graph.ObjectInfo) []Item {
+func serverCheck(files []catalog.ListedFile, types []string, info graph.ObjectInfo, mappings []Mapping) []Item {
 	var out []Item
 	missing := 0
 	for _, t := range types {
@@ -252,7 +252,7 @@ func serverCheck(files []catalog.ListedFile, types []string, info graph.ObjectIn
 		if visible[strings.ToLower(f.Name)] {
 			out = append(out, Item{Status: StatusOK, Kind: "server", Role: f.Role, File: f.Name, Bytes: -1, Detail: "the server lists the file"})
 		} else {
-			out = append(out, Item{Status: StatusNotSeen, Kind: "server", Role: f.Role, File: f.Name, Bytes: -1, Detail: "the server does not list the file"})
+			out = append(out, Item{Status: notSeenStatus(f.Folder, mappings), Kind: "server", Role: f.Role, File: f.Name, Bytes: -1, Detail: "the server does not list the file"})
 		}
 	}
 	return out
@@ -611,4 +611,17 @@ func (s *Service) otherUsers(req Request, f catalog.ListedFile) ([]string, error
 		}
 	}
 	return users, nil
+}
+
+// notSeenStatus is the status of a model file of folder that the server does
+// not list. ComfyUI reads extra_model_paths.yaml only at its start. So when
+// this install added the folder to that file, the file is not a failure: the
+// server must restart (RESTART). Else the file is a real failure (NOT_SEEN).
+func notSeenStatus(folder string, mappings []Mapping) string {
+	for _, m := range mappings {
+		if m.Added && m.Folder == folder {
+			return StatusRestart
+		}
+	}
+	return StatusNotSeen
 }

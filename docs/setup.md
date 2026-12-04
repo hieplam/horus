@@ -309,7 +309,7 @@ run, this took about 2 minutes and 2.0 GB of disk.
 **The model files, on both systems.**
 
 - horus reads the `models.json` of the workflow. It downloads each model file to a `.part` file, checks the size and SHA-256 hash, and renames it only when the hash matches. It skips a file that is already correct. It never overwrites a file that differs. In the Mac test run, the 11 GB took about 5 minutes.
-- When a model folder is outside ComfyUI, horus adds it to `extra_model_paths.yaml`. It makes a backup first. A ComfyUI that runs reads this file only at start: run `horus stop-comfyui`, then `horus start-comfyui`.
+- When a model folder is outside ComfyUI, horus adds it to `extra_model_paths.yaml`. It makes a backup first. A ComfyUI that runs reads this file only at start. When the install added a folder and the running ComfyUI does not list the files yet, the check prints one `RESTART` line in place of the `NOT SEEN` lines, and the command exits 0. Run `horus stop-comfyui`, then `horus start-comfyui`. `horus stop-comfyui` refuses a ComfyUI that a person started: restart that one yourself. A `NOT SEEN` line when the install added no folder stays a failure. The MCP tool `install_workflow` answers `BACKEND_RESTART_REQUIRED` in the same case, because the caller cannot use the files before the restart.
 
 A second run prints `Plan: 0 steps. Nothing is missing.` Press Ctrl+C to stop
 a run. The download that runs ends, the `.part` file stays, and the next run

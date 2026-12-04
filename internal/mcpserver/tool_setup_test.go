@@ -278,6 +278,8 @@ func TestInstallMapsEachStatusToItsCode(t *testing.T) {
 			func(e *herr.Error) bool { return e.Details["path"] == "/m/y" }},
 		{"not seen", []provision.Item{item("NOT_SEEN", "server", "")}, "", nil, "BACKEND_RESTART_REQUIRED",
 			func(e *herr.Error) bool { return fmt.Sprint(e.Details["files"]) == "[x.safetensors]" }},
+		{"restart", []provision.Item{item("RESTART", "server", "")}, "", nil, "BACKEND_RESTART_REQUIRED",
+			func(e *herr.Error) bool { return fmt.Sprint(e.Details["files"]) == "[x.safetensors]" }},
 		{"missing", []provision.Item{item("MISSING", "file", "")}, "", nil, "WORKFLOW_NOT_INSTALLED",
 			func(e *herr.Error) bool { return fmt.Sprint(e.Details["missing"]) == "[x.safetensors]" }},
 		{"unlisted", []provision.Item{item("UNLISTED", "graph", "")}, "", nil, "INTERNAL",

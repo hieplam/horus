@@ -61,7 +61,7 @@ func TestWorkflowPassesTheFlagsAndPrintsTheResult(t *testing.T) {
 		t.Fatalf("exit %d, request %+v, place %+v", code, f.req, place)
 	}
 	want := "License: lic\nInstalling 1 model file(s) for workflow 'demo'.\n-- vae -> /m/vae/v.safetensors\nDownloading v.safetensors\nFAIL: no\n" +
-		"extra_model_paths.yaml: added vae -> /m/vae\nRestart ComfyUI so that it reads the new paths (horus start-comfyui).\n" +
+		"extra_model_paths.yaml: added vae -> /m/vae\nComfyUI must read the new paths. " + restartAdvice + "\n" +
 		"FAIL: 1 of 1 file(s) are not ready.\n" +
 		`HORUS_JSON {"ok":false,"action":"install","workflow":"demo","message":"1 of 1 file(s) are not ready.","items":[{"status":"FAILED","kind":"download","role":"vae","file":"v.safetensors","path":"/m/vae/v.safetensors","bytes":5,"detail":"FAIL: no"}]}` + "\n"
 	if got := strings.ReplaceAll(out.String(), `\`, "/"); got != want {
@@ -72,5 +72,23 @@ func TestWorkflowPassesTheFlagsAndPrintsTheResult(t *testing.T) {
 	called := false
 	if code := Workflow(context.Background(), []string{"check", "-nope"}, io.Discard, io.Discard, func(SetupPlace) Setup { called = true; return f }); code != 2 || called {
 		t.Errorf("exit %d, service called %v", code, called)
+	}
+}
+
+// TestWorkflowInstallPrintsOneRestartLine: files that ask for a restart give
+// one RESTART line, no NOT SEEN line, and exit 0.
+func TestWorkflowInstallPrintsOneRestartLine(t *testing.T) {
+	f := &fakeSetup{res: &provision.Result{OK: true, Action: "install", Workflow: "demo", Checked: true, CheckFiles: 2, Quick: true,
+		Items: []provision.Item{
+			{Status: "OK", Kind: "file", Role: "vae", File: "v.safetensors", Path: "/m/vae/v.safetensors", Bytes: 5},
+			{Status: "RESTART", Kind: "server", Role: "vae", File: "v.safetensors", Bytes: -1},
+			{Status: "RESTART", Kind: "server", Role: "text_encoder", File: "t.safetensors", Bytes: -1}},
+		Mappings: []provision.Mapping{{Folder: "vae", Dir: "/m/vae", Added: true}}}}
+	var out bytes.Buffer
+	code := Workflow(context.Background(), []string{"install", "demo"}, &out, io.Discard, func(SetupPlace) Setup { return f })
+	if code != 0 || strings.Contains(out.String(), "NOT SEEN") || strings.Count(out.String(), "RESTART") != 1 ||
+		!strings.Contains(out.String(), "RESTART   the server does not list 2 model file(s) yet. ComfyUI reads extra_model_paths.yaml only at its start. Run horus stop-comfyui, then horus start-comfyui.") ||
+		strings.Contains(out.String(), "ComfyUI must read the new paths") {
+		t.Errorf("exit %d, output:\n%s", code, out.String())
 	}
 }

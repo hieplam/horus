@@ -8,7 +8,7 @@ written. The caller writes the look (style, palette, light, composition) in the
 subject. The examples below are flat vector because their subjects ask for flat
 vector, with the sentences in
 [`prompts/flux3-klein/flat-vector-tech-style.md`](../../prompts/flux3-klein/flat-vector-tech-style.md).
-The name `it-illustration` is older than this rule. It does not mean a style.
+The name `it-illustration` does not mean a style.
 
 | Example | Subject |
 |---|---|

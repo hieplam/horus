@@ -1,7 +1,7 @@
 # horus: rules for AI agents
 
 You are an agent (Claude Code, Codex, or similar) in a clone of this repo. The
-user describes an outcome. The user does not need to know ComfyUI. There are two
+user describes an outcome. The user does not need to know ComfyUI. There are three
 kinds of work:
 
 - **Make an image.** Call the horus MCP server: `list_workflows`,
@@ -21,7 +21,7 @@ kinds of work:
 | Set up or repair a machine | [`docs/setup.md`](docs/setup.md) |
 | `/mcp` shows `comfy-mcp` or `horus` as failed | Its program is not installed, or `horus` is not on the PATH. `.mcp.json` starts both servers through `horus` (`horus comfy-mcp` and `horus mcp`) on Windows and macOS. Run `horus doctor`, then the command that its FAIL line names (for `horus`: the install line of [step 0 of setup](docs/setup.md#step-0-install-the-horus-program), or `go install ./cmd/horus` in a clone, [how](docs/setup.md#build-horus)). Then ask the user to restart `claude`. |
 | Install the horus program on a new machine | The install line of the [README](README.md#install-horus): `install.ps1` on Windows, `install.sh` on macOS. It checks the SHA-256 of the release asset. `horus version` prints the version. |
-| Set up one workflow on a machine | `horus setup <workflow>` prints the plan and changes nothing. `horus setup <workflow> -yes` runs the plan: ComfyUI first, then the model files. A plan can start with a system package step (7-Zip with `winget`, Python 3.12 with `brew`): it runs only with `-with-packages`. A speech workflow has no ComfyUI step: Python 3.12, FFmpeg, the speech venv, then the model files ([how](docs/setup.md#set-up-a-speech-workflow)). The older names (`check-setup`, `install-comfyui`, `workflow install`) still work. Use `doctor` and `setup`. |
+| Set up one workflow on a machine | `horus setup <workflow>` prints the plan and changes nothing. `horus setup <workflow> -yes` runs the plan: ComfyUI first, then the model files. A plan can start with a system package step (7-Zip with `winget`, Python 3.12 with `brew`): it runs only with `-with-packages`. A speech workflow has no ComfyUI step: Python 3.12, FFmpeg, the speech venv, then the model files ([how](docs/setup.md#set-up-a-speech-workflow)). |
 | Add horus to Claude Code or Codex | `horus register` (Claude Code) or `horus register -client codex`. For the stack: `horus register -docker` (stdio), or `horus register -http` (`/mcp` over HTTP, with the token of `HORUS_API_TOKEN` in the environment of the agent, [how](docs/mcp.md#mcp-over-http-mcp)). On another device, add `-url http://<LAN address of the PC>:8191/mcp` to `-http` ([how](docs/setup.md#serve-the-home-network)). |
 | Run horus as a Docker stack, or check its readiness | [`docs/setup.md`](docs/setup.md#run-horus-as-a-stack), then [the stack and its readiness](docs/mcp.md#the-stack-and-its-readiness). `horus stack-mounts` writes the shared folders and the models folder of `HORUS_MODELS_DIR` (`compose.override.yaml`), then `docker compose up -d --wait`. After a change of the clone, `docker compose up -d --build --wait` builds the two images again ([update the stack](docs/setup.md#update-the-stack)). In the stack, `install_workflow` downloads only model files, into `HORUS_MODELS_DIR` ([how](docs/mcp.md#the-model-files-in-the-stack)). `docker exec horus-api horus ready` prints the 4 checks. A test stack uses `HORUS_STACK=horus_test`, `docker compose -p horus_test` and its own `COMPOSE_FILE`, never the stack `horus`. Next to the stack `horus` with its LAN listener, it also needs `HORUS_API_LAN_PORT=18191`. |
 | Serve horus to another device of the home network (the LAN listener of `horus api`) | [`docs/setup.md`](docs/setup.md#serve-the-home-network): on the PC, `HORUS_API_LAN_BIND=0.0.0.0` and `HORUS_API_HOSTS=<LAN address>` in `.env`, then `docker compose up -d --wait` and the firewall rule. The LAN listener serves only `/mcp` and the download route `GET /files/<job id>` on `HORUS_API_LAN_PORT` (8191), never the Horus UI ([the checks](docs/mcp.md#the-lan-listener)). An agent on another device downloads each PNG from the `download_url` of the result ([how](docs/mcp.md#the-download-route)). The goal suite `goals/2026-12-03-home-network` tests the real stack `horus`. |
@@ -46,9 +46,9 @@ kinds of work:
 | The speech workflow `vi-speech`: its voices, text limits and tags | [`workflows/vi-speech/README.md`](workflows/vi-speech/README.md), then [`docs/specs/2026-11-20-text-to-speech.md`](docs/specs/2026-11-20-text-to-speech.md) |
 | Offer a workflow to other agents | Add `workflows/<name>/manifest.json` ([fields](docs/mcp.md#add-a-workflow-to-the-server)) |
 
-For a tech or IT illustration, use
-[`workflows/it-illustration`](workflows/it-illustration/README.md). Its README
-tells you how to write the caption.
+[`workflows/it-illustration`](workflows/it-illustration/README.md) is a general
+text-to-image workflow. Its name does not mean a style. Its README tells you
+how to write the subject.
 
 **Two MCP servers.** The horus MCP server (`horus`, [`docs/mcp.md`](docs/mcp.md))
 is the product. Every agent makes images and speech with it: it calls `list_workflows`,

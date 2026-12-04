@@ -87,6 +87,13 @@ make images, uses horus on the PC
 and writes the audio file into a shared folder of the host. The result gives
 the host path and the horus job id.
 
+Verified on the real stack from `main` at 2dddd90 (2026-12-04, task
+[#314](https://github.com/hieplam/horus/issues/314)): the 4 rows of the spec
+pass (`speech-in-stack`, `speech-to-client`, `speech-beside-image`,
+`speech-setup-in-stack`), and the frozen suites of text to speech, the job
+queue and the home network still pass. The owner's test on the Mac is a
+follow-up outside the epic.
+
 ## Later
 
 - **MCP tasks for long calls.** Claude Code moves a long MCP call to the

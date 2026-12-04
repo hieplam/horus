@@ -63,6 +63,11 @@ strokes, paper texture visible.
 
 ## Apply a saved prompt
 
+To make an image, pass the Prompt text as `subject` to `generate_image` of the
+horus MCP server, with the saved seed and size.
+
+To debug the graph with a saved prompt, use the comfy MCP tools:
+
 1. Copy the workflow to a scratch path. Never change the committed file.
 2. Run `list_workflow_slots` on the copy.
 3. Run `set_workflow_slot` for the prompt, seed, size, and steps. Use `stdout=False` to write the copy.

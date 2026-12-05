@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.1.11](https://github.com/hieplam/horus/compare/v0.1.10...v0.1.11) (2026-12-05)
+
+
+### Features
+
+* **mcpserver:** generate_speech in the stack submits a speech job to jobs.speech ([#310](https://github.com/hieplam/horus/issues/310)) ([#321](https://github.com/hieplam/horus/issues/321)) ([05ffc8c](https://github.com/hieplam/horus/commit/05ffc8cac5949b8575979ae4d8e73b0d03ae2da6))
+* **mcpserver:** install_workflow, uninstall_workflow and list_workflows of a speech workflow in the stack ([#311](https://github.com/hieplam/horus/issues/311)) ([#320](https://github.com/hieplam/horus/issues/320)) ([c0f0439](https://github.com/hieplam/horus/commit/c0f04394d6081eafbc1cc19aebdb868304224b56))
+* **mcpserver:** the download route gives the audio file of a speech job, and download_url in the speech result ([#312](https://github.com/hieplam/horus/issues/312)) ([#324](https://github.com/hieplam/horus/issues/324)) ([b776bb6](https://github.com/hieplam/horus/commit/b776bb6fb2d2b0c093225402f2a2ca027a954a37))
+* **speak:** generate_speech returns wrong_word_share (ADR 0050) ([#334](https://github.com/hieplam/horus/issues/334)) ([6375280](https://github.com/hieplam/horus/commit/6375280e2a39b826447895cabf65e6d42b0c409d))
+* **stack:** add the worker image and mount the speech models of the host ([#308](https://github.com/hieplam/horus/issues/308)) ([#319](https://github.com/hieplam/horus/issues/319)) ([b6afb1a](https://github.com/hieplam/horus/commit/b6afb1a4fea4c9dba79c261d7f744ae8a4b4fe0a))
+* **webui:** show speech jobs and the two counts of slots ([#313](https://github.com/hieplam/horus/issues/313)) ([#325](https://github.com/hieplam/horus/issues/325)) ([2dddd90](https://github.com/hieplam/horus/commit/2dddd90b77134ba3aa7968aec31c906a72a1bf4d))
+* **worker:** speech jobs run in their own slots (HORUS_SPEECH_CONCURRENCY) ([#309](https://github.com/hieplam/horus/issues/309)) ([#317](https://github.com/hieplam/horus/issues/317)) ([e8fd094](https://github.com/hieplam/horus/commit/e8fd09457e4afd7c248cefea8455a0d913b57119))
+
+
+### Bug Fixes
+
+* **cli:** order the uninstall lines, name horus setup in the workflow list, state the 0.x bump rule ([#166](https://github.com/hieplam/horus/issues/166)) ([#304](https://github.com/hieplam/horus/issues/304)) ([bec8a44](https://github.com/hieplam/horus/commit/bec8a44f6d029215134354e00c7dcc16b4eb5c8c))
+* **doctor:** say there is no repo outside a clone, and warn when the install folder and the repo overlap ([#303](https://github.com/hieplam/horus/issues/303)) ([ea7556f](https://github.com/hieplam/horus/commit/ea7556f0383cb9a6e5d891debf5a45ae7c0a11a8))
+* **herr:** next_step texts need no horus repo ([#167](https://github.com/hieplam/horus/issues/167)) ([#300](https://github.com/hieplam/horus/issues/300)) ([e989379](https://github.com/hieplam/horus/commit/e989379d766d624bb43efbbac07abc94fa8644c1))
+* **jobs:** the readiness and the worker log name the image slots and the speech slots ([#326](https://github.com/hieplam/horus/issues/326)) ([#329](https://github.com/hieplam/horus/issues/329)) ([1fa660c](https://github.com/hieplam/horus/commit/1fa660cf16a7d8a9af685608eb44c4b9fb8f5d8b))
+* **mcpserver:** log a client cancel as INFO, not crashed ([#316](https://github.com/hieplam/horus/issues/316)) ([#318](https://github.com/hieplam/horus/issues/318)) ([2ee3834](https://github.com/hieplam/horus/commit/2ee38340d66b2744ea32478a99203d8ac196f418))
+* **mcpserver:** name the folder of a 2026-07-28 client, and document the stack update ([#267](https://github.com/hieplam/horus/issues/267)) ([#306](https://github.com/hieplam/horus/issues/306)) ([e1788c5](https://github.com/hieplam/horus/commit/e1788c5d0e6d73318bfae066c6ee698839f4515d))
+* **mcpserver:** OUTPUT_EXISTS in the stack names the host path ([#323](https://github.com/hieplam/horus/issues/323)) ([#328](https://github.com/hieplam/horus/issues/328)) ([9f16e4c](https://github.com/hieplam/horus/commit/9f16e4c70b688b1469f062da3d4523e9b37e484a))
+* **provision:** a NOT SEEN file after a new extra_model_paths.yaml folder asks for a restart ([#129](https://github.com/hieplam/horus/issues/129)) ([#305](https://github.com/hieplam/horus/issues/305)) ([35d7d33](https://github.com/hieplam/horus/commit/35d7d33ec23f86929dd13f3b97fd396ebe551eff))
+* **webui:** short job id is the last 8 characters, and the subject of a running job takes one line ([#272](https://github.com/hieplam/horus/issues/272)) ([#302](https://github.com/hieplam/horus/issues/302)) ([48823e2](https://github.com/hieplam/horus/commit/48823e283502e24848ae6dcff53f828512d1601e))
+
 ## [0.1.10](https://github.com/hieplam/horus/compare/v0.1.9...v0.1.10) (2026-12-03)
 
 

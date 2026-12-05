@@ -139,7 +139,7 @@ internal/catalog/, graph/, herr/, httpguard/, jobdata/, settings/, platform/, ve
 internal/speechsetup/             base: where the speech setup is (the speech folder: venv/, models/, worker.py) and which parts a speech workflow needs
 internal/archtest/                the test of the design rules
 internal/brokertest/              the contract suite of a broker and the store contract of a job store (each one passes its suite), the in-memory broker and the in-memory job store of the tests
-scripts/                          lint-public.py (a Python check before a pull request: private data, dead links, the ADR folder), frozen-suites.py (refuses a change to a frozen goal suite), build-release.sh (builds the 3 release assets)
+scripts/                          lint-public.py (a Python check before a pull request: private data, dead links, the ADR folder), frozen-suites.py (refuses a change to a frozen goal suite), pr-verify.py (fails a pull request whose body has no Verify section with Red, Green and Stub check), build-release.sh (builds the 3 release assets)
 tests/                            mcp_contract.py (the contract test of the MCP server, fake ComfyUI, no GPU), stack-sandbox.yaml (the workflows folder of a test stack), peak_load.py (the peak tool: many agents at once), workflow_parity.py, requirements.txt
 tests/speech/                     the tests with the real speech models (not in CI): baseline.py, worker_real.py (it runs only with HORUS_SPEECH_REAL=1), real_run.py and sentences.json (the real run of the goal suite)
 workflows/embed.go                the go:embed line: the program holds each workflow folder (add a new folder there)
@@ -182,6 +182,11 @@ Python 3.12 with `pip install -r tests/requirements.txt` ([how](docs/mcp.md#test
 - **Work that fits in one pull request needs no spec and no epic.** Its pull
   request still has a `## Verify` section. When the owner ratifies goal rows
   for such work, rule 8 of the goal suites applies.
+- **Each pull request has a `## Verify` section that names Red, Green and Stub
+  check**, each as a list item, a bold label or a `###` heading. For a change
+  with no code to fail, Red is "not applicable" and the reason. The CI job
+  `pr-verify` (`scripts/pr-verify.py`) fails a pull request without the three
+  parts. It does not check a pull request of release-please.
 
 ## Goal suites
 

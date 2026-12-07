@@ -82,3 +82,5 @@ record. You do not need to remember it:
 | [0048](0048-speech-jobs-have-their-own-slots.md) | Give speech jobs their own slots in `horus worker` | Accepted |
 | [0049](0049-the-download-route-also-gives-the-audio-file-of-a-speech-job.md) | The download route also gives the audio file of a speech job | Accepted |
 | [0050](0050-generate-speech-returns-the-share-of-wrong-words.md) | `generate_speech` returns the share of wrong words, and the calling agent still decides | Accepted |
+| [0051](0051-a-ratchet-is-only-for-a-goal-row-that-changes-what-exists.md) | A ratchet is only for a goal row that changes what exists, and its baseline is a file of the suite | Accepted |
+| [0052](0052-only-the-owner-changes-a-ratified-goal.md) | Only the owner changes a ratified goal, and the last pull request starts with a result table | Accepted |

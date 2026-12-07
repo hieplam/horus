@@ -8,6 +8,7 @@
 package goals
 
 import (
+	"encoding/json"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -29,8 +30,36 @@ const buildLine = "//go:build goal"
 
 // spec is what the link check reads from one spec file.
 type spec struct {
-	rows     []string // the goal rows of the table "Ratified goal"
+	rows     []string          // the goal rows of the table "Ratified goal"
+	ratchet  map[string]string // the cell "Ratchet" of each row, when the table has that column as its last column
 	finished bool
+}
+
+// baselineFile is the file of a suite that holds the number of each ratchet
+// before the build.
+const baselineFile = "baseline.json"
+
+// baselineEntry is the entry of one goal row in the baseline file.
+type baselineEntry struct {
+	Command string   `json:"command"` // the committed command that prints the number
+	Unit    string   `json:"unit"`
+	Better  string   `json:"better"` // "lower" or "higher"
+	Before  *float64 `json:"before"` // null until the baseline task measures it on main
+	Runs    int      `json:"runs"`
+}
+
+// lastCell gives the last cell of a table line.
+func lastCell(ln string) string {
+	ln = strings.TrimSuffix(strings.TrimSpace(ln), "|")
+	if i := strings.LastIndex(ln, "|"); i >= 0 {
+		ln = ln[i+1:]
+	}
+	return strings.TrimSpace(ln)
+}
+
+// noRatchet tells if a cell "Ratchet" says that the row has no ratchet.
+func noRatchet(cell string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.Trim(cell, "`*_ ")), "none")
 }
 
 // readSpec reads the goal rows and the finished block from the text of a spec.
@@ -38,17 +67,25 @@ type spec struct {
 // is a name in backticks.
 func readSpec(text string) spec {
 	var s spec
-	inGoal := false
+	inGoal, hasRatchet := false, false
 	for _, ln := range strings.Split(text, "\n") {
 		ln = strings.TrimRight(ln, "\r")
 		switch {
 		case strings.HasPrefix(ln, finishedMark):
 			s.finished = true
 		case strings.HasPrefix(ln, "## "):
-			inGoal = strings.HasPrefix(ln, "## Ratified goal")
+			inGoal, hasRatchet = strings.HasPrefix(ln, "## Ratified goal"), false
+		case inGoal && strings.HasPrefix(ln, "| Row"):
+			hasRatchet = lastCell(ln) == "Ratchet"
 		case inGoal && strings.HasPrefix(ln, "| `"):
 			if name, _, ok := strings.Cut(ln[3:], "`"); ok && name != "" {
 				s.rows = append(s.rows, name)
+				if hasRatchet {
+					if s.ratchet == nil {
+						s.ratchet = map[string]string{}
+					}
+					s.ratchet[name] = lastCell(ln)
+				}
 			}
 		}
 	}
@@ -169,6 +206,54 @@ func checkSuite(dir, stem string, s spec) ([]string, error) {
 	for fn := range usesT {
 		if _, ok := rowOf[fn]; !ok {
 			add("%s matches no row of docs/specs/%s.md", fn, stem)
+		}
+	}
+	if !s.finished {
+		found, err := checkRatchets(dir, s)
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range found {
+			add("%s", f)
+		}
+	}
+	return problems, nil
+}
+
+// checkRatchets checks the cell "Ratchet" of each row of an open spec. The
+// cell is "none", or the baseline file of the suite has an entry for the row.
+// The suite of a finished spec is a record, so the check leaves it.
+func checkRatchets(dir string, s spec) ([]string, error) {
+	var rows []string
+	for _, row := range s.rows {
+		if cell, ok := s.ratchet[row]; ok && !noRatchet(cell) {
+			rows = append(rows, row)
+		}
+	}
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	entries := map[string]baselineEntry{}
+	text, err := os.ReadFile(filepath.Join(dir, baselineFile))
+	switch {
+	case os.IsNotExist(err):
+	case err != nil:
+		return nil, err
+	default:
+		if err := json.Unmarshal(text, &entries); err != nil {
+			return []string{fmt.Sprintf("%s is not a JSON object with one entry for each row: %v", baselineFile, err)}, nil
+		}
+	}
+	var problems []string
+	for _, row := range rows {
+		e, ok := entries[row]
+		switch {
+		case !ok:
+			problems = append(problems, fmt.Sprintf("the row `%s` has a ratchet and no entry in %s: write the cell `none (new behaviour)`, or add the entry", row, baselineFile))
+		case strings.TrimSpace(e.Command) == "":
+			problems = append(problems, fmt.Sprintf("the entry `%s` of %s has no command", row, baselineFile))
+		case e.Better != "lower" && e.Better != "higher":
+			problems = append(problems, fmt.Sprintf("the entry `%s` of %s has the field better %q: it is \"lower\" or \"higher\"", row, baselineFile, e.Better))
 		}
 	}
 	return problems, nil
@@ -322,6 +407,54 @@ func TestFileWithoutTheBuildLineFails(t *testing.T) {
 	suite := strings.TrimPrefix(goodSuite, buildLine+"\n\n")
 	got := planted(t, map[string]string{"docs/specs/2026-01-02-x.md": openSpec, "goals/2026-01-02-x/row_test.go": suite})
 	wantOne(t, got, "row_test.go has no line //go:build goal")
+}
+
+// ratchetSpec is an open spec whose table has the column "Ratchet": one row
+// of new behaviour and one row that changes what exists.
+const ratchetSpec = "# Spec\n\n## Ratified goal (owner)\n\n| Row | Outcome | Ratchet |\n|---|---|---|\n| `same-behaviour` | x | none (new behaviour) |\n| `link` | y | Seconds for one image: the number of today, then lower |\n"
+
+func TestRatchetWithoutBaselineEntryFails(t *testing.T) {
+	spec := map[string]string{"docs/specs/2026-01-02-x.md": ratchetSpec, "goals/2026-01-02-x/row_test.go": goodSuite}
+	wantOne(t, planted(t, spec), "the row `link` has a ratchet and no entry in baseline.json")
+
+	spec["goals/2026-01-02-x/baseline.json"] = `{"same-behaviour": {"command": "x", "better": "lower", "before": 1}}`
+	wantOne(t, planted(t, spec), "the row `link` has a ratchet and no entry in baseline.json")
+}
+
+func TestRatchetWithBaselineEntryPasses(t *testing.T) {
+	for name, before := range map[string]string{"not measured yet": "null", "measured": "400.5"} {
+		got := planted(t, map[string]string{
+			"docs/specs/2026-01-02-x.md":       ratchetSpec,
+			"goals/2026-01-02-x/row_test.go":   goodSuite,
+			"goals/2026-01-02-x/baseline.json": `{"link": {"command": "python tests/peak_load.py", "unit": "seconds", "better": "lower", "before": ` + before + `, "runs": 3}}`,
+		})
+		if len(got) != 0 {
+			t.Errorf("%s: got %q, want no problem", name, got)
+		}
+	}
+}
+
+func TestBaselineEntryWithoutCommandOrDirectionFails(t *testing.T) {
+	for entry, want := range map[string]string{
+		`{"link": {"better": "lower", "before": 1}}`:                "has no command",
+		`{"link": {"command": "x", "better": "good", "before": 1}}`: "has the field better",
+		`[1]`: "is not a JSON object",
+	} {
+		got := planted(t, map[string]string{
+			"docs/specs/2026-01-02-x.md":       ratchetSpec,
+			"goals/2026-01-02-x/row_test.go":   goodSuite,
+			"goals/2026-01-02-x/baseline.json": entry,
+		})
+		wantOne(t, got, want)
+	}
+}
+
+func TestRatchetOfAFinishedSpecIsNotChecked(t *testing.T) {
+	spec := strings.Replace(ratchetSpec, "# Spec\n\n", "# Spec\n\n"+finishedMark+" Done.\n\n", 1)
+	got := planted(t, map[string]string{"docs/specs/2026-01-02-x.md": spec, "goals/2026-01-02-x/row_test.go": goodSuite})
+	if len(got) != 0 {
+		t.Errorf("got %q, want no problem", got)
+	}
 }
 
 func TestFuncName(t *testing.T) {

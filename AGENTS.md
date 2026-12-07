@@ -117,7 +117,7 @@ docs/                             setup, style-to-workflow, concepts, running, m
 docs/adr/                         the decision records (ADRs): one file for one decision, README.md is the index
 docs/specs/                       the spec of each piece of work: the ratified goal rows and the design
 goals/<spec stem>/                the goal suite of one spec: one test function for each goal row (go test -tags goal)
-goals/link_test.go                the link check: each suite has a spec, each goal row has a function
+goals/link_test.go                the link check: each suite has a spec, each goal row has a function, each ratchet has an entry in the baseline file of its suite
 cmd/horus/                        wiring: main.go (the command table) and wiring.go (creates the adapters and gives them to the services)
 internal/cli/                     handler: one file for each command group (flags in, text out)
 internal/mcpserver/               handler: the 6 MCP tools, the envelope, the progress notifications, the readiness of the stack (the 4 checks) and the NOT_READY gate, and /mcp over Streamable HTTP (http.go)
@@ -139,7 +139,7 @@ internal/catalog/, graph/, herr/, httpguard/, jobdata/, settings/, platform/, ve
 internal/speechsetup/             base: where the speech setup is (the speech folder: venv/, models/, worker.py) and which parts a speech workflow needs
 internal/archtest/                the test of the design rules
 internal/brokertest/              the contract suite of a broker and the store contract of a job store (each one passes its suite), the in-memory broker and the in-memory job store of the tests
-scripts/                          lint-public.py (a Python check before a pull request: private data, dead links, the ADR folder), frozen-suites.py (refuses a change to a frozen goal suite), pr-verify.py (fails a pull request whose body has no Verify section with Red, Green and Stub check), build-release.sh (builds the 3 release assets)
+scripts/                          lint-public.py (a Python check before a pull request: private data, dead links, the ADR folder), frozen-suites.py (refuses a change to a frozen goal suite), pr-verify.py (fails a pull request whose body has no Verify section with Red, Green and Stub check), ratified-goals.py (fails a pull request that changes the ratified goal of a merged spec), build-release.sh (builds the 3 release assets)
 tests/                            mcp_contract.py (the contract test of the MCP server, fake ComfyUI, no GPU), stack-sandbox.yaml (the workflows folder of a test stack), peak_load.py (the peak tool: many agents at once), workflow_parity.py, requirements.txt
 tests/speech/                     the tests with the real speech models (not in CI): baseline.py, worker_real.py (it runs only with HORUS_SPEECH_REAL=1), real_run.py and sentences.json (the real run of the goal suite)
 workflows/embed.go                the go:embed line: the program holds each workflow folder (add a new folder there)
@@ -187,6 +187,16 @@ Python 3.12 with `pip install -r tests/requirements.txt` ([how](docs/mcp.md#test
   with no code to fail, Red is "not applicable" and the reason. The CI job
   `pr-verify` (`scripts/pr-verify.py`) fails a pull request without the three
   parts. It does not check a pull request of release-please.
+- **A ratchet is only for work that changes what exists**: a refactor, a
+  migration, a clean-up, a performance improvement. A ratchet is a number that
+  the code of today has, and that can get worse while the tests still pass.
+  Examples: the seconds for the same prompt on the same workflow, the length of
+  an allow list. The `## Verify` section of such work has a fourth part,
+  **Ratchet**: the committed command, the number before and after from that
+  command with the same input, and the change in percent
+  ("400 s → 250 s, 37.5 % less"). Work that adds behaviour writes
+  `Ratchet: none (new behaviour)`. Never use a count of test cases, of files or
+  of goal rows that pass as a ratchet.
 
 ## Goal suites
 
@@ -206,21 +216,47 @@ is an example.
    tests) and reads files.
 5. **Run only the suite of your spec**:
    `go test -tags goal -v ./goals/<spec stem>`. Put the output in the
-   `## Verify` section, with the count of `--- PASS` lines before and after.
-   The count can only rise.
+   `## Verify` section, with the line `Goal rows pass: k of N` before and
+   after. The number k is the count of `--- PASS` lines, and it can only rise.
+   This line is the progress of the work. It is not a ratchet, and no issue
+   gives its numbers before the run.
 6. **The last pull request of the work** shows each row as PASS and adds the
    block `> **Record of a finished phase.**` to the spec, as its last change.
-   The suite is then frozen.
+   The suite is then frozen. The body of that pull request starts with the
+   result table for the owner, one line for each goal row, with these columns:
+   the goal row, what the user sees, what the oracle ran on (the real stack or
+   a fake), the stub that the row function failed on, and the ratchet (before
+   and after, or `none`). The table fits one screen, and the run output comes
+   after it.
 7. **Never edit a frozen suite.** A change to a finished feature gets a new
    spec and a new suite.
 8. **Work that fits in one pull request** gets a suite only when the owner
    ratifies goal rows for it. Then the pull request also adds a short spec
    with the goal table.
+9. **The cell `Ratchet` of a goal row is `none (new behaviour)`, or it names a
+   number of the code of today.** A row has a ratchet only when it changes what
+   exists ([Feature work](#feature-work-one-place-for-each-record)). Then
+   `goals/<spec stem>/baseline.json` has an entry with the name of the row:
+   `command` (the committed command that prints the number), `unit`, `better`
+   (`lower` or `higher`), `before` and `runs`. `before` is `null` in the pull
+   request of the spec. The first task runs the command on `main` before the
+   build, `runs` times, and writes the number. The row function runs the same
+   command and fails while `before` is `null`, and when the new number is not
+   better than `before`. When CI can run the command, a test of `go test ./...`
+   or a CI step keeps the number after the phase.
+10. **Only the owner changes the section `## Ratified goal` of a merged spec.**
+    When a measurement shows that a row or a threshold is wrong, write the
+    measurement and the row that you propose in an issue, and wait for the
+    owner. The owner adds the label `owner-ratified` to the pull request that
+    changes the section. Never add that label yourself.
 
-`go test ./goals` checks rules 1, 2 and 4 on each pull request, and CI compiles
-each suite with `go vet -tags goal ./goals/...`. For rule 7, a hook refuses a
-Write or an Edit of a file of a frozen suite, and the CI step
-`scripts/frozen-suites.py --base` fails a pull request that changes one.
+`go test ./goals` checks rules 1, 2 and 4 and the baseline entry of rule 9 on
+each pull request, and CI compiles each suite with
+`go vet -tags goal ./goals/...`. For rule 7, a hook refuses a Write or an Edit
+of a file of a frozen suite, and the CI step `scripts/frozen-suites.py --base`
+fails a pull request that changes one. For rule 10, the CI job
+`ratified-goals` (`scripts/ratified-goals.py --base`) fails a pull request
+that changes the section without the label.
 
 ## Pages that agents read
 

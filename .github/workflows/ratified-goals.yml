@@ -1,0 +1,28 @@
+name: ratified-goals
+
+# The section "## Ratified goal" of a merged spec holds what the owner ratified.
+# This job fails a pull request that changes it. The owner adds the label
+# "owner-ratified" to the pull request, and the job passes (AGENTS.md, section
+# "Goal suites").
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  ratified-goals:
+    name: ratified-goals
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2 # the step reads the base commit of the pull request (HEAD^1)
+      - name: The cases of the script pass
+        run: python3 scripts/ratified-goals.py --self-test
+      - name: No change to the ratified goal of a merged spec
+        env:
+          PR_LABELS: ${{ toJson(github.event.pull_request.labels.*.name) }}
+        run: python3 scripts/ratified-goals.py --base HEAD^1

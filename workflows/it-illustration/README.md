@@ -87,7 +87,7 @@ and outside it. MCP (Model Context Protocol) is how an agent calls tools.
 
 1. `list_workflows`. Check that `it-illustration` shows `install_state: installed`. If it does not, call `install_workflow`. That tool asks the user to accept the license first.
 2. `describe_workflow(workflow="it-illustration")`. Read `subject.rules` and `subject.examples`.
-3. `generate_image(workflow="it-illustration", subject="...")`. Write the whole caption in `subject`. `seed`, `width`, `height` and `out_path` are optional. The call waits until the PNG is on disk (often 3 to 8 minutes) and returns its path.
+3. `generate_image(workflow="it-illustration", subject="...")`. Write the whole caption in `subject`. `seed`, `width` and `height` are optional. The call waits until the PNG is on disk (often 3 to 8 minutes) and returns its path and `download_url`.
 4. Open the PNG. Check that it matches the subject and the look that the caption asks for. When it does not, change one thing in the subject and call again.
 
 On `ok=false`, read `error.code`, `error.action_by` and `error.next_step`

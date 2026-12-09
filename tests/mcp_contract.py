@@ -1154,7 +1154,7 @@ HTTP_RUN = False
 HTTP_URL = ""
 # The count of checks of the run on the stack (the checks of the host run, less STACK_SKIPPED, and the 2 stack checks:
 # the stack ran the call, and the stack mounts the models folder of the test).
-STACK_TOTAL = 38
+STACK_TOTAL = 37
 
 
 # The checks that the run on the stack leaves out, and why (the pull request of task #203 lists them too).
@@ -1222,9 +1222,9 @@ def main() -> int:
                 print(log.read_text(encoding="utf-8", errors="replace")[-2000:])
     passed = sum(1 for ok, _, _ in c.rows if ok)
     shipped = sum(1 for d in (ROOT / "workflows").iterdir() if (d / "manifest.json").is_file())
-    # 44 server checks of the image tools, the kind and the code table, 14 speech checks, 5 checks of the speech setup,
+    # 44 server checks of the image tools, the kind and the code table, 13 speech checks, 5 checks of the speech setup,
     # 2 checks of the speech uninstall, plus 2 style-neutral checks for each shipped workflow
-    total = 44 + 14 + 5 + 2 + 2 * shipped
+    total = 44 + 13 + 5 + 2 + 2 * shipped
     if a.stack:
         total = STACK_TOTAL
     if a.report:

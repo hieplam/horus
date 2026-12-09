@@ -246,8 +246,9 @@ gets its place in the queue and its estimated start as progress. See
 [`generate_image` in the stack](mcp.md#generate_image-in-the-stack).
 
 **Shared folder.** A folder of this machine that the stack mounts into its
-containers. An agent of the stack can ask for a PNG only in a shared folder,
-and it gets the path of this machine back. `HORUS_SHARED_DIRS` names the
+containers. horus writes each PNG and audio file into its output folder, which
+is a shared folder, and the result gives the path of this machine and the URL
+of the file (`download_url`). `HORUS_SHARED_DIRS` names the
 shared folders, and `horus stack-mounts` writes their mounts.
 
 **Models folder of the stack.** The folder of this machine with the model
@@ -256,8 +257,8 @@ into `horus-api`. In the stack, `install_workflow` downloads only model files
 into it, and never installs ComfyUI. See
 [the model files in the stack](mcp.md#the-model-files-in-the-stack).
 
-**If wrong.** An `out_path` outside the shared folders gets
-`INVALID_ARGUMENT` with the list of the shared folders. A full queue gives
+**If wrong.** A call with `out_path` gets `INVALID_ARGUMENT` that names
+`out_path`: the caller gives no file path ([ADR 0054](adr/0054-the-caller-gives-no-file-path-and-downloads-the-file.md)). A full queue gives
 `QUEUE_FULL`: call again after `details.retry_after_seconds`. A stack without
 `HORUS_MODELS_DIR` shows each image workflow as `not_installed`, and its
 `install_workflow` gives `BACKEND_NOT_INSTALLED` that names the setting.

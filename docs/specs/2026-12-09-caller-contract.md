@@ -12,6 +12,19 @@ speech in the stack of
 [`2026-12-04-speech-in-the-stack.md`](2026-12-04-speech-in-the-stack.md). The
 suites of these specs are frozen.
 
+> **Record of a finished phase.** Both goal rows passed on 2026-12-09 on
+> `main` at commit 5a80ff2, on the PC, with the real stack and the real
+> ComfyUI: `Goal rows pass: 2 of 2`. On the same day, the agent acceptance
+> ([issue #342](https://github.com/hieplam/horus/issues/342)) found no open
+> defect in horus. Three `claude -p` sessions, each with only the horus MCP
+> server, made an image and a speech file with no path. Each file came from
+> its `download_url`, and each matched the file on the PC by SHA-256. A
+> session that started while ComfyUI was down read `NOT_READY` with
+> `action_by` human, and made its image after ComfyUI was up, in the same
+> session. Two HTTP runs did not count: their permission setup blocked the
+> download, and the files they saved were 401 error text. The reasons are in
+> the `## Decisions` section of the pull request that records this block.
+
 ## What this work delivers
 
 Two problems came from an agent session of another repo on 2026-12-08. The

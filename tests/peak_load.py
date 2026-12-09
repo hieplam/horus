@@ -24,10 +24,11 @@ Targets:
          fake as its ComfyUI: start the stack with HORUS_COMFYUI_URL
          http://host.docker.internal:<--port>. The tool waits up to
          --ready-timeout seconds until `docker exec <stack>-api horus ready`
-         exits 0, then starts the calls. --out-dir must be a shared folder of
-         the stack (HORUS_SHARED_DIRS).
+         exits 0, then starts the calls. The stack must have a shared folder
+         (HORUS_SHARED_DIRS): horus writes each PNG into its output folder, and
+         the result gives the path of the file.
 
-    python tests/peak_load.py --target stack --stack horus_test --port 18188 --out-dir <shared folder> --calls 12 --leave 3,6
+    python tests/peak_load.py --target stack --stack horus_test --port 18188 --calls 12 --leave 3,6
 
 --listen is the address of the fake: 127.0.0.1 (the default) for Docker
 Desktop, which gives a container the loopback of the host at
@@ -294,7 +295,7 @@ def kill_hard(process) -> None:
         os.kill(process.pid, signal.SIGKILL)
 
 
-async def one_call(n: int, a, params: StdioServerParameters, out: Path, barrier: asyncio.Barrier,
+async def one_call(n: int, a, params: StdioServerParameters, barrier: asyncio.Barrier,
                    result: dict, errlog) -> None:
     """One agent: start a session, wait for the others, call generate_image once."""
     try:
@@ -307,13 +308,14 @@ async def one_call(n: int, a, params: StdioServerParameters, out: Path, barrier:
                 try:
                     res = await asyncio.wait_for(
                         s.call_tool("generate_image", {"workflow": "it-illustration", "subject": SUBJECT,
-                                                       "out_path": str(out), "seed": SEED_BASE + n}),
+                                                       "seed": SEED_BASE + n}),
                         timeout=GENERATE_TIMEOUT / a.scale + QUEUE_TIMEOUT / a.scale + 120)
                 except asyncio.TimeoutError:
                     result.update(kind="no_answer", end=time.monotonic())
                     return
                 result["end"] = time.monotonic()
                 env = env_of(res)
+                out = Path(str((env.get("result") or {}).get("path", "")))
                 if env.get("ok") and out.is_file() and out.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n":
                     result["kind"] = "png"
                 elif env.get("ok"):
@@ -373,7 +375,6 @@ async def run(a, fake: FakeComfy, port: int, tmp: Path) -> dict:
         "HORUS_RUN_ESTIMATE": str(round(RUN_ESTIMATE / a.scale)),
         "PYTHONUTF8": "1",
     }
-    out_dir = Path(a.out_dir) if a.out_dir else tmp / "images"
     leave = {int(x) for x in a.leave.split(",") if x.strip()}
     results = {n: {} for n in range(1, a.calls + 1)}
     left_at: dict[int, float] = {}
@@ -389,8 +390,7 @@ async def run(a, fake: FakeComfy, port: int, tmp: Path) -> dict:
                      "HORUS_WORKFLOWS_DIR", "HORUS_OUTPUT_DIR") for x in ("-e", f"{k}={v}")]
             params = StdioServerParameters(command=cmd[0], args=[*cmd[1:3], *args, *cmd[3:]],
                                            env={"HORUS_PEAK_CALL": str(n)})
-        tasks.append(asyncio.create_task(one_call(n, a, params, out_dir / f"call-{n}.png", barrier,
-                                                  results[n], errlogs[n - 1])))
+        tasks.append(asyncio.create_task(one_call(n, a, params, barrier, results[n], errlogs[n - 1])))
     leavers = [asyncio.create_task(leaver(n, a.leave_at / a.scale, results[n], left_at, fake)) for n in sorted(leave) if n in results]
     await asyncio.gather(*tasks, return_exceptions=True)
     # Jobs that nobody waits for still run in the fake. Wait until the fake is idle.
@@ -435,7 +435,6 @@ def main() -> int:
     ap.add_argument("--log", default="", help="the log of the requests of the fake")
     ap.add_argument("--port", type=int, default=0, help="the port of the fake (default: a free port)")
     ap.add_argument("--listen", default="127.0.0.1", help="the address of the fake (Docker on Linux: 0.0.0.0)")
-    ap.add_argument("--out-dir", default="", help="the folder of the PNG files (stack: a shared folder; default: a temporary folder)")
     ap.add_argument("--ready-timeout", type=float, default=180, help="stack: the most seconds to wait until horus ready exits 0")
     a = ap.parse_args()
     with tempfile.TemporaryDirectory(prefix="horus-peak-") as td:

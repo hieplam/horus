@@ -7,6 +7,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math/big"
 	"reflect"
 	"strings"
@@ -93,7 +94,7 @@ func TestGenerateImageToolCallsTheService(t *testing.T) {
 		got <- r.Params.Message
 	}})
 	params := &mcp.CallToolParams{Name: "generate_image", Arguments: json.RawMessage(`{"workflow": "it-illustration", "subject": "` +
-		testSubject + `", "out_path": "/x/a.png", "seed": 18446744073709551615, "width": 1024, "overwrite": true}`)}
+		testSubject + `", "seed": 18446744073709551615, "width": 1024}`)}
 	params.SetProgressToken("tok-1")
 	res, err := cs.CallTool(context.Background(), params)
 	if err != nil {
@@ -113,8 +114,8 @@ func TestGenerateImageToolCallsTheService(t *testing.T) {
 		t.Fatalf("requests: %v", reqs)
 	}
 	q := reqs[0]
-	if q.Workflow != "it-illustration" || q.Subject != testSubject || q.OutPath == nil || *q.OutPath != "/x/a.png" ||
-		!reflect.DeepEqual(q.Seed, maxSeed) || q.Width != int64(1024) || q.Height != nil || !q.Overwrite || q.Steps != nil {
+	if q.Workflow != "it-illustration" || q.Subject != testSubject || q.OutPath != nil ||
+		!reflect.DeepEqual(q.Seed, maxSeed) || q.Width != int64(1024) || q.Height != nil || q.Steps != nil {
 		t.Fatalf("request: %+v", q)
 	}
 	// The client can run its notification handler after CallTool returns, so
@@ -128,7 +129,7 @@ func TestGenerateImageToolCallsTheService(t *testing.T) {
 	if res.IsError {
 		t.Fatalf("got %v", envelopeOf(t, res))
 	}
-	if q := images.requests()[1]; q.OutPath != nil || q.Seed != nil || q.Width != nil || q.Overwrite {
+	if q := images.requests()[1]; q.OutPath != nil || q.Seed != nil || q.Width != nil {
 		t.Fatalf("defaults: %+v", q)
 	}
 	// The client runs its handlers in the order of arrival. A third call with a
@@ -171,5 +172,25 @@ func TestGenerateImageToolReturnsTheServiceError(t *testing.T) {
 	e, _ := envelopeOf(t, res)["error"].(map[string]any)
 	if !res.IsError || e["code"] != "BACKEND_UNAVAILABLE" || e["action_by"] != "human" {
 		t.Fatalf("got %v", e)
+	}
+}
+
+// TestGenerateImageToolRefusesOutPath: a call with out_path or overwrite gets
+// INVALID_ARGUMENT that names the argument, and the service makes no image
+// (ADR 0054).
+func TestGenerateImageToolRefusesOutPath(t *testing.T) {
+	useRepoWorkflows(t)
+	images := &fakeImages{result: &generate.Result{Path: "/x/a.png"}}
+	cs := connect(t, New(images, nil, nil), nil)
+	for _, name := range []string{"out_path", "overwrite"} {
+		res := callTool(t, cs, "generate_image", map[string]any{"workflow": "it-illustration", "subject": testSubject, name: "/x/a.png"})
+		env := envelopeOf(t, res)
+		er, _ := env["error"].(map[string]any)
+		if env["ok"] != false || er["code"] != "INVALID_ARGUMENT" || !strings.Contains(fmt.Sprint(er["message"]), name) {
+			t.Errorf("%s: envelope %v, want INVALID_ARGUMENT that names %s", name, env, name)
+		}
+	}
+	if n := len(images.requests()); n != 0 {
+		t.Errorf("the service ran %d times, want 0", n)
 	}
 }

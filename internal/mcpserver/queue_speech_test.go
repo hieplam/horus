@@ -10,6 +10,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -138,10 +139,9 @@ func TestQueueGenerateSpeech(t *testing.T) {
 	e := newStackEnv(t, jobs.Config{DefaultRun: 4 * time.Minute})
 	speech := &fakeSpeech{}
 	cs := e.speechSession(t, speech)
-	host := `c:\users\you\pictures\HORUS\talk\one.wav`
 	envc := make(chan map[string]any, 1)
 	go func() {
-		envc <- callSpeech(t, context.Background(), cs, map[string]any{"workflow": "vi-speech", "text": speechTestText, "voice": "Mai Anh", "out_path": host})
+		envc <- callSpeech(t, context.Background(), cs, map[string]any{"workflow": "vi-speech", "text": speechTestText, "voice": "Mai Anh"})
 	}()
 	// No worker yet: the first progress is the place in the queue.
 	if first := nextProgress(t, e.progress); first != "waiting in the horus queue, position 1 of 1, start in less than 1 min" {
@@ -156,8 +156,10 @@ func TestQueueGenerateSpeech(t *testing.T) {
 	if !ok || env["ok"] != true {
 		t.Fatalf("envelope %v", env)
 	}
-	// The result gives the cleaned host path: the drive letter in upper case.
-	if r["path"] != `C:\users\you\pictures\HORUS\talk\one.wav` || r["transcript"] != speechTestText || r["voice"] != "Mai Anh" ||
+	// The result gives the host path of the file in the shared folder, and
+	// download_url at 127.0.0.1 of the PC: the call came over stdio.
+	path, _ := r["path"].(string)
+	if !strings.HasPrefix(path, hostShared+`\vi-speech\`) || r["transcript"] != speechTestText || r["voice"] != "Mai Anh" ||
 		r["format"] != "wav" || r["started_worker"] != true || r["audio_seconds"] != 1.5 || r["workflow"] != "vi-speech" {
 		t.Errorf("result %v", r)
 	}
@@ -165,10 +167,13 @@ func TestQueueGenerateSpeech(t *testing.T) {
 	if !uuidV7.MatchString(id) {
 		t.Errorf("job_id %q is not a UUIDv7 of horus", id)
 	}
+	if want := "http://127.0.0.1:8190/files/" + id; r["download_url"] != want {
+		t.Errorf("download_url %v, want %s", r["download_url"], want)
+	}
 	if s, ok := r["seconds"].(float64); !ok || s < 0 {
 		t.Errorf("seconds %v", r["seconds"])
 	}
-	info, err := os.Stat(e.container + "/talk/one.wav")
+	info, err := os.Stat(e.container + "/vi-speech/" + filepath.Base(path))
 	if err != nil {
 		t.Fatalf("the audio file is not at the container path: %v", err)
 	}
@@ -184,22 +189,22 @@ func TestQueueGenerateSpeech(t *testing.T) {
 		t.Errorf("job row %+v", j)
 	}
 	var plan speak.Plan
-	if err := json.Unmarshal(j.Payload, &plan); err != nil || filepath.ToSlash(plan.Path) != e.container+"/talk/one.wav" ||
-		plan.Text != speechTestText || plan.Voice != "Mai Anh" || plan.Format != "wav" || plan.Overwrite {
+	if err := json.Unmarshal(j.Payload, &plan); err != nil || !strings.HasPrefix(filepath.ToSlash(plan.Path), e.container+"/vi-speech/") ||
+		plan.Text != speechTestText || plan.Voice != "Mai Anh" || plan.Format != "wav" {
 		t.Errorf("payload %s %v", j.Payload, err)
 	}
 	hex64 := regexp.MustCompile(`^[0-9a-f]{64}$`)
 	if !hex64.MatchString(j.RequestHash) || j.IdempotencyKey != "" || !hex64.MatchString(j.ResourceKey) {
 		t.Errorf("request_hash %q, idempotency_key %q, resource_key %q: want a fingerprint, no key and a resource key", j.RequestHash, j.IdempotencyKey, j.ResourceKey)
 	}
-	// The recipe of the call: the cleaned host path in lower case, the text
-	// as written, the voice, and the revision of the manifest of vi-speech.
+	// The recipe of the call: the text as written, the voice, and the
+	// revision of the manifest of vi-speech. The caller gives no path.
 	manifest, err := os.ReadFile(filepath.Join("..", "..", "workflows", "vi-speech", "manifest.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	want, err := jobs.SpeechRecipe(jobs.SpeechRequest{Workflow: "vi-speech", WorkflowRev: jobs.WorkflowRev(manifest, nil),
-		Text: speechTestText, Voice: "Mai Anh", OutPath: host, PathStyle: jobs.PathWindows})
+		Text: speechTestText, Voice: "Mai Anh"})
 	if err != nil || want.Hash != j.RequestHash {
 		t.Errorf("request_hash %s, want %s of %s", j.RequestHash, want.Hash, want.Text)
 	}
@@ -228,36 +233,25 @@ func TestQueueSpeechDefaultPath(t *testing.T) {
 }
 
 // TestQueueSpeechRefusals: a bad call gets its error before any job exists:
-// an out_path outside the shared folders (with the list of the shared
-// folders), a voice that the workflow does not have, an image workflow, an
-// out_path that exists, and a stack without a shared folder.
+// an out_path (removed, ADR 0054), a voice that the workflow does not have,
+// an image workflow, and a stack without a shared folder.
 func TestQueueSpeechRefusals(t *testing.T) {
 	e := newStackEnv(t, jobs.Config{})
 	cs := e.speechSession(t, &fakeSpeech{})
-	exists := filepath.Join(e.container, "there.wav")
-	if err := os.WriteFile(exists, []byte("RIFF"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	for _, c := range []struct {
 		name  string
 		args  map[string]any
 		code  string
 		field string
 	}{
-		{"out_path outside", map[string]any{"workflow": "vi-speech", "text": speechTestText, "out_path": `D:\elsewhere\a.wav`}, "INVALID_ARGUMENT", "out_path"},
+		{"out_path", map[string]any{"workflow": "vi-speech", "text": speechTestText, "out_path": `D:\elsewhere\a.wav`}, "INVALID_ARGUMENT", "out_path"},
 		{"unknown voice", map[string]any{"workflow": "vi-speech", "text": speechTestText, "voice": "Nobody"}, "INVALID_ARGUMENT", "voice"},
 		{"image workflow", map[string]any{"workflow": "it-illustration", "text": speechTestText}, "INVALID_ARGUMENT", "workflow"},
-		{"out_path exists", map[string]any{"workflow": "vi-speech", "text": speechTestText, "out_path": hostShared + `\there.wav`}, "OUTPUT_EXISTS", ""},
 	} {
 		er := queueError(t, callSpeech(t, context.Background(), cs, c.args))
 		d, _ := er["details"].(map[string]any)
 		if er["code"] != c.code || c.field != "" && d["field"] != c.field {
 			t.Errorf("%s: error %v, want %s with details.field %q", c.name, er, c.code, c.field)
-		}
-		if c.name == "out_path outside" {
-			if dirs, _ := d["shared_dirs"].([]any); len(dirs) != 1 || dirs[0] != hostShared {
-				t.Errorf("out_path outside: details.shared_dirs %v, want [%s]", d["shared_dirs"], hostShared)
-			}
 		}
 	}
 	if n, _ := e.store.Queued(context.Background()); n != 0 || len(e.jobsOf(t)) != 0 {
@@ -340,16 +334,16 @@ func TestQueueSpeechOverHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cs.Close() })
-	env := callSpeech(t, context.Background(), cs, map[string]any{"workflow": "vi-speech", "text": speechTestText, "out_path": hostShared + `\http.wav`})
+	env := callSpeech(t, context.Background(), cs, map[string]any{"workflow": "vi-speech", "text": speechTestText})
 	r, _ := env["result"].(map[string]any)
-	if env["ok"] != true || r["path"] != hostShared+`\http.wav` {
+	if env["ok"] != true || !strings.HasPrefix(fmt.Sprint(r["path"]), hostShared+`\vi-speech\`) {
 		t.Fatalf("envelope %v", env)
 	}
 	j := e.onlyJob(t)
 	if r["job_id"] != j.ID || j.Tool != "generate_speech" || j.WorkQueue != "jobs.speech" || j.Caller != "http-test" {
 		t.Errorf("job row %+v, result %v", j, r)
 	}
-	if _, err := os.Stat(e.container + "/http.wav"); err != nil || len(speech.reqs) != 0 {
+	if _, err := os.Stat(e.container + "/vi-speech/" + filepath.Base(fmt.Sprint(r["path"]))); err != nil || len(speech.reqs) != 0 {
 		t.Errorf("the audio file at the container path: %v; Speak calls %d, want 0", err, len(speech.reqs))
 	}
 }

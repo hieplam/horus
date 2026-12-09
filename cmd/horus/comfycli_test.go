@@ -52,6 +52,7 @@ func TestGenerateStartsComfyUIThroughTheComfyCLIBackend(t *testing.T) {
 	t.Setenv("HORUS_COMFYUI_DIR", dir)
 	t.Setenv("HORUS_AUTOSTART", "1")
 	t.Setenv("PATH", bin) // only the fake comfy: never the real one
+	t.Setenv("HORUS_OUTPUT_DIR", filepath.Join(tmp, "images"))
 	settings.Reset()
 	fake := comfyclitest.New(t)
 	fake.Put(t, bin)
@@ -59,11 +60,11 @@ func TestGenerateStartsComfyUIThroughTheComfyCLIBackend(t *testing.T) {
 
 	svc := imagesFor("", seams{goos: "darwin"})
 	cs := connect(t, mcpserver.New(svc, nil, nil), nil)
-	out := filepath.Join(tmp, "images", "a.png")
-	res := callTool(t, cs, "generate_image", map[string]any{"workflow": "it-illustration", "subject": testSubject, "out_path": out})
+	res := callTool(t, cs, "generate_image", map[string]any{"workflow": "it-illustration", "subject": testSubject})
 	env := envelopeOf(t, res)
 	r, _ := env["result"].(map[string]any)
-	if res.IsError || env["ok"] != true || r["path"] != out || r["started_backend"] != true {
+	out, _ := r["path"].(string)
+	if res.IsError || env["ok"] != true || !strings.HasPrefix(out, filepath.Join(tmp, "images")) || r["started_backend"] != true {
 		t.Fatalf("got %v", env)
 	}
 	want := "--workspace " + ui + " --json launch --background -- --listen 127.0.0.1 --port " + port + "\nstdin closed\n"

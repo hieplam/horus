@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -91,32 +90,14 @@ func check(w *catalog.Workflow, r Request) (*checked, error) {
 		c.voice = *r.Voice
 	}
 
-	if r.OutPath == nil || *r.OutPath == "" {
-		c.format = "wav"
-		if !slices.Contains(formats, c.format) && len(formats) > 0 {
-			c.format = formats[0]
-		}
-		stamp := time.Now().UTC().Format("20060102T150405Z")
-		c.path = filepath.Join(settings.OutputDir(), w.Name, fmt.Sprintf("%s-%s.%s", stamp, randomHex(4), c.format))
-	} else {
-		p := *r.OutPath
-		if !filepath.IsAbs(p) {
-			return nil, invalid("out_path must be an absolute path", map[string]any{"field": "out_path", "got": p})
-		}
-		suffix := strings.TrimPrefix(strings.ToLower(filepath.Ext(p)), ".")
-		if !slices.Contains(formats, suffix) || strings.TrimSuffix(filepath.Base(p), filepath.Ext(p)) == "" {
-			ends := make([]string, len(formats))
-			for i, f := range formats {
-				ends[i] = "." + f
-			}
-			return nil, invalid("out_path must end with "+strings.Join(ends, " or "),
-				map[string]any{"field": "out_path", "got": p, "formats": formats})
-		}
-		c.path, c.format = filepath.Clean(p), suffix
+	// The caller gives no file path (ADR 0054): horus writes a new .wav file
+	// in its output folder, with a random part in the name.
+	c.format = "wav"
+	if !slices.Contains(formats, c.format) && len(formats) > 0 {
+		c.format = formats[0]
 	}
-	if _, err := os.Stat(c.path); err == nil && !r.Overwrite {
-		return nil, herr.New("OUTPUT_EXISTS", c.path+" exists", map[string]any{"path": c.path})
-	}
+	stamp := time.Now().UTC().Format("20060102T150405Z")
+	c.path = filepath.Join(settings.OutputDir(), w.Name, fmt.Sprintf("%s-%s.%s", stamp, randomHex(4), c.format))
 	return c, nil
 }
 

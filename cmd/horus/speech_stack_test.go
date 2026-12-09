@@ -8,6 +8,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -54,12 +55,12 @@ func TestStackSpeechOnPostgres(t *testing.T) {
 	server := mcpserver.NewWith(stackImages(), nil, stackSpeech(), mcpserver.Options{Queue: &mcpserver.Queue{Jobs: queue, Paths: paths}})
 	cs := connect(t, server, nil)
 	text := "Xin chào  [laugh] các bạn."
-	env := envelopeOf(t, callTool(t, cs, "generate_speech", map[string]any{"workflow": "stand-in-speech", "text": text, "out_path": host + `\talk\one.wav`}))
+	env := envelopeOf(t, callTool(t, cs, "generate_speech", map[string]any{"workflow": "stand-in-speech", "text": text}))
 	r, _ := env["result"].(map[string]any)
-	if env["ok"] != true || r["path"] != host+`\talk\one.wav` || r["transcript"] != text || r["format"] != "wav" || r["started_worker"] != true {
+	if env["ok"] != true || !strings.HasPrefix(fmt.Sprint(r["path"]), host+`\stand-in-speech\`) || r["transcript"] != text || r["format"] != "wav" || r["started_worker"] != true {
 		t.Fatalf("generate_speech in the stack: %v\nthe log of the worker:\n%s", env, log.String())
 	}
-	data, err := os.ReadFile(filepath.Join(container, "talk", "one.wav"))
+	data, err := os.ReadFile(filepath.Join(container, "stand-in-speech", filepath.Base(fmt.Sprint(r["path"]))))
 	if err != nil || len(data) < 4 || string(data[:4]) != "RIFF" || r["bytes"] != float64(len(data)) {
 		t.Fatalf("the audio file at the container path: %d bytes, %v; the result says %v", len(data), err, r["bytes"])
 	}

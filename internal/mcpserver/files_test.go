@@ -11,6 +11,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -415,16 +416,18 @@ func lanClient(t *testing.T, f *filesEnv, host string) (*mcp.ClientSession, erro
 	return cs, err
 }
 
-// TestDownloadURLNotOverHTTP: over stdio (the in-memory transport of the
-// tests) and on the direct path, the result of generate_image has the field
-// download_url, and its value is null.
+// TestDownloadURLNotOverHTTP: in the stack, over stdio (the in-memory
+// transport of the tests), the result of generate_image has download_url at
+// 127.0.0.1 of the port of horus api (ADR 0054). On the direct path, the field
+// download_url is null.
 func TestDownloadURLNotOverHTTP(t *testing.T) {
 	e := newStackEnv(t, jobs.Config{})
 	e.worker(t, nil)
 	env := e.call(t, context.Background(), map[string]any{"workflow": "it-illustration", "subject": testSubject})
 	r, ok := env["result"].(map[string]any)
-	if v, has := r["download_url"]; !ok || !has || v != nil {
-		t.Errorf("the stack over stdio: download_url %v (present: %v), want null: %v", v, has, env)
+	id, _ := r["job_id"].(string)
+	if want := "http://127.0.0.1:8190/files/" + id; !ok || r["download_url"] != want {
+		t.Errorf("the stack over stdio: download_url %v, want %s: %v", r["download_url"], want, env)
 	}
 
 	images := &fakeImages{result: &generate.Result{Workflow: "it-illustration", Path: "/x/a.png", Bytes: 8, JobID: "job-1"}}
@@ -477,14 +480,14 @@ func TestFilesDownloadAudio(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cs.Close() })
-	env := callSpeech(t, context.Background(), cs, map[string]any{"workflow": "vi-speech", "text": speechTestText, "out_path": hostShared + `\dl.wav`})
+	env := callSpeech(t, context.Background(), cs, map[string]any{"workflow": "vi-speech", "text": speechTestText})
 	r, _ := env["result"].(map[string]any)
 	id, _ := r["job_id"].(string)
 	want := "http://" + srv.Listener.Addr().String() + "/files/" + id
 	if env["ok"] != true || r["download_url"] != want {
 		t.Fatalf("download_url %v, want %s (%v)", r["download_url"], want, env)
 	}
-	onDisk, err := os.ReadFile(f.container + "/dl.wav")
+	onDisk, err := os.ReadFile(f.container + "/vi-speech/" + filepath.Base(fmt.Sprint(r["path"])))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -525,11 +528,27 @@ func TestFilesDownloadAudio(t *testing.T) {
 		}
 	}
 
-	// Over stdio, download_url is null.
+	// Over stdio, download_url is at 127.0.0.1 of the port of horus api.
 	stdio := f.speechSession(t, speech)
-	env = callSpeech(t, context.Background(), stdio, map[string]any{"workflow": "vi-speech", "text": speechTestText, "out_path": hostShared + `\dl2.wav`})
+	env = callSpeech(t, context.Background(), stdio, map[string]any{"workflow": "vi-speech", "text": speechTestText})
 	r, _ = env["result"].(map[string]any)
-	if v, has := r["download_url"]; env["ok"] != true || !has || v != nil {
-		t.Errorf("over stdio: download_url %v (present: %v), want null: %v", v, has, env)
+	id, _ = r["job_id"].(string)
+	if want := "http://127.0.0.1:8190/files/" + id; env["ok"] != true || r["download_url"] != want {
+		t.Errorf("over stdio: download_url %v, want %s: %v", r["download_url"], want, env)
+	}
+}
+
+// TestFilesWithoutTokenServesTheFile: with no HORUS_API_TOKEN, the download
+// route sends the file with no bearer token (ADR 0054). Its Host and Origin
+// checks still run (TestFilesGuard).
+func TestFilesWithoutTokenServesTheFile(t *testing.T) {
+	f := newFilesEnv(t, "", nil)
+	file := f.container + "/kept.png"
+	if err := os.WriteFile(file, pngSig, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	resp, body := f.get(t, "/files/"+f.insert(t, succeeded(file)), "", nil)
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "image/png" || !bytes.Equal(body, pngSig) {
+		t.Errorf("no token: %d %q %q, want 200, image/png and the file", resp.StatusCode, resp.Header.Get("Content-Type"), body)
 	}
 }

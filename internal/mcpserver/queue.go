@@ -3,18 +3,19 @@
 // contract"; ADR 0025, ADR 0027 and ADR 0039). With HORUS_DATABASE_URL, the
 // API process never calls ComfyUI for a job:
 //
-//  1. It changes the out_path of the host to the container path (Paths), and
-//     checks the arguments with generate.Check: the plan of the run.
+//  1. It checks the arguments with generate.Check: the plan of the run. The
+//     file goes to the output folder, which is in a shared folder (Paths).
 //  2. It computes the request fingerprint and the idempotency key of recipe
-//     version 1 (jobs.Recipe). The dedupe is off: each call makes a job.
+//     version 2 (jobs.Recipe). The dedupe is off: each call makes a job.
 //  3. It submits the job (insert, publish one message), or gives QUEUE_FULL.
 //  4. It waits for the job (jobs.Service.Wait), with the progress text of the
 //     queue and then of the run. A cancel of the call, or the end of the
 //     session, cancels the job: a queued job never runs, and the worker stops
 //     a running one.
 //  5. It gives the result of the job with the host path, or the error of the
-//     job. A call over HTTP also gets download_url: the download route of
-//     the job at the Host header of the call (ADR 0046).
+//     job. Each call also gets download_url: the download route of the job
+//     at the Host header of the call (ADR 0046), or at 127.0.0.1 over stdio
+//     (ADR 0054).
 //
 // generate_speech goes through the same steps (queue_speech.go).
 package mcpserver
@@ -26,7 +27,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
+	"strconv"
 	"time"
 
 	"github.com/hieplam/horus/internal/catalog"
@@ -35,6 +36,7 @@ import (
 	"github.com/hieplam/horus/internal/herr"
 	"github.com/hieplam/horus/internal/jobdata"
 	"github.com/hieplam/horus/internal/jobs"
+	"github.com/hieplam/horus/internal/settings"
 )
 
 // Queue is the job queue of the stack, for the tools generate_image and
@@ -84,29 +86,21 @@ func noShared(file, why string) *herr.Error {
 func (q *Queue) generate(ctx context.Context, images Images, c *call) (any, error) {
 	t0 := time.Now()
 	req := generate.Request{
-		Workflow:  c.args.str("workflow"),
-		Subject:   c.args.str("subject"),
-		Seed:      c.args["seed"],
-		Width:     c.args["width"],
-		Height:    c.args["height"],
-		Overwrite: c.args.boolean("overwrite"),
-	}
-	container, host, err := q.outPath(c, "a PNG")
-	if err != nil {
-		return nil, err
-	}
-	if container != "" {
-		req.OutPath = &container
+		Workflow: c.args.str("workflow"),
+		Subject:  c.args.str("subject"),
+		Seed:     c.args["seed"],
+		Width:    c.args["width"],
+		Height:   c.args["height"],
 	}
 	plan, err := images.Check(req)
 	if err != nil {
-		return nil, q.hostError(err, host)
+		return nil, err
 	}
-	hostOut, err := q.hostOut(host, plan.Path, "a PNG")
+	hostOut, err := q.hostOut(plan.Path, "a PNG")
 	if err != nil {
 		return nil, err
 	}
-	fp, err := q.fingerprint(c, plan, host)
+	fp, err := q.fingerprint(c, plan)
 	if err != nil {
 		return nil, err
 	}
@@ -130,69 +124,37 @@ func (q *Queue) generate(ctx context.Context, images Images, c *call) (any, erro
 	if err != nil {
 		return nil, err
 	}
-	return q.result(done, hostOut, callHost(c), t0)
+	return q.result(done, hostOut, q.downloadHost(c), t0)
 }
 
-// outPath gives the container path of the out_path of the call, and its
-// host path after the clean. Both are "" when the call has no out_path. A
-// stack without a shared folder gets BACKEND_NOT_INSTALLED, and an out_path
-// outside the shared folders gets INVALID_ARGUMENT with the list of the
-// shared folders. file names the output for the error: "a PNG" or "an audio
-// file".
-func (q *Queue) outPath(c *call, file string) (container, host string, err error) {
+// hostOut gives the host path of the output of the job: the host path of the
+// plan path, which is the output folder in a shared folder. A stack without
+// a shared folder, or an output folder outside them, gets BACKEND_NOT_INSTALLED.
+// file names the output for the error: "a PNG" or "an audio file".
+func (q *Queue) hostOut(planPath, file string) (string, error) {
 	if len(q.Paths.Dirs) == 0 {
-		return "", "", noShared(file, "HORUS_SHARED_DIRS has no shared folder")
-	}
-	out := c.args.strPtr("out_path")
-	if out == nil || *out == "" {
-		return "", "", nil
-	}
-	container, host, ok := q.Paths.ToContainer(*out)
-	if !ok {
-		e := herr.New("INVALID_ARGUMENT", "out_path must be an absolute path in a shared folder of horus: "+strings.Join(q.Paths.HostDirs(), ", "),
-			map[string]any{"field": "out_path", "got": *out, "shared_dirs": q.Paths.HostDirs()})
-		e.NextStep = "Pass an out_path in one of the folders of details.shared_dirs, or no out_path. Then call again."
-		return "", "", e
-	}
-	return container, host, nil
-}
-
-// hostError gives err with the host path in place of the container path, for
-// the error OUTPUT_EXISTS: the caller sees the host path (its out_path), never
-// the container path. host is the host path of the out_path of the call, or
-// "" when the call has none (then the host path comes from the container path
-// of the error). Any other error stays as it is. Both tools use it.
-func (q *Queue) hostError(err error, host string) error {
-	var he *herr.Error
-	if !errors.As(err, &he) || he.Code != "OUTPUT_EXISTS" {
-		return err
-	}
-	container, _ := he.Details["path"].(string)
-	if host == "" {
-		h, ok := q.Paths.ToHost(container)
-		if !ok {
-			return err
-		}
-		host = h
-	}
-	mapped := *he
-	mapped.Message = host + " exists"
-	mapped.Details = map[string]any{"path": host}
-	return &mapped
-}
-
-// hostOut gives the host path of the output of the job: host, the host path
-// of the out_path of the call, or else the host path of the container path
-// of the plan (the default path in the output folder).
-func (q *Queue) hostOut(host, planPath, file string) (string, error) {
-	if host != "" {
-		return host, nil
+		return "", noShared(file, "HORUS_SHARED_DIRS has no shared folder")
 	}
 	h, ok := q.Paths.ToHost(planPath)
 	if !ok {
 		return "", noShared(file, "the output folder "+planPath+" is not in a shared folder")
 	}
 	return h, nil
+}
+
+// downloadHost is the host of download_url of a call: the Host header of an
+// HTTP call, else 127.0.0.1:<HORUS_API_PORT>. A stdio session runs in the
+// container of horus api, and the stack publishes that port on 127.0.0.1 of
+// the PC (ADR 0054).
+func (q *Queue) downloadHost(c *call) string {
+	if h := callHost(c); h != "" {
+		return h
+	}
+	port, err := settings.APIPort()
+	if err != nil {
+		port = 8190
+	}
+	return "127.0.0.1:" + strconv.Itoa(port)
 }
 
 // runJob submits the job j of the call c, or gives QUEUE_FULL. It reports
@@ -253,9 +215,8 @@ func rising(r Reporter) Reporter {
 }
 
 // fingerprint is the recipe of ADR 0027 for the call: the arguments as the
-// caller gave them, with host the cleaned host path of out_path ("" when the
-// caller gave none).
-func (q *Queue) fingerprint(c *call, plan generate.Plan, host string) (jobs.Fingerprint, error) {
+// caller gave them.
+func (q *Queue) fingerprint(c *call, plan generate.Plan) (jobs.Fingerprint, error) {
 	w, err := catalog.Get(plan.Workflow)
 	if err != nil {
 		return jobs.Fingerprint{}, err
@@ -275,7 +236,6 @@ func (q *Queue) fingerprint(c *call, plan generate.Plan, host string) (jobs.Fing
 	r := jobs.Request{
 		Tool: jobdata.ToolImage, Workflow: plan.Workflow, WorkflowRev: jobs.WorkflowRev(manifest, graphFile),
 		Subject: c.args.str("subject"), DefaultWidth: plan.Width, DefaultHeight: plan.Height,
-		OutPath: host, PathStyle: q.Paths.Style, Overwrite: c.args.boolean("overwrite"),
 	}
 	if s, ok := c.args["seed"]; ok && s != nil {
 		seed := plan.Seed // Check checked the range: 0 to 2^64-1
@@ -319,9 +279,8 @@ func queueFull(e *jobs.QueueFullError) *herr.Error {
 }
 
 // result gives the result of the job that ended, with the host path of the
-// PNG and the download_url at the Host header callHost ("": none), or the
-// error of the job.
-func (q *Queue) result(j jobdata.Job, host, callHost string, t0 time.Time) (any, error) {
+// PNG and the download_url at host, or the error of the job.
+func (q *Queue) result(j jobdata.Job, path, host string, t0 time.Time) (any, error) {
 	if j.State != jobdata.Succeeded {
 		return nil, q.endError(j)
 	}
@@ -335,13 +294,13 @@ func (q *Queue) result(j jobdata.Job, host, callHost string, t0 time.Time) (any,
 	if r.BackendJobID == "" {
 		r.BackendJobID = j.BackendJobID
 	}
-	r.JobID, r.Path = j.ID, host
+	r.JobID, r.Path = j.ID, path
 	r.Seconds = graph.Round1(time.Since(t0).Seconds())
 	if !j.StartedAt.IsZero() {
 		s := graph.Round1(j.StartedAt.Sub(j.CreatedAt).Seconds())
 		r.QueueSeconds = &s
 	}
-	return &ImageResult{Result: r, DownloadURL: downloadURL(callHost, j.ID)}, nil
+	return &ImageResult{Result: r, DownloadURL: downloadURL(host, j.ID)}, nil
 }
 
 // endError is the error of a job that ended without success: the error of

@@ -150,6 +150,10 @@ func (t tool) handler(ready ReadyFunc) mcp.ToolHandler {
 			}
 			gate = &r
 		}
+		if e := removedArgument(req.Params.Arguments); e != nil {
+			logf("INFO", "call %s failed: %s", t.name, e)
+			return failResult(e), nil
+		}
 		a, problems := parseArgs(req.Params.Arguments, t.args)
 		if len(problems) > 0 {
 			logf("WARNING", "Tool '%s' rejected arguments", t.name)

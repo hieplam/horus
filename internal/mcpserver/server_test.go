@@ -96,6 +96,7 @@ func TestToolsMatchPython(t *testing.T) {
 	addSpeechJobID(t, g.Tools)
 	addSpeechDownloadURL(t, &g)
 	addWrongWordShare(t, &g)
+	addNoOutPath(t, &g)
 	cs := connect(t, New(&fakeImages{}, nil, nil), nil)
 
 	init := cs.InitializeResult()
@@ -345,10 +346,10 @@ func TestArgumentErrors(t *testing.T) {
 		}
 	}
 	a, problems := parseArgs(json.RawMessage(`{"workflow":"w","subject":"s","seed":7.0,"width":null,"extra":1}`), generateImage(nil, nil).args)
-	if len(problems) > 0 || *a.intPtr("seed") != 7 || a.intPtr("width") != nil || a.boolean("overwrite") || a.strPtr("out_path") != nil {
+	if len(problems) > 0 || *a.intPtr("seed") != 7 || a.intPtr("width") != nil {
 		t.Fatalf("args %v, problems %v", a, problems)
 	}
-	if _, problems := parseArgs(json.RawMessage(`{"workflow":"w","subject":"s","seed":7.5,"overwrite":"yes"}`), generateImage(nil, nil).args); len(problems) != 2 {
+	if _, problems := parseArgs(json.RawMessage(`{"workflow":"w","subject":"s","seed":7.5}`), generateImage(nil, nil).args); len(problems) != 1 {
 		t.Fatalf("problems %v", problems)
 	}
 }
@@ -429,6 +430,42 @@ func TestServerInfoVersionIsTheVersionOfTheBuild(t *testing.T) {
 // description of path, the description of the tool and step 3 of the
 // instructions. Each one tells an agent to download the PNG from
 // download_url when path is not on its machine.
+// addNoOutPath changes the golden tool list to the caller contract (ADR 0054):
+// generate_image and generate_speech take no out_path and no overwrite, and
+// their descriptions and results say that horus saves the file and gives
+// download_url in the stack.
+func addNoOutPath(t *testing.T, g *golden) {
+	t.Helper()
+	const imageDesc = "Make one image with the given workflow. horus saves it as a PNG and gives no path to choose. The call waits until the image is done (often 3 to 8 minutes; the first call after a cold start takes longer) and reports progress. The subject is the whole prompt: what the picture shows and how it looks (style, palette, light, composition). horus sends it to the model exactly as written and adds nothing. The result has the absolute path of the PNG on the machine of horus, and download_url. When path is not on your machine, download the PNG from download_url with the header Authorization: Bearer <your HORUS_API_TOKEN>. The same subject and seed give the same image."
+	const speechDesc = "Speak one text with the given speech workflow. horus saves the audio file and gives no path to choose. The call waits until the file is done (a few seconds for a sentence; the first call of a session also loads the models, 5 to 20 s) and reports progress. The text is the whole input: horus sends it as written and adds no words. The result has the absolute path of the audio file on the machine of horus, its transcript: the words that horus read back from the file, wrong_word_share: the share of the words of your text that the transcript does not have, and download_url. Check wrong_word_share against text.rules of describe_workflow. horus gives no verdict. When path is not on your machine, download the audio file from download_url with the header Authorization: Bearer <your HORUS_API_TOKEN>."
+	seen := 0
+	for _, py := range g.Tools {
+		switch py["name"] {
+		case "generate_image", "generate_speech":
+			seen++
+		default:
+			continue
+		}
+		in := py["inputSchema"].(map[string]any)["properties"].(map[string]any)
+		delete(in, "out_path")
+		delete(in, "overwrite")
+		if py["name"] == "generate_image" {
+			py["description"] = imageDesc
+			res := py["outputSchema"].(map[string]any)["$defs"].(map[string]any)["ImageResult"].(map[string]any)["properties"].(map[string]any)
+			res["download_url"].(map[string]any)["description"] = "The URL of the PNG in the stack. Send GET with the header Authorization: Bearer <your HORUS_API_TOKEN>, " +
+				"and write the answer to a file. Null: the direct path (no stack), so path is on your machine."
+		} else {
+			py["description"] = speechDesc
+			res := py["outputSchema"].(map[string]any)["$defs"].(map[string]any)["SpeechResult"].(map[string]any)["properties"].(map[string]any)
+			res["download_url"].(map[string]any)["description"] = "The URL of the audio file in the stack. Send GET with the header Authorization: Bearer <your HORUS_API_TOKEN>, " +
+				"and write the answer to a file. Null: the direct path (no stack), so path is on your machine."
+		}
+	}
+	if seen != 2 {
+		t.Fatalf("the golden file has %d of the 2 tools of the files", seen)
+	}
+}
+
 func addDownloadURL(t *testing.T, g *golden) {
 	t.Helper()
 	step3 := "   and returns its absolute path. Open the file and check it against what you asked.\n"

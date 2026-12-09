@@ -30,12 +30,6 @@
   "retryable": false
  },
  {
-  "action_by": "caller",
-  "code": "OUTPUT_EXISTS",
-  "next_step": "Pass another out_path, or pass overwrite=true.",
-  "retryable": false
- },
- {
   "action_by": "human",
   "code": "BACKEND_UNAVAILABLE",
   "next_step": "The local image backend (ComfyUI) does not answer and horus could not start it. Ask the user to run horus start-comfyui, then call again.",

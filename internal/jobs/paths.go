@@ -177,3 +177,16 @@ func (s Paths) HostDirs() []string {
 	}
 	return out
 }
+
+// PathStyle is the operating system of a host path of the shared folders. An
+// API process in a Linux container gets the host paths of a Windows PC.
+type PathStyle string
+
+// The path styles.
+const (
+	PathWindows PathStyle = "windows"
+	PathMacOS   PathStyle = "macos"
+	PathLinux   PathStyle = "linux"
+)
+
+func isLetter(c byte) bool { return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' }

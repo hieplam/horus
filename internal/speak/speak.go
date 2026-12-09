@@ -117,14 +117,12 @@ const StartText = "starting the speech worker: the first call loads the models (
 // runs. Tests make it short.
 var ReportInterval = 10 * time.Second
 
-// Request holds the arguments of generate_speech. A nil Voice or OutPath
-// takes the default.
+// Request holds the arguments of generate_speech. A nil Voice takes the
+// default. The caller gives no file path (ADR 0054).
 type Request struct {
-	Workflow  string
-	Text      string
-	Voice     *string
-	OutPath   *string
-	Overwrite bool
+	Workflow string
+	Text     string
+	Voice    *string
 }
 
 // Options are the parts of a call that the server or a test sets.
@@ -224,9 +222,6 @@ type Plan struct {
 	// Path is the absolute path of the audio file. In the stack it is the
 	// container path.
 	Path string `json:"path"`
-	// Overwrite: Run replaces a file at Path. Without it, a file that is at
-	// Path when the run starts gives OUTPUT_EXISTS.
-	Overwrite bool `json:"overwrite"`
 }
 
 // Speak makes one speech file: Check, then Run.
@@ -277,7 +272,7 @@ func checkRequest(r Request) (*catalog.Workflow, Plan, error) {
 	if err != nil {
 		return nil, Plan{}, err
 	}
-	return w, Plan{Workflow: w.Name, Text: r.Text, Voice: c.voice, Format: c.format, Path: c.path, Overwrite: r.Overwrite}, nil
+	return w, Plan{Workflow: w.Name, Text: r.Text, Voice: c.voice, Format: c.format, Path: c.path}, nil
 }
 
 // run is steps 3 to 6. t0 is the start of the call, for Result.Seconds.
@@ -286,13 +281,7 @@ func (s *Service) run(ctx context.Context, w *catalog.Workflow, c Plan, o Option
 	if err := s.installed(w, place); err != nil {
 		return nil, err
 	}
-	before, err := os.Stat(c.Path)
-	if err == nil && !c.Overwrite {
-		return nil, herr.New("OUTPUT_EXISTS", c.Path+" exists", map[string]any{"path": c.Path})
-	}
-	if err != nil {
-		before = nil
-	}
+	before, _ := os.Stat(c.Path) // nil: no file at the path yet
 	timeout := o.Timeout
 	if timeout == 0 {
 		secs, err := settings.GenerateTimeout()

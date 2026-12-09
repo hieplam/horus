@@ -5,8 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
-	"path"
 	"strconv"
 	"strings"
 
@@ -14,20 +12,9 @@ import (
 )
 
 // RecipeVersion is the v of the fingerprint text. A new recipe gets a new v
-// and new key prefixes, so that an old key never matches (ADR 0027).
-const RecipeVersion = 1
-
-// PathStyle is the operating system of the host path in out_path. The recipe
-// cleans the path by the rules of that system: an API process in a Linux
-// container gets the host path of a Windows PC.
-type PathStyle string
-
-// The path styles.
-const (
-	PathWindows PathStyle = "windows"
-	PathMacOS   PathStyle = "macos"
-	PathLinux   PathStyle = "linux"
-)
+// and new key prefixes, so that an old key never matches (ADR 0027). Version
+// 2 drops out_path and overwrite: the caller gives no file path (ADR 0054).
+const RecipeVersion = 2
 
 // Request is the input of the recipe: the arguments of one call after the
 // argument check.
@@ -45,11 +32,6 @@ type Request struct {
 	// manifest, DefaultWidth and DefaultHeight.
 	Width, Height               *int64
 	DefaultWidth, DefaultHeight int64
-	// OutPath is the host path of the caller. "": none.
-	OutPath string
-	// PathStyle is the system of OutPath. It must be set when OutPath is.
-	PathStyle PathStyle
-	Overwrite bool
 	// CallerKey is the idempotency_key of the caller. "": none.
 	CallerKey string
 }
@@ -78,8 +60,6 @@ type recipeText struct {
 	Seed        *string `json:"seed"`
 	Width       int64   `json:"width"`
 	Height      int64   `json:"height"`
-	OutPath     *string `json:"out_path"`
-	Overwrite   bool    `json:"overwrite"`
 }
 
 // Recipe computes the fingerprint and the key of a request, with recipe
@@ -94,7 +74,6 @@ func Recipe(r Request) (Fingerprint, error) {
 		Subject:     strings.Join(strings.Fields(r.Subject), " "),
 		Width:       r.DefaultWidth,
 		Height:      r.DefaultHeight,
-		Overwrite:   r.Overwrite,
 	}
 	if r.Seed != nil {
 		s := strconv.FormatUint(*r.Seed, 10)
@@ -105,13 +84,6 @@ func Recipe(r Request) (Fingerprint, error) {
 	}
 	if r.Height != nil {
 		t.Height = *r.Height
-	}
-	if r.OutPath != "" {
-		p, err := CleanPath(r.OutPath, r.PathStyle)
-		if err != nil {
-			return Fingerprint{}, err
-		}
-		t.OutPath = &p
 	}
 	text, err := compactJSON(t)
 	if err != nil {
@@ -140,24 +112,17 @@ type SpeechRequest struct {
 	Text string
 	// Voice is the voice after the default of the workflow.
 	Voice string
-	// OutPath is the host path of the caller. "": none.
-	OutPath string
-	// PathStyle is the system of OutPath. It must be set when OutPath is.
-	PathStyle PathStyle
-	Overwrite bool
 }
 
 // speechText is the fingerprint text of generate_speech: the keys v, tool,
 // workflow and workflow_rev of ADR 0027, then the fields of generate_speech.
 type speechText struct {
-	V           int     `json:"v"`
-	Tool        string  `json:"tool"`
-	Workflow    string  `json:"workflow"`
-	WorkflowRev string  `json:"workflow_rev"`
-	Text        string  `json:"text"`
-	Voice       string  `json:"voice"`
-	OutPath     *string `json:"out_path"`
-	Overwrite   bool    `json:"overwrite"`
+	V           int    `json:"v"`
+	Tool        string `json:"tool"`
+	Workflow    string `json:"workflow"`
+	WorkflowRev string `json:"workflow_rev"`
+	Text        string `json:"text"`
+	Voice       string `json:"voice"`
 }
 
 // SpeechRecipe computes the fingerprint of a call of generate_speech, with
@@ -171,14 +136,6 @@ func SpeechRecipe(r SpeechRequest) (Fingerprint, error) {
 		WorkflowRev: r.WorkflowRev,
 		Text:        strings.Join(strings.Fields(r.Text), " "),
 		Voice:       r.Voice,
-		Overwrite:   r.Overwrite,
-	}
-	if r.OutPath != "" {
-		p, err := CleanPath(r.OutPath, r.PathStyle)
-		if err != nil {
-			return Fingerprint{}, err
-		}
-		t.OutPath = &p
 	}
 	text, err := compactJSON(t)
 	if err != nil {
@@ -213,38 +170,3 @@ func sha256Hex(b []byte) string {
 	s := sha256.Sum256(b)
 	return hex.EncodeToString(s[:])
 }
-
-// CleanPath cleans a host path by the rules of its system, on any system:
-// one separator between the parts, no "." part, and each ".." part removes
-// the part before it. On Windows the separator is \ and / counts as \. On
-// Windows and macOS the path is in lower case, because their file systems
-// do not tell the case apart.
-func CleanPath(p string, style PathStyle) (string, error) {
-	switch style {
-	case PathLinux:
-		return path.Clean(p), nil
-	case PathMacOS:
-		return strings.ToLower(path.Clean(p)), nil
-	case PathWindows:
-		s := strings.ReplaceAll(p, "/", `\`)
-		vol := ""
-		switch {
-		case len(s) >= 2 && s[1] == ':' && isLetter(s[0]):
-			vol, s = s[:2], s[2:]
-		case strings.HasPrefix(s, `\\`):
-			// A UNC path: \\server\share\rest.
-			parts := strings.SplitN(s[2:], `\`, 3)
-			if len(parts) >= 2 {
-				vol, s = `\\`+parts[0]+`\`+parts[1], `\`
-				if len(parts) == 3 {
-					s += parts[2]
-				}
-			}
-		}
-		clean := strings.ReplaceAll(path.Clean(strings.ReplaceAll(s, `\`, "/")), "/", `\`)
-		return strings.ToLower(vol + clean), nil
-	}
-	return "", fmt.Errorf("jobs: unknown path style %q", style)
-}
-
-func isLetter(c byte) bool { return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' }

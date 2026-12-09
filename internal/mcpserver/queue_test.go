@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -176,18 +177,18 @@ func queueError(t *testing.T, env map[string]any) map[string]any {
 
 var uuidV7 = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
-// TestQueueGenerateImage: a call with a host path in the shared folder goes
-// through the job queue. The job row holds the plan with the container path,
-// the fingerprint and the key of recipe version 1. The worker writes the PNG
-// at the container path, and the result gives the host path, the horus job
-// id, the id of the job in ComfyUI and the wait in the queue. The progress
-// starts with the place in the queue. The image service makes no image.
+// TestQueueGenerateImage: a call with no file path goes through the job
+// queue. The job row holds the plan with the container path in the output
+// folder, the fingerprint and the key of recipe version 2. The worker writes
+// the PNG at the container path, and the result gives the host path, the
+// horus job id, the id of the job in ComfyUI, the wait in the queue and
+// download_url. The progress starts with the place in the queue. The image
+// service makes no image.
 func TestQueueGenerateImage(t *testing.T) {
 	e := newStackEnv(t, jobs.Config{DefaultRun: 4 * time.Minute})
-	host := `c:\users\you\pictures\HORUS\covers\one.png`
 	envc := make(chan map[string]any, 1)
 	go func() {
-		envc <- e.call(t, context.Background(), map[string]any{"workflow": "it-illustration", "subject": testSubject, "seed": 7, "out_path": host})
+		envc <- e.call(t, context.Background(), map[string]any{"workflow": "it-illustration", "subject": testSubject, "seed": 7})
 	}()
 	// No worker yet: the first progress is the place in the queue.
 	if first := <-e.progress; first != "waiting in the horus queue, position 1 of 1, start in less than 1 min" {
@@ -199,18 +200,22 @@ func TestQueueGenerateImage(t *testing.T) {
 	if !ok || env["ok"] != true {
 		t.Fatalf("envelope %v", env)
 	}
-	// The result gives the cleaned host path: the drive letter in upper case.
-	if r["path"] != `C:\users\you\pictures\HORUS\covers\one.png` || r["backend_job_id"] != "prompt-1" || r["seed"] != 7.0 || r["started_backend"] != false {
+	// The result gives the host path of the PNG in the shared folder.
+	path, _ := r["path"].(string)
+	if !strings.HasPrefix(path, hostShared+`\it-illustration\`) || !strings.HasSuffix(path, "-7.png") || r["backend_job_id"] != "prompt-1" || r["seed"] != 7.0 || r["started_backend"] != false {
 		t.Errorf("result %v", r)
 	}
 	id, _ := r["job_id"].(string)
 	if !uuidV7.MatchString(id) {
 		t.Errorf("job_id %q is not a UUIDv7 of horus", id)
 	}
+	if want := "http://127.0.0.1:8190/files/" + id; r["download_url"] != want {
+		t.Errorf("download_url %v, want %s: a call over stdio gets the port of horus api on 127.0.0.1", r["download_url"], want)
+	}
 	if qs, ok := r["queue_seconds"].(float64); !ok || qs < 0 {
 		t.Errorf("queue_seconds %v", r["queue_seconds"])
 	}
-	if _, err := os.Stat(e.container + "/covers/one.png"); err != nil {
+	if _, err := os.Stat(e.container + "/it-illustration/" + filepath.Base(path[len(hostShared)+1:])); err != nil {
 		t.Errorf("the PNG is not at the container path: %v", err)
 	}
 	if n := len(e.images.requests()); n != 0 {
@@ -219,7 +224,7 @@ func TestQueueGenerateImage(t *testing.T) {
 
 	j := e.onlyJob(t)
 	var plan generate.Plan
-	if err := json.Unmarshal(j.Payload, &plan); err != nil || filepath.ToSlash(plan.Path) != e.container+"/covers/one.png" || plan.Seed != 7 {
+	if err := json.Unmarshal(j.Payload, &plan); err != nil || !strings.HasPrefix(filepath.ToSlash(plan.Path), e.container+"/it-illustration/") || plan.Seed != 7 {
 		t.Errorf("payload %s %v", j.Payload, err)
 	}
 	if j.Tool != "generate_image" || j.Backend != "comfyui" || j.WorkQueue != "jobs.comfyui" || j.Caller != "test" {
@@ -228,11 +233,10 @@ func TestQueueGenerateImage(t *testing.T) {
 	if !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(j.RequestHash) || j.IdempotencyKey != "f1:"+j.RequestHash {
 		t.Errorf("request_hash %q, idempotency_key %q: want the key f1:<hash> of a call with a seed", j.RequestHash, j.IdempotencyKey)
 	}
-	// The recipe of the call: the cleaned host path in lower case, the
-	// subject as written, the seed as text.
+	// The recipe of the call: the subject as written and the seed as text.
+	// The file name is not in it: the caller gives no path.
 	want, err := jobs.Recipe(jobs.Request{Tool: "generate_image", Workflow: "it-illustration", WorkflowRev: workflowRev(t, "it-illustration"),
-		Subject: testSubject, Seed: ptr(uint64(7)), DefaultWidth: plan.Width, DefaultHeight: plan.Height,
-		OutPath: host, PathStyle: jobs.PathWindows})
+		Subject: testSubject, Seed: ptr(uint64(7)), DefaultWidth: plan.Width, DefaultHeight: plan.Height})
 	if err != nil || want.Hash != j.RequestHash {
 		t.Errorf("request_hash %s, want %s of %s", j.RequestHash, want.Hash, want.Text)
 	}
@@ -279,15 +283,14 @@ func TestQueueKeys(t *testing.T) {
 	}
 }
 
-// TestQueueOutPathOutside: an out_path outside the shared folders gets
-// INVALID_ARGUMENT that lists them, and makes no job.
-func TestQueueOutPathOutside(t *testing.T) {
+// TestQueueOutPathIsRefused: a call with out_path gets INVALID_ARGUMENT that
+// names it, and makes no job (ADR 0054).
+func TestQueueOutPathIsRefused(t *testing.T) {
 	e := newStackEnv(t, jobs.Config{})
 	env := e.call(t, context.Background(), map[string]any{"workflow": "it-illustration", "subject": testSubject, "out_path": `D:\elsewhere\a.png`})
 	er := queueError(t, env)
 	d, _ := er["details"].(map[string]any)
-	dirs, _ := d["shared_dirs"].([]any)
-	if er["code"] != "INVALID_ARGUMENT" || d["field"] != "out_path" || len(dirs) != 1 || dirs[0] != hostShared {
+	if er["code"] != "INVALID_ARGUMENT" || d["field"] != "out_path" || !strings.Contains(fmt.Sprint(er["message"]), "out_path") {
 		t.Errorf("error %v", er)
 	}
 	if n, _ := e.store.Queued(context.Background()); n != 0 {
@@ -481,10 +484,10 @@ func TestQueueCallerAndResourceKey(t *testing.T) {
 		t.Cleanup(func() { _ = cs.Close() })
 		return cs
 	}
-	callAs := func(cs *mcp.ClientSession, out string) {
+	callAs := func(cs *mcp.ClientSession) {
 		t.Helper()
 		res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "generate_image", Arguments: map[string]any{
-			"workflow": "it-illustration", "subject": testSubject, "seed": 1, "out_path": hostShared + `\` + out}})
+			"workflow": "it-illustration", "subject": testSubject, "seed": 1}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -493,12 +496,12 @@ func TestQueueCallerAndResourceKey(t *testing.T) {
 		}
 	}
 	const v1 = "2025-11-25"
-	callAs(connectAs(v1, &mcp.Implementation{Name: "claude-code", Title: "Claude Code", Version: "2"}, &mcp.Root{URI: "file:///C:/work/horus"}), "a.png")
-	callAs(connectAs(v1, &mcp.Implementation{Name: "codex", Version: "1"}, &mcp.Root{URI: "file:///work/blog/"}, &mcp.Root{URI: "file:///work/other"}), "b.png")
-	callAs(connectAs(v1, &mcp.Implementation{Name: "plain", Version: "1"}), "c.png")
+	callAs(connectAs(v1, &mcp.Implementation{Name: "claude-code", Title: "Claude Code", Version: "2"}, &mcp.Root{URI: "file:///C:/work/horus"}))
+	callAs(connectAs(v1, &mcp.Implementation{Name: "codex", Version: "1"}, &mcp.Root{URI: "file:///work/blog/"}, &mcp.Root{URI: "file:///work/other"}))
+	callAs(connectAs(v1, &mcp.Implementation{Name: "plain", Version: "1"}))
 	// Protocol version 2026-07-28: the server asks for the roots in the result
 	// of the call, and the client calls again with its roots.
-	callAs(connectAs("", &mcp.Implementation{Name: "newest", Version: "1"}, &mcp.Root{URI: "file:///x/found"}), "d.png")
+	callAs(connectAs("", &mcp.Implementation{Name: "newest", Version: "1"}, &mcp.Root{URI: "file:///x/found"}))
 
 	got := map[string]bool{}
 	for _, j := range e.jobsOf(t) {
@@ -544,9 +547,9 @@ func TestQueueCallerAsksRootsInTheResult(t *testing.T) {
 		t.Cleanup(func() { _ = cs.Close() })
 		return cs
 	}
-	params := func(out string) *mcp.CallToolParams {
+	params := func() *mcp.CallToolParams {
 		return &mcp.CallToolParams{Name: "generate_image", Arguments: map[string]any{
-			"workflow": "it-illustration", "subject": testSubject, "seed": 1, "out_path": hostShared + `\` + out}}
+			"workflow": "it-illustration", "subject": testSubject, "seed": 1}}
 	}
 	callOK := func(cs *mcp.ClientSession, p *mcp.CallToolParams) {
 		t.Helper()
@@ -563,7 +566,7 @@ func TestQueueCallerAsksRootsInTheResult(t *testing.T) {
 	}
 
 	cs := connectAs(&mcp.Implementation{Name: "claude-code", Title: "Claude Code", Version: "2"}, nil)
-	first, err := cs.CallTool(ctx, params("a.png"))
+	first, err := cs.CallTool(ctx, params())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -576,13 +579,13 @@ func TestQueueCallerAsksRootsInTheResult(t *testing.T) {
 	if n := len(e.jobsOf(t)); n != 0 {
 		t.Fatalf("the call that asks for the roots made %d jobs, want 0", n)
 	}
-	again := params("a.png")
+	again := params()
 	again.InputResponses = mcp.InputResponseMap{"roots": &mcp.ListRootsResult{Roots: []*mcp.Root{{URI: "file:///C:/work/x"}}}}
 	again.RequestState = first.RequestState
 	callOK(cs, again)
-	callOK(cs, params("b.png"))
+	callOK(cs, params())
 
-	callOK(connectAs(&mcp.Implementation{Name: "bare", Version: "1"}, &mcp.ClientCapabilities{}), params("c.png"))
+	callOK(connectAs(&mcp.Implementation{Name: "bare", Version: "1"}, &mcp.ClientCapabilities{}), params())
 
 	var callers []string
 	for _, j := range e.jobsOf(t) {

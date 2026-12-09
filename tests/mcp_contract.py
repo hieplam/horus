@@ -998,7 +998,7 @@ SPEECH_PACKAGES = ((("Python 3.12", ["install", "--id", "Python.Python.3.12", "-
                     ("FFmpeg", ["install", "--id", "Gyan.FFmpeg", "-e", "--accept-source-agreements", "--accept-package-agreements"]))
                    if os.name == "nt" else
                    (("Python 3.12", ["install", "python@3.12"]), ("FFmpeg", ["install", "ffmpeg"])))
-SPEECH_PINS = ["vieneu==3.8.4", "faster-whisper==1.2.1"]
+SPEECH_PINS = ["vieneu==3.8.7", "faster-whisper==1.2.1"]
 
 
 def fake_package_manager(bindir: Path, name: str, record: Path, src: Path, local: Path) -> None:

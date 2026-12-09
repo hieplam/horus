@@ -128,7 +128,7 @@ def peak_memory_mb() -> float:
 
 
 def load_vieneu(models: Path):
-    """Load VieNeu from the local folders. The class of vieneu 3.8.4 passes `onnx_dir` to its engine but not
+    """Load VieNeu from the local folders. The class of vieneu 3.8.7 passes `onnx_dir` to its engine but not
     `codec_dir`, so this adds `codec_dir` to the call of the engine."""
     from vieneu import Vieneu
     from vieneu._v3_turbo_engine import onnx_runtime_lite

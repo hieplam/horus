@@ -137,7 +137,7 @@ A speech workflow needs no ComfyUI, so its plan has no ComfyUI step (the spec
 
 1. A package step for Python 3.12, only when the speech venv must be made and no Python 3.12 is found (`winget` on Windows, `brew` on macOS).
 2. A package step for FFmpeg, only when `ffmpeg` or `ffprobe` is not on the PATH.
-3. The `speech-venv` step: Python 3.12 makes the speech venv in the speech folder, then pip installs the pinned packages `vieneu==3.8.4` and `faster-whisper==1.2.1`.
+3. The `speech-venv` step: Python 3.12 makes the speech venv in the speech folder, then pip installs the pinned packages `vieneu==3.8.7` and `faster-whisper==1.2.1`.
 4. A `file` step for each missing model file: it goes to `<speech folder>/models/<folder>/<file>`.
 
 The same two consents come first, and the tool changes nothing before both:
@@ -165,7 +165,7 @@ sequenceDiagram
   P->>M: install FFmpeg (only when ffmpeg or ffprobe is missing)
   Note over P: P puts the folder of FFmpeg first on the PATH of horus mcp.
   P->>V: Python 3.12 -m venv, then write horus-install.json
-  P->>V: pip install vieneu==3.8.4 faster-whisper==1.2.1
+  P->>V: pip install vieneu==3.8.7 faster-whisper==1.2.1
   P->>V: write horus-install.json again, with the packages
   P->>H: download each missing model file into the speech folder
   P->>P: check each part: the speech venv, ffmpeg, ffprobe, each model file

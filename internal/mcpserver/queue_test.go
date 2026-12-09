@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -35,6 +36,10 @@ import (
 // hostShared is the shared folder of the host in the tests. The container
 // folder is a real temporary folder, so that the fake worker can write.
 const hostShared = `C:\Users\you\Pictures\horus`
+
+// hostBase gives the file name of a host path. A Windows host path has "\" as its
+// separator, which filepath.Base of Linux and macOS does not know.
+func hostBase(p string) string { return path.Base(strings.ReplaceAll(p, `\`, "/")) }
 
 // stackEnv is a server in the stack with its job queue.
 type stackEnv struct {
@@ -215,7 +220,7 @@ func TestQueueGenerateImage(t *testing.T) {
 	if qs, ok := r["queue_seconds"].(float64); !ok || qs < 0 {
 		t.Errorf("queue_seconds %v", r["queue_seconds"])
 	}
-	if _, err := os.Stat(e.container + "/it-illustration/" + filepath.Base(path[len(hostShared)+1:])); err != nil {
+	if _, err := os.Stat(e.container + "/it-illustration/" + hostBase(path)); err != nil {
 		t.Errorf("the PNG is not at the container path: %v", err)
 	}
 	if n := len(e.images.requests()); n != 0 {

@@ -1154,7 +1154,7 @@ HTTP_RUN = False
 HTTP_URL = ""
 # The count of checks of the run on the stack (the checks of the host run, less STACK_SKIPPED, and the 2 stack checks:
 # the stack ran the call, and the stack mounts the models folder of the test).
-STACK_TOTAL = 37
+STACK_TOTAL = 38
 
 
 # The checks that the run on the stack leaves out, and why (the pull request of task #203 lists them too).

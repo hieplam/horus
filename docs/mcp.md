@@ -1316,7 +1316,7 @@ The fake answers with HTTP/1.1, and keeps a connection open for the next
 request. With HTTP/1.0, some requests that a container sends through
 `host.docker.internal` hang until their time limit.
 
-Each run on the stack has 37 checks, over stdio and over HTTP. Two checks
+Each run on the stack has 38 checks, over stdio and over HTTP. Two checks
 are new. **The stack ran the call**: the PNG of `generate_image` is at the
 host path in the shared folder. The job row in `horus-db` is `succeeded`, it
 has the id of a worker, and its `backend_job_id` is the id of the job that the

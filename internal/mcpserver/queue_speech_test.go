@@ -173,7 +173,7 @@ func TestQueueGenerateSpeech(t *testing.T) {
 	if s, ok := r["seconds"].(float64); !ok || s < 0 {
 		t.Errorf("seconds %v", r["seconds"])
 	}
-	info, err := os.Stat(e.container + "/vi-speech/" + filepath.Base(path))
+	info, err := os.Stat(e.container + "/vi-speech/" + hostBase(path))
 	if err != nil {
 		t.Fatalf("the audio file is not at the container path: %v", err)
 	}
@@ -343,7 +343,7 @@ func TestQueueSpeechOverHTTP(t *testing.T) {
 	if r["job_id"] != j.ID || j.Tool != "generate_speech" || j.WorkQueue != "jobs.speech" || j.Caller != "http-test" {
 		t.Errorf("job row %+v, result %v", j, r)
 	}
-	if _, err := os.Stat(e.container + "/vi-speech/" + filepath.Base(fmt.Sprint(r["path"]))); err != nil || len(speech.reqs) != 0 {
+	if _, err := os.Stat(e.container + "/vi-speech/" + hostBase(fmt.Sprint(r["path"]))); err != nil || len(speech.reqs) != 0 {
 		t.Errorf("the audio file at the container path: %v; Speak calls %d, want 0", err, len(speech.reqs))
 	}
 }

@@ -487,7 +487,7 @@ func TestFilesDownloadAudio(t *testing.T) {
 	if env["ok"] != true || r["download_url"] != want {
 		t.Fatalf("download_url %v, want %s (%v)", r["download_url"], want, env)
 	}
-	onDisk, err := os.ReadFile(f.container + "/vi-speech/" + filepath.Base(fmt.Sprint(r["path"])))
+	onDisk, err := os.ReadFile(f.container + "/vi-speech/" + hostBase(fmt.Sprint(r["path"])))
 	if err != nil {
 		t.Fatal(err)
 	}

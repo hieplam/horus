@@ -303,7 +303,7 @@ func TestSpeechVenvStepWritesTheRecordBeforeAndAfterThePipInstall(t *testing.T) 
 	st := Step{Kind: StepSpeechVenv, Dir: r.place.Venv}
 	py := filepath.Join(r.pyDir, "python.exe")
 	err := r.svc.installSpeechVenv(context.Background(), st, py, io.Discard)
-	if err == nil || !strings.Contains(err.Error(), "pip install vieneu==3.8.4 faster-whisper==1.2.1 failed (exit code 1)") {
+	if err == nil || !strings.Contains(err.Error(), "pip install vieneu==3.8.7 faster-whisper==1.2.1 failed (exit code 1)") {
 		t.Fatalf("err %v", err)
 	}
 	if got, ok := platform.InstallRecordPackages(r.place.Venv, platform.RecordSpeechVenv); !ok || len(got) != 0 {

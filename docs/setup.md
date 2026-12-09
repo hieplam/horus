@@ -362,7 +362,7 @@ This prints the plan and changes nothing. The plan has these steps, in order:
 
 1. A package step for Python 3.12, only when the speech venv must be made and no Python 3.12 is found: `winget install --id Python.Python.3.12` on Windows, `brew install python@3.12` on macOS.
 2. A package step for FFmpeg, only when `ffmpeg` or `ffprobe` is not on the PATH: `winget install --id Gyan.FFmpeg` on Windows, `brew install ffmpeg` on macOS.
-3. The speech venv: Python 3.12 makes a Python venv in `<user folder>/speech/venv`, then pip installs `vieneu==3.8.4` and `faster-whisper==1.2.1`.
+3. The speech venv: Python 3.12 makes a Python venv in `<user folder>/speech/venv`, then pip installs `vieneu==3.8.7` and `faster-whisper==1.2.1`.
 4. The model files: horus downloads each one to `<user folder>/speech/models`, and checks its size and SHA-256.
 
 The user folder is `HORUS_HOME`, else `~/horus`. `HORUS_SPEECH_DIR` sets

@@ -66,7 +66,7 @@ measured error.
 
 ## The voices
 
-The 25 preset voices come from the Python package `vieneu` 3.8.4, file
+The 25 preset voices come from the Python package `vieneu` 3.8.7, file
 `vieneu/assets/voices_v3_turbo.json`. `manifest.json` holds the names exactly as
 that file writes them: `Adam bựa`, `Trúc Ly`, `Thiện Minh`, `Mai Anh`,
 `Hải Đăng`, `Thùy Dung`, `Thiền Tâm Đức`, `Ngọc Huyền`, `Quang Sơn`,

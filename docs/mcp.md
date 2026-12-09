@@ -444,6 +444,76 @@ speech folder (`HORUS_SPEECH_DIR`, default `<user folder>/speech`,
 A part that is not there gives `WORKFLOW_NOT_INSTALLED`, and `details.missing`
 names each missing part.
 
+## The tool commands
+
+A script has no MCP client. It runs one of 4 commands of the horus program,
+and each command calls the MCP tool with the same name
+([ADR 0056](adr/0056-a-script-calls-a-tool-through-a-command-that-is-an-mcp-client.md)).
+
+| Command | Tool | Flags of the arguments |
+|---|---|---|
+| `horus list-workflows` | `list_workflows` | none |
+| `horus describe-workflow <workflow>` | `describe_workflow` | the name as the first argument, or `-workflow <name>` |
+| `horus generate-image` | `generate_image` | `-workflow <name>`, `-subject <text>` or `-subject-file <file>`, `-seed <n>`, `-width <n>`, `-height <n>`, `-idempotency-key <key>` |
+| `horus generate-speech` | `generate_speech` | `-workflow <name>`, `-text <text>` or `-text-file <file>`, `-voice <name>` |
+
+**The output.** The standard output is one JSON document on one line:
+[the envelope](#the-envelope) of the tool, with the same fields as the tool
+gives to an agent. Progress and the log of the server go to the standard
+error. A command asks nothing on the terminal.
+
+| Exit code | Meaning | Standard output |
+|---|---|---|
+| 0 | `ok` is `true` | the envelope with `result` |
+| 1 | `ok` is `false` | the envelope with `error.code`, `error.action_by` and `error.next_step` |
+| 2 | a flag that does not parse, or a flag that is missing | empty; the reason is on the standard error |
+
+**The text.** Give `text` and `subject` in a UTF-8 file (`-text-file`,
+`-subject-file`), because a Windows command line can lose the characters of
+a Vietnamese text. `-` in the place of the file is the standard input. The
+command removes a UTF-8 byte order mark at the start of the file and the line
+ends at the end of the file. It sends each other character as written.
+
+**The route.** A route flag names the horus MCP server that runs the tool:
+
+| Route flag | The server | Use it when |
+|---|---|---|
+| none | The tools in the process of the command: the direct path. With `HORUS_DATABASE_URL` (in a container of the stack) it is the job queue. | horus runs on this machine without the stack |
+| `-docker` | `docker exec -i <stack>-api horus mcp`. `-stack <name>` names another stack (default: `HORUS_STACK`, then `horus`). | horus runs in the stack on this machine |
+| `-http` | `http://127.0.0.1:<HORUS_API_PORT>/mcp`, with the bearer token of `HORUS_API_TOKEN` from the environment or `.env`. `-url <url>` names `/mcp` of another device. | horus runs in the stack on another device of the home network |
+
+When the server of the route does not answer (Docker is not running, the
+container is not there, `/mcp` refuses the token), the command prints an
+envelope with the code `NOT_READY`, and `details.down` names the container
+or the URL. Its exit code is 1.
+
+**The file.** `result.path` is the file on the machine of horus. With no
+route flag and with `-docker`, the script runs on that machine, so it reads
+`result.path`: in the stack this is the host path of a shared folder. With
+`-http -url` on another device, the script downloads the file from
+`result.download_url` ([the download route](#the-download-route)). The
+commands have no flag for an output path
+([ADR 0054](adr/0054-the-caller-gives-no-file-path-and-downloads-the-file.md)):
+a script copies the file after the call.
+
+**Many calls.** With no route flag, each run of `horus generate-speech`
+starts a speech worker and loads the models (5 to 20 s). In the stack, horus
+worker keeps the speech worker between the calls. A script with many calls
+uses `-docker`.
+
+An example in the stack, from Git Bash on Windows:
+
+```
+$ horus generate-speech -docker -workflow vi-speech -voice "Hải Đăng" -text-file text.txt
+{"ok":true,"result":{"workflow":"vi-speech","voice":"Hải Đăng","path":"D:\\horus-shared\\vi-speech\\20261209T103133Z-a8d42c39.wav","bytes":284238,"format":"wav","audio_seconds":2.96,"transcript":"Xin chào các bạn, hôm nay chúng ta nói về hẳn đợi tình nhắn.","wrong_word_share":0.143,"seconds":28.3,"started_worker":false,"job_id":"01a25a5b-c633-7f57-bdc1-34785ac8b61f","download_url":"http://127.0.0.1:8190/files/01a25a5b-c633-7f57-bdc1-34785ac8b61f"},"error":null}
+$ echo $?
+0
+$ horus generate-speech -docker -workflow vi-speech -voice Nobody -text-file text.txt
+{"ok":false,"result":null,"error":{"code":"INVALID_ARGUMENT","message":"voice 'Nobody' is not a voice of workflow 'vi-speech'","retryable":false,"action_by":"caller","next_step":"Fix the argument named in details.field, then call again.","details":{"field":"voice","got":"Nobody","known":["Adam bựa","..."]}}}
+$ echo $?
+1
+```
+
 ## The envelope
 
 Every tool returns the same shape, in `structuredContent` and as JSON text in

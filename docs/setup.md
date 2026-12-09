@@ -450,9 +450,10 @@ When a model file is missing, the agent calls `install_workflow`. That tool
 asks you to accept the license first. On a machine without ComfyUI, it also
 shows the setup steps and asks you first.
 
-Without an agent, you can run the same workflow from the command line with
-`horus run-illustration -subject "..."`. `horus run-illustration -h` shows the
-options.
+A script, which has no agent, runs `horus generate-image` and
+`horus generate-speech`. Each command prints the result of the tool with the
+same name as one JSON document
+([the tool commands](mcp.md#the-tool-commands)).
 
 **If it fails.** Each error of the horus tools has a `code`, an `action_by` and
 a `next_step`: see [the error codes](mcp.md#error-codes). The first image takes

@@ -30,6 +30,7 @@ kinds of work:
 | Stop the ComfyUI that horus started | `horus stop-comfyui`. It refuses a ComfyUI that a person started. |
 | Make an image with an existing workflow | The horus MCP server: `list_workflows`, `describe_workflow`, `generate_image` ([`docs/mcp.md`](docs/mcp.md)). `workflows/<name>/README.md` shows how to write the subject. |
 | Make speech with an existing speech workflow | The horus MCP server: `list_workflows`, `describe_workflow`, `generate_speech` ([`docs/mcp.md`](docs/mcp.md#generate_speech)). The result has the path of the audio file and its transcript. |
+| Make an image or speech from a script, which has no agent | The 4 tool commands: `horus list-workflows`, `horus describe-workflow <workflow>`, `horus generate-image` and `horus generate-speech`. Each one prints the envelope of the MCP tool with the same name as one JSON document on the standard output, and its exit code is 0 only when `ok` is `true`. `-docker` calls horus in the stack ([the tool commands](docs/mcp.md#the-tool-commands)). A change of the arguments of one of these 4 tools also changes the flags of its command (`internal/cli/tools.go`). |
 | A new style, a new model, a new workflow | [`docs/style-to-workflow.md`](docs/style-to-workflow.md) |
 | `generate_image`, `generate_speech` or another horus tool fails | Read `error.code`, `error.action_by` and `error.next_step`. The codes: [`docs/mcp.md`](docs/mcp.md#error-codes) |
 | A comfy MCP run fails while you build a workflow | [`docs/running-workflows.md`](docs/running-workflows.md) |
@@ -118,7 +119,7 @@ docs/adr/                         the decision records (ADRs): one file for one 
 docs/specs/                       the spec of each piece of work: the ratified goal rows and the design
 goals/<spec stem>/                the goal suite of one spec: one test function for each goal row (go test -tags goal)
 goals/link_test.go                the link check: each suite has a spec, each goal row has a function, each ratchet has an entry in the baseline file of its suite
-cmd/horus/                        wiring: main.go (the command table) and wiring.go (creates the adapters and gives them to the services)
+cmd/horus/                        wiring: main.go (the command table), wiring.go (creates the adapters and gives them to the services) and toolcall.go (the MCP client of the 4 tool commands)
 internal/cli/                     handler: one file for each command group (flags in, text out)
 internal/mcpserver/               handler: the 6 MCP tools, the envelope, the progress notifications, the readiness of the stack (the 4 checks) and the NOT_READY gate, and /mcp over Streamable HTTP (http.go)
 internal/webui/                   handler: the HTTP routes of horus api that are not MCP: the Horus UI (the page with go:embed, /api/summary, /api/events), /readyz and /livez; webui/uifixture holds the two fixtures of the page

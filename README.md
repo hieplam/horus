@@ -121,8 +121,11 @@ Start the agent in any folder and ask:
 
 For an image, the agent returns the path of a PNG. For speech, it returns the path of
 the audio file, its transcript and the share of wrong words. Files go to
-`outputs/` in the user folder (`~/horus` or `%USERPROFILE%\horus`). Without an agent, run
-`horus run-illustration -subject "..."` for an image. Speech has no command: it needs the agent.
+`outputs/` in the user folder (`~/horus` or `%USERPROFILE%\horus`).
+
+A script has no agent. It runs `horus generate-image` or `horus generate-speech`, and reads the
+result of the tool as one JSON document from the standard output
+([the tool commands](docs/mcp.md#the-tool-commands)).
 
 ## Use horus from an agent
 

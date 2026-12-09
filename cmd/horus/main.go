@@ -94,6 +94,24 @@ var commands = map[string]command{
 	"run-illustration": {"make one image without MCP", func(args []string) int {
 		return cli.RunIllustration(args, os.Stdout, os.Stderr, imagesAt)
 	}},
+	"list-workflows": {"print the result of the tool list_workflows as JSON, for a script", func(args []string) int {
+		return withSignal(func(ctx context.Context) int { return cli.ListWorkflows(ctx, args, os.Stdout, os.Stderr, toolClient) })
+	}},
+	"describe-workflow": {"print the result of the tool describe_workflow as JSON, for a script", func(args []string) int {
+		return withSignal(func(ctx context.Context) int {
+			return cli.DescribeWorkflow(ctx, args, os.Stdout, os.Stderr, toolClient)
+		})
+	}},
+	"generate-image": {"make one image as the tool generate_image does, and print its result as JSON, for a script", func(args []string) int {
+		return withSignal(func(ctx context.Context) int {
+			return cli.GenerateImage(ctx, args, os.Stdin, os.Stdout, os.Stderr, toolClient)
+		})
+	}},
+	"generate-speech": {"make one audio file as the tool generate_speech does, and print its result as JSON, for a script", func(args []string) int {
+		return withSignal(func(ctx context.Context) int {
+			return cli.GenerateSpeech(ctx, args, os.Stdin, os.Stdout, os.Stderr, toolClient)
+		})
+	}},
 	"version": {"print the version of this program", func(args []string) int {
 		return cli.Version(args, os.Stdout, os.Stderr)
 	}},

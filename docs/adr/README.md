@@ -87,3 +87,4 @@ record. You do not need to remember it:
 | [0053](0053-a-session-starts-when-a-dependency-is-down.md) | Start a session when a dependency is down, and refuse only the calls that need it | Accepted |
 | [0054](0054-the-caller-gives-no-file-path-and-downloads-the-file.md) | The caller gives no file path, and downloads the file from `download_url` | Accepted |
 | [0055](0055-generate-speech-returns-the-time-of-each-word-of-the-text.md) | `generate_speech` returns the time of each word of the text | Accepted |
+| [0056](0056-a-script-calls-a-tool-through-a-command-that-is-an-mcp-client.md) | A script calls a horus tool through a command that is an MCP client | Accepted |

@@ -104,6 +104,9 @@ func (q *Queue) speechResult(j jobdata.Job, path, host string, t0 time.Time) (an
 		return nil, herr.New("INTERNAL", "the result of the job is not a result of generate_speech", map[string]any{"job_id": j.ID})
 	}
 	r.Path = path
+	if r.Words == nil { // a job of a horus worker that gave no word times
+		r.Words = []speak.Word{}
+	}
 	r.Seconds = graph.Round1(time.Since(t0).Seconds())
 	id := j.ID
 	return &SpeechResult{Result: r, JobID: &id, DownloadURL: downloadURL(host, j.ID)}, nil

@@ -105,7 +105,7 @@ jobs:
         shell: bash
         run: |
           python tests/mcp_contract.py --server-cmd "$GITHUB_WORKSPACE/bin/horus${{ runner.os == 'Windows' && '.exe' || '' }}" mcp | tee contract.log
-          grep -q "contract: 68 of 68 passed" contract.log
+          grep -q "contract: 69 of 69 passed" contract.log
 
   stack-contract:
     # tests/mcp_contract.py over stdio into the stack horus_test (docker exec -i horus_test-api horus mcp), then over

@@ -10,5 +10,6 @@
   "default_voice": "alpha",
   "tags": ["[laugh]", "[sigh]"],
   "formats": ["wav", "mp3"],
+  "word_times": {"median_error_ms": 40},
   "timing": {"measured_seconds": [3, 9]}
 }

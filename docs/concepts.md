@@ -193,6 +193,15 @@ small difference does not prove a wrong file. The result has
 does not have, and `describe_workflow` gives the share that a right file can
 have.
 
+**Word times.** The start and the end of each word of the text in the audio
+file, in seconds: the field `words` of the result of `generate_speech`. The
+speech model does not give them. The speech recognition model gives the times
+of the words of the transcript, and horus gives each word of the text the
+times of the heard word at its place. A word that the transcript does not
+have at its place gets `aligned: false`, and its times come from the heard
+words around it. A caller uses the times to show a subtitle line, or to cut
+the audio between two sentences.
+
 **Speech worker.** A Python process that holds the speech model and the speech
 recognition model in memory, so each call does not load them again. `horus mcp`
 starts it at the first `generate_speech` call. See

@@ -324,7 +324,7 @@ it starts ComfyUI, and `horus stop-comfyui` reads it.
 | Tool | Does | Changes the PC |
 |---|---|---|
 | `list_workflows` | Lists the workflows: name, `kind` (`image` or `speech`), summary, `good_for`, `not_good_for`, default size, measured time, `install_state`. | No |
-| `describe_workflow(workflow)` | One workflow in full, with its `kind`. An image workflow shows size limits and how to write the subject (rules and examples). A speech workflow shows `text` (limits), `voices`, `default_voice`, `tags` and `formats`, and no graph. Both show the license and the state of each model file. | No |
+| `describe_workflow(workflow)` | One workflow in full, with its `kind`. An image workflow shows size limits and how to write the subject (rules and examples). A speech workflow shows `text` (limits), `voices`, `default_voice`, `tags`, `formats` and `word_times` (the measured error of the field `words` of `generate_speech`), and no graph. Both show the license and the state of each model file. | No |
 | `install_workflow(workflow, accept_license=false, accept_setup=false)` | Downloads and verifies the model files. Without `accept_license=true` it returns `LICENSE_CONFIRMATION_REQUIRED` with the license, the size and the steps of the plan (`details.steps`: one step for each model file to download, with its folder). When the machine needs a setup step (ComfyUI for an image workflow; Python 3.12, FFmpeg or the speech venv for a speech workflow), it first runs the setup plan: without `accept_setup=true` it returns `SETUP_CONFIRMATION_REQUIRED` with the steps. In the stack, the plan holds only model files: in `HORUS_MODELS_DIR` for an image workflow, in the speech models folder for a speech workflow ([the model files in the stack](#the-model-files-in-the-stack)). | Yes: downloads GB, installs ComfyUI, a venv and a system package |
 | `uninstall_workflow(workflow, confirm=false, remove_shared=false)` | Deletes the model files of an image workflow or a speech workflow. Without `confirm=true` it returns `CONFIRMATION_REQUIRED` with the plan. A file that another workflow of the same kind lists is kept unless `remove_shared=true`. In the stack, it deletes only model files: in `HORUS_MODELS_DIR` for an image workflow, in the speech models folder for a speech workflow. | Yes: deletes files |
 | `generate_image(workflow, subject, seed?, width?, height?, idempotency_key?)` | Makes one PNG and waits until it is on disk. horus writes it into its output folder: the caller gives no file path ([ADR 0054](adr/0054-the-caller-gives-no-file-path-and-downloads-the-file.md)). Returns the absolute path, the seed, `job_id`, `backend_job_id`, `queue_seconds` and `download_url`. | Writes one PNG |
@@ -381,7 +381,7 @@ Python, ffmpeg or the loudness ([ADR 0023](adr/0023-a-workflow-has-a-kind-and-ea
 | `voice` | A name from `voices` of `describe_workflow`. Default: `default_voice`. |
 
 The result has `workflow`, `voice`, `path`, `bytes`, `format`, `audio_seconds`,
-`transcript`, `wrong_word_share`, `seconds`, `started_worker`, `job_id` and `download_url`. `job_id`
+`transcript`, `wrong_word_share`, `words`, `seconds`, `started_worker`, `job_id` and `download_url`. `job_id`
 is the horus job id of the speech job in the stack. On this machine without
 the stack, `job_id` is `null`. `download_url` is the URL of the audio file for
 a call over HTTP, as for a PNG: `http://<Host header of the call>/files/<job_id>`.
@@ -405,6 +405,30 @@ right: the speech recognition model can write a word with another tone or
 another letter that sounds almost the same. `text.rules` of
 `describe_workflow` gives the `wrong_word_share` that the workflow measured
 for a right file and for a wrong file.
+`words` is the time of each word of the text in the audio file
+([ADR 0055](adr/0055-generate-speech-returns-the-time-of-each-word-of-the-text.md)):
+
+```json
+"words": [
+  {"word": "Xin", "start": 0, "end": 0.26, "aligned": true},
+  {"word": "chào", "start": 0.26, "end": 0.52, "aligned": true}
+]
+```
+
+- The list has one entry for each word of the text, in the order of the text.
+  The words are those that `wrong_word_share` counts, so a `[tag]` has no
+  entry. A caller finds the entry of a word of its text by the index.
+- `word` is the word as the text writes it. `start` and `end` are seconds
+  from the start of the audio file.
+- The times never go back: each `start` is at or after the `end` before it,
+  and the last `end` is at most `audio_seconds`.
+- `aligned` is `true` when the transcript has the word at that place. The
+  times are then those that the speech recognition model gave. `aligned` is
+  `false` when the transcript has another word or no word there. horus then
+  calculates the times from the heard words around the place. The entry stays
+  in the list.
+- `word_times` of `describe_workflow` gives the measured error of the times.
+
 `started_worker` is `true` when the call had to start the speech worker first:
 the first call of a `horus mcp` process also loads the models (5 to 20 s).
 
@@ -526,6 +550,7 @@ A manifest of the kind `speech` has no `graph`, no `subject` and no `output`: th
 | `voices`, `default_voice` | The voice names, not empty. `default_voice` is one of them. |
 | `tags` | The `[tag]` markers that the model performs. |
 | `formats` | The audio formats of the result. |
+| `word_times` | Optional. How exact the field `words` of `generate_speech` is: how to use the field, and the error that the workflow measured. `describe_workflow` shows it as written, or `null`. |
 
 Also add the folder name to the `go:embed` line of
 [`workflows/embed.go`](../workflows/embed.go). The release program holds only
@@ -1266,7 +1291,7 @@ failure of the worker, the test starts the server two more times, with the
 fake worker in the modes `die` and `error`.
 
 It ends with `contract: N of M passed` and exits 0 only when all pass. The total
-M is 42 server checks of the image tools, the kind and the code table, plus 16 speech checks,
+M is 44 server checks of the image tools, the kind and the code table, plus 14 speech checks,
 plus 7 checks of the speech setup, the install and the uninstall, plus 2 for each shipped workflow (69 with the 2 shipped workflows). The second check of a workflow depends on its
 kind: an image workflow has no style words in its graph, and a speech workflow
 has no graph, no subject and no output. `--report <file>` also writes each

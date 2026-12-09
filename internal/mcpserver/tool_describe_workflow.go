@@ -27,6 +27,7 @@ type DescribeResult struct {
 	DefaultVoice   json.RawMessage `json:"default_voice,omitempty"`
 	Tags           json.RawMessage `json:"tags,omitempty"`
 	Formats        json.RawMessage `json:"formats,omitempty"`
+	WordTimes      json.RawMessage `json:"word_times,omitempty"`
 	Timing         json.RawMessage `json:"timing"`
 	TypicalSeconds json.RawMessage `json:"typical_seconds"`
 	License        catalog.License `json:"license"`
@@ -45,6 +46,7 @@ func describeResult(d catalog.Detail, state string, files []InstallFile) Describ
 	}
 	if sp := d.Speech; sp != nil {
 		r.Text, r.Voices, r.DefaultVoice, r.Tags, r.Formats = sp.Text, sp.Voices, sp.DefaultVoice, sp.Tags, sp.Formats
+		r.WordTimes = sp.WordTimes
 	}
 	return r
 }
@@ -102,6 +104,8 @@ func describeWorkflow(setup Setup, m *Models) tool {
 				f("default_voice", tString).d("Speech workflow only: the voice that generate_speech uses when it gets none.").factory(),
 				f("tags", tList(tString)).d("Speech workflow only: the [tag] markers that the model performs. Another [tag] in the text is refused.").factory(),
 				f("formats", tList(tString)).d("Speech workflow only: the audio formats of the result.").factory(),
+				f("word_times", tDict).null().d("Speech workflow only: how exact the field words of generate_speech is: the measured error "+
+					"of the start and the end of a word, and how to use the field. Null: the workflow measured none.").dflt(nil),
 				f("timing", tDict).null(),
 				f("typical_seconds", tList(tInt)).null(),
 				f("license", tDict).d("name, url, download_bytes"),

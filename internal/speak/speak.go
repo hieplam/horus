@@ -84,7 +84,9 @@ type Speech struct {
 	Format       string
 	AudioSeconds float64
 	Transcript   string
-	Started      bool // this request started the worker
+	Heard        []Heard // the words of the transcript with their times
+	Pauses       []Pause // the silences of the audio file
+	Started      bool    // this request started the worker
 }
 
 // WorkerError is a failure of the speech worker. cmd/horus makes it from the
@@ -143,8 +145,11 @@ type Result struct {
 	Transcript   string  `json:"transcript"`
 	// WrongWordShare is WrongWordShare of the text and the transcript (ADR 0050).
 	WrongWordShare float64 `json:"wrong_word_share"`
-	Seconds        float64 `json:"seconds"`
-	StartedWorker  bool    `json:"started_worker"`
+	// Words is WordTimes of the text: one entry for each word of the text
+	// that WrongWordShare counts (ADR 0055).
+	Words         []Word  `json:"words"`
+	Seconds       float64 `json:"seconds"`
+	StartedWorker bool    `json:"started_worker"`
 }
 
 // Service makes speech files. It keeps one worker for each place of the
@@ -361,6 +366,7 @@ func (s *Service) run(ctx context.Context, w *catalog.Workflow, c Plan, o Option
 		AudioSeconds:   a.sp.AudioSeconds,
 		Transcript:     a.sp.Transcript,
 		WrongWordShare: WrongWordShare(c.Text, a.sp.Transcript),
+		Words:          WordTimes(c.Text, a.sp.Heard, a.sp.Pauses, a.sp.AudioSeconds),
 		Seconds:        math.Round(time.Since(t0).Seconds()*10) / 10,
 		StartedWorker:  a.sp.Started,
 	}, nil

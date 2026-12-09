@@ -781,6 +781,15 @@ async def speech_checks(s: ClientSession, sandbox: dict[str, str], tmp: Path, c:
             and r.get("transcript") == SPEECH_TEXT and r.get("wrong_word_share") == 0 and "wrong_word_share" in r
             and r.get("voice") == "beta" and r.get("format") == "wav"
             and r.get("audio_seconds", 0) > 0 and r.get("started_worker") is True, json.dumps(res)[:400], key="speech-file")
+    # The fake worker hears each part of the text between spaces as a word. The text has 12 words and one [tag].
+    words = r.get("words") or []
+    ends = [t for w in words for t in (w.get("start", -1), w.get("end", -1))]
+    c.check("generate_speech returns words: one entry for each word of the text as written, no entry for the [tag], times that "
+            "never go back and end at most at audio_seconds",
+            [w.get("word") for w in words] == ["Xin", "chào", "các", "bạn", "hôm", "nay", "chúng", "ta", "nói", "về", "hàng", "đợi"][:len(words)]
+            and len(words) == 12 and all(w.get("aligned") is True for w in words)
+            and ends == sorted(ends) and ends[0] >= 0 and ends[-1] <= r.get("audio_seconds", 0) and ends[-1] > ends[0],
+            json.dumps(words, ensure_ascii=False)[:400], key="speech-words")
     c.check("generate_speech sends progress notifications", len(progress) >= 1, str(progress), key="speech-progress")
 
     states = await speech_states(s)
@@ -1222,9 +1231,9 @@ def main() -> int:
                 print(log.read_text(encoding="utf-8", errors="replace")[-2000:])
     passed = sum(1 for ok, _, _ in c.rows if ok)
     shipped = sum(1 for d in (ROOT / "workflows").iterdir() if (d / "manifest.json").is_file())
-    # 44 server checks of the image tools, the kind and the code table, 13 speech checks, 5 checks of the speech setup,
+    # 44 server checks of the image tools, the kind and the code table, 14 speech checks, 5 checks of the speech setup,
     # 2 checks of the speech uninstall, plus 2 style-neutral checks for each shipped workflow
-    total = 44 + 13 + 5 + 2 + 2 * shipped
+    total = 44 + 14 + 5 + 2 + 2 * shipped
     if a.stack:
         total = STACK_TOTAL
     if a.report:

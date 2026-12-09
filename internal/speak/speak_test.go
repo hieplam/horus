@@ -53,7 +53,17 @@ func (f *fakeWorker) Speak(ctx context.Context, t Text) (Speech, error) {
 	if err := os.WriteFile(t.Out, []byte("RIFF"), 0o644); err != nil {
 		return Speech{}, err
 	}
-	return Speech{Path: t.Out, Bytes: 4, Format: t.Format, AudioSeconds: 0.5, Transcript: t.Text, Started: started}, nil
+	return Speech{Path: t.Out, Bytes: 4, Format: t.Format, AudioSeconds: 0.5, Transcript: t.Text, Heard: heardEach(t.Text), Started: started}, nil
+}
+
+// heardEach is what the fake worker hears: each part of the text between
+// spaces is a word, each for 0.1 s.
+func heardEach(text string) []Heard {
+	var heard []Heard
+	for i, w := range strings.Fields(text) {
+		heard = append(heard, Heard{Word: w, Start: 0.1 * float64(i), End: 0.1 * float64(i+1)})
+	}
+	return heard
 }
 
 func (f *fakeWorker) Running() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.running }
@@ -158,6 +168,12 @@ func TestTheTextGoesToTheWorkerAsWritten(t *testing.T) {
 	if res.Path != got.Out || res.Transcript != text || res.Bytes != 4 || res.Format != "wav" || res.Voice != "alpha" ||
 		res.Workflow != "talk" || !res.StartedWorker || res.AudioSeconds != 0.5 {
 		t.Fatalf("result %+v", res)
+	}
+	// One entry for each word of the text, with the times of the heard word
+	// at its place, and no time after the end of the file.
+	if want := WordTimes(text, heardEach(text), nil, 0.5); len(res.Words) == 0 || len(res.Words) != len(words(text)) ||
+		!reflect.DeepEqual(res.Words, want) || !res.Words[0].Aligned || res.Words[len(res.Words)-1].End > 0.5 {
+		t.Fatalf("words %+v, want %+v", res.Words, want)
 	}
 	if len(e.made) != 1 || e.made[0] != e.place {
 		t.Fatalf("the service made the workers %+v, want one at %+v", e.made, e.place)

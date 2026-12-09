@@ -49,6 +49,7 @@ func generateSpeech(speech Speech, q *Queue) tool {
 			"5 to 20 s) and reports progress. The text is the whole input: horus sends it as written and adds no words. " +
 			"The result has the absolute path of the audio file on the machine of horus, its transcript: the words that horus " +
 			"read back from the file, wrong_word_share: the share of the words of your text that the transcript does not have, " +
+			"words: the start and the end of each word of your text in the audio file, " +
 			"and download_url. Check wrong_word_share against text.rules of describe_workflow. horus gives no verdict. When path is " +
 			"not on your machine, download the audio file from download_url with the header Authorization: Bearer <your HORUS_API_TOKEN>.",
 		annotations: &mcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: ptr(false), IdempotentHint: false, OpenWorldHint: ptr(false)},
@@ -69,11 +70,21 @@ func generateSpeech(speech Speech, q *Queue) tool {
 				f("transcript", tString).d("The words that horus read back from the audio file. Compare them with your text."),
 				f("wrong_word_share", tNumber).d("The words of your text that are not in the transcript, divided by the words of your text. "+
 					"0: the transcript has each word. 1: it has none. text.rules of describe_workflow gives the share that a right file can have."),
+				f("words", tList(ref("SpokenWord"))).d("The time of each word of your text in the audio file: one entry for each word that "+
+					"wrong_word_share counts, in the order of your text. A [tag] has no entry. The times never go back, and the last end "+
+					"is at most audio_seconds. word_times of describe_workflow gives the measured error."),
 				f("seconds", tNumber).d("Wall time of this call."),
 				f("started_worker", tBool).d("True: this call had to start the speech worker first."),
 				f("job_id", tString).null().d("The horus job id of the speech job in the stack. Null: no horus queue."),
 				f("download_url", tString).null().d("The URL of the audio file in the stack. Send GET with the header Authorization: Bearer <your HORUS_API_TOKEN>, "+
 					"and write the answer to a file. Null: the direct path (no stack), so path is on your machine."),
+			),
+			"SpokenWord": model("SpokenWord",
+				f("word", tString).d("The word as your text writes it."),
+				f("start", tNumber).d("Seconds from the start of the audio file to the start of the word."),
+				f("end", tNumber).d("Seconds from the start of the audio file to the end of the word."),
+				f("aligned", tBool).d("True: the transcript has this word at this place, and the times are those of the speech recognition model. "+
+					"False: the transcript has another word or no word there, and horus calculated the times from the words around it."),
 			),
 		}),
 		body: func(ctx context.Context, c *call) (any, error) {

@@ -58,29 +58,31 @@ record. You do not need to remember it:
 | [0024](0024-generate-speech-returns-a-transcript.md) | `generate_speech` returns a transcript, and the calling agent checks the audio | Accepted; the count of the wrong words is changed by 0050 |
 | [0025](0025-run-each-job-through-a-broker-and-one-worker.md) | Run each job through a broker and one worker | Accepted; "for all backends together" is superseded by 0048 |
 | [0026](0026-the-broker-is-an-interface-postgres-first.md) | The broker is an interface. Postgres is the first broker, and the job store stays in Postgres | Accepted |
-| [0027](0027-the-idempotency-key-and-the-idempotent-consumer.md) | The idempotency key of a job, and the idempotent consumer | Accepted |
+| [0027](0027-the-idempotency-key-and-the-idempotent-consumer.md) | The idempotency key of a job, and the idempotent consumer | Accepted; the fields `out_path` and `overwrite` of the fingerprint are superseded by 0054 |
 | [0028](0028-the-horus-ui-is-a-read-only-page-of-horus-api.md) | The Horus UI is a read-only page of `horus-api` on 127.0.0.1 | Accepted |
-| [0029](0029-horus-runs-as-a-stack-of-three-containers.md) | horus runs as a Docker stack of 3 containers next to the ComfyUI of the host, and serves only when the 4 are up | Accepted |
+| [0029](0029-horus-runs-as-a-stack-of-three-containers.md) | horus runs as a Docker stack of 3 containers next to the ComfyUI of the host, and serves only when the 4 are up | Accepted; the exit of a new session is superseded by 0053, the `out_path` in a shared folder by 0054 |
 | [0030](0030-horus-api-serves-mcp-over-stdio-and-http.md) | `horus-api` serves MCP over stdio and over HTTP | Accepted |
 | [0031](0031-the-store-writes-each-event-and-the-service-sends-the-signal.md) | The job store writes each event row, and the service sends the signal after the move | Accepted |
 | [0032](0032-the-speech-setup-is-one-folder-in-the-user-folder.md) | The speech setup is one folder in the user folder | Accepted |
 | [0033](0033-each-job-store-passes-one-store-contract-with-the-clock-of-the-program.md) | Each job store passes one store contract, and takes its times from the clock of the program | Accepted |
 | [0034](0034-the-payload-of-a-job-is-the-plan-of-generate-check.md) | The payload of a job is the plan of `generate.Check`, and the worker holds a delivery until ComfyUI answers | Accepted |
 | [0035](0035-the-install-record-of-the-speech-venv-lists-its-packages.md) | Write the install record of the speech venv before the pip install, and list the packages after it | Accepted |
-| [0036](0036-one-readiness-report-for-horus-ready-readyz-and-horus-mcp.md) | One readiness report for `horus ready`, `/readyz` and `horus mcp`, and a health check for each container | Accepted |
+| [0036](0036-one-readiness-report-for-horus-ready-readyz-and-horus-mcp.md) | One readiness report for `horus ready`, `/readyz` and `horus mcp`, and a health check for each container | Accepted; the exit of `horus mcp` at its start is superseded by 0053 |
 | [0037](0037-the-worker-checks-its-lock-and-takes-it-again.md) | The worker checks its worker lock at each heartbeat, and takes it again when its session ended | Accepted |
 | [0038](0038-the-horus-ui-renders-on-the-server-and-checks-the-published-port.md) | The Horus UI renders on the server, reads the depth of the broker, and checks the Host with the published port | Accepted |
-| [0039](0039-generate-image-in-the-stack-uses-shared-folders-of-host-paths.md) | In the stack, `generate_image` takes and gives host paths in shared folders, and `horus stack-mounts` writes the mounts | Accepted |
-| [0040](0040-mcp-over-http-checks-the-host-the-origin-the-token-and-the-readiness.md) | `/mcp` checks the Host, the Origin, the token and the readiness in this order, ends a call when its agent goes away, and a client config names only the variable of the token | Accepted |
+| [0039](0039-generate-image-in-the-stack-uses-shared-folders-of-host-paths.md) | In the stack, `generate_image` takes and gives host paths in shared folders, and `horus stack-mounts` writes the mounts | Accepted; the `out_path` of the caller is superseded by 0054 |
+| [0040](0040-mcp-over-http-checks-the-host-the-origin-the-token-and-the-readiness.md) | `/mcp` checks the Host, the Origin, the token and the readiness in this order, ends a call when its agent goes away, and a client config names only the variable of the token | Accepted; the 503 of a new session is superseded by 0053 |
 | [0041](0041-install-workflow-in-the-stack-changes-only-the-models-folder.md) | In the stack, the model tools read and change only the models folder of `HORUS_MODELS_DIR`, and `horus stack-mounts` mounts it into `horus-api` | Accepted |
 | [0042](0042-the-health-check-of-horus-db-asks-over-tcp.md) | The health check of `horus-db` asks over TCP, and horus waits for no database at its start | Accepted |
 | [0043](0043-the-horus-ui-shows-the-times-of-the-browser-and-host-paths.md) | The Horus UI shows the clock times of the time zone of the browser, counts today from its 00:00, and shows host paths | Accepted |
 | [0044](0044-horus-reads-the-step-of-a-job-from-the-websocket-of-comfyui.md) | Read the step of a running job from the WebSocket of ComfyUI, and write it to the job row | Accepted |
 | [0045](0045-serve-the-home-network-on-a-second-listener-without-the-horus-ui.md) | Serve the home network on a second listener of `horus api` that has only `/mcp` and the download route | Accepted |
-| [0046](0046-give-a-png-to-a-client-on-another-device-through-a-download-route.md) | Give a PNG to a client on another device through a download route of `horus api`, and `download_url` in the result | Accepted; "only a job of `generate_image`" is superseded by 0049 |
+| [0046](0046-give-a-png-to-a-client-on-another-device-through-a-download-route.md) | Give a PNG to a client on another device through a download route of `horus api`, and `download_url` in the result | Accepted; "only a job of `generate_image`" is superseded by 0049, the `null` of `download_url` over stdio and the token when `HORUS_API_TOKEN` is empty by 0054 |
 | [0047](0047-the-speech-worker-of-the-stack-runs-in-horus-worker-from-a-second-image.md) | Run the speech worker of the stack in `horus-worker`, from a second image, with the speech models of the host | Accepted |
 | [0048](0048-speech-jobs-have-their-own-slots.md) | Give speech jobs their own slots in `horus worker` | Accepted |
 | [0049](0049-the-download-route-also-gives-the-audio-file-of-a-speech-job.md) | The download route also gives the audio file of a speech job | Accepted |
 | [0050](0050-generate-speech-returns-the-share-of-wrong-words.md) | `generate_speech` returns the share of wrong words, and the calling agent still decides | Accepted |
 | [0051](0051-a-ratchet-is-only-for-a-goal-row-that-changes-what-exists.md) | A ratchet is only for a goal row that changes what exists, and its baseline is a file of the suite | Accepted |
 | [0052](0052-only-the-owner-changes-a-ratified-goal.md) | Only the owner changes a ratified goal, and the last pull request starts with a result table | Accepted |
+| [0053](0053-a-session-starts-when-a-dependency-is-down.md) | Start a session when a dependency is down, and refuse only the calls that need it | Accepted |
+| [0054](0054-the-caller-gives-no-file-path-and-downloads-the-file.md) | The caller gives no file path, and downloads the file from `download_url` | Accepted |

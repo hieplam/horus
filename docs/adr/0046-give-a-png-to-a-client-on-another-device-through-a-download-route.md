@@ -1,6 +1,6 @@
 # 0046. Give a PNG to a client on another device through a download route of `horus api`, and `download_url` in the result
 
-- **Status:** Accepted; "only a job of `generate_image`" is superseded by 0049
+- **Status:** Accepted; "only a job of `generate_image`" is superseded by 0049, the `null` of `download_url` over stdio and the token when `HORUS_API_TOKEN` is empty by 0054
 - **Date:** 2026-12-03
 - **Deciders:** the owner, at the ratification of the spec `2026-12-03-home-network`
 

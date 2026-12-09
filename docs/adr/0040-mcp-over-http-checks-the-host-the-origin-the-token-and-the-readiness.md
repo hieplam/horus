@@ -1,6 +1,6 @@
 # 0040. `/mcp` checks the Host, the Origin, the token and the readiness in this order, ends a call when its agent goes away, and a client config names only the variable of the token
 
-- **Status:** Accepted
+- **Status:** Accepted; the 503 of a new session is superseded by 0053
 - **Date:** 2026-11-20
 - **Deciders:** the agent of task #204, by the standing rules of epic #180
 

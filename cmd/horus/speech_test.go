@@ -104,15 +104,17 @@ func TestGenerateSpeechWithAWorkerThatStops(t *testing.T) {
 			speech := newSpeech(life)
 			defer speech.Close()
 			cs := connect(t, mcpserver.New(nil, nil, speech), nil)
-			out := filepath.Join(t.TempDir(), "a.wav")
-			env := envelopeOf(t, callTool(t, cs, "generate_speech", map[string]any{"workflow": "stand-in-speech", "text": "xin chào", "out_path": out}))
+			out := t.TempDir()
+			t.Setenv("HORUS_OUTPUT_DIR", out)
+			settings.Reset()
+			env := envelopeOf(t, callTool(t, cs, "generate_speech", map[string]any{"workflow": "stand-in-speech", "text": "xin chào"}))
 			e, _ := env["error"].(map[string]any)
 			details, _ := e["details"].(map[string]any)
 			if e["code"] != "GENERATION_FAILED" || e["action_by"] != "retry" || details["worker_message"] == "" {
 				t.Fatalf("mode %s: %v", mode, env)
 			}
-			if _, err := os.Stat(out); err == nil {
-				t.Fatalf("mode %s: a failed call left the file %s", mode, out)
+			if files, _ := filepath.Glob(filepath.Join(out, "*", "*")); len(files) != 0 {
+				t.Fatalf("mode %s: a failed call left the files %v", mode, files)
 			}
 		})
 	}

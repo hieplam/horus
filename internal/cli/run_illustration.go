@@ -99,7 +99,7 @@ func illustrate(ctx context.Context, images Images, o illustrationOptions) (*ill
 	}
 	res, err := images.Generate(ctx, generate.Request{
 		Workflow: o.Workflow, Subject: prompt, Seed: o.Seed, Width: o.Width, Height: o.Height,
-		OutPath: &out, Overwrite: true, Steps: o.Steps,
+		OutPath: &out, Steps: o.Steps,
 	}, generate.Options{Timeout: o.Timeout})
 	if err != nil {
 		return nil, err

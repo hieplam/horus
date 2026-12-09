@@ -183,16 +183,17 @@ func speechEnv(t *testing.T) *speechFarm {
 }
 
 // submitSpeech checks a speech request with the speak service, as an API
-// process does, and submits its speech job to jobs.speech.
+// process does, and submits its speech job to jobs.speech. out, when it is
+// not "", replaces the path of the plan: the caller gives no path (ADR 0054),
+// so a test sets the path that the plan would have.
 func (e *env) submitSpeech(t *testing.T, f *speechFarm, out string) (jobdata.Job, speak.Plan) {
 	t.Helper()
-	req := speak.Request{Workflow: "stand-in-speech", Text: speechText}
-	if out != "" {
-		req.OutPath = &out
-	}
-	p, err := speak.New(nil, allPrograms{}).Check(req)
+	p, err := speak.New(nil, allPrograms{}).Check(speak.Request{Workflow: "stand-in-speech", Text: speechText})
 	if err != nil {
 		t.Fatalf("Check: %v", err)
+	}
+	if out != "" {
+		p.Path = out
 	}
 	raw, err := json.Marshal(p)
 	if err != nil {
@@ -389,9 +390,9 @@ func TestCancelOfARunningSpeechJob(t *testing.T) {
 	}
 }
 
-// TestCancelKeepsAFileOfBefore: a cancelled speech job with overwrite keeps
-// the file that was at its path before the run, when the speech worker had
-// not replaced it yet.
+// TestCancelKeepsAFileOfBefore: a cancelled speech job keeps the file that
+// was at its path before the run, when the speech worker had not replaced it
+// yet.
 func TestCancelKeepsAFileOfBefore(t *testing.T) {
 	e := setup(t, options{})
 	farm := speechEnv(t)
@@ -399,10 +400,11 @@ func TestCancelKeepsAFileOfBefore(t *testing.T) {
 	if err := os.WriteFile(out, []byte("the file of before"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	p, err := speak.New(nil, allPrograms{}).Check(speak.Request{Workflow: "stand-in-speech", Text: speechText, OutPath: &out, Overwrite: true})
+	p, err := speak.New(nil, allPrograms{}).Check(speak.Request{Workflow: "stand-in-speech", Text: speechText})
 	if err != nil {
 		t.Fatal(err)
 	}
+	p.Path = out // the path that the plan would have: a file of before is there
 	raw, _ := json.Marshal(p)
 	j, err := e.jobs.Submit(context.Background(), jobdata.Job{Tool: jobdata.ToolSpeech, Workflow: p.Workflow, Backend: jobdata.BackendSpeech, Payload: raw})
 	if err != nil {

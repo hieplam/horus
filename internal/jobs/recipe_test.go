@@ -45,22 +45,22 @@ var vectors = []vector{
 	{
 		name: "a seed",
 		in:   with(func(r *Request) { r.Seed = u64(42) }),
-		text: `{"v":1,"tool":"generate_image","workflow":"it-illustration","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","subject":"A flat vector illustration: a message queue & 3 laptops","seed":"42","width":1024,"height":1024,"out_path":null,"overwrite":false}`,
-		sha:  "9862d321cce2aff4a7a26ce430b886e5e13fa92897675491ee1c45b2a7f852d8",
-		key:  "f1:9862d321cce2aff4a7a26ce430b886e5e13fa92897675491ee1c45b2a7f852d8",
+		text: `{"v":2,"tool":"generate_image","workflow":"it-illustration","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","subject":"A flat vector illustration: a message queue & 3 laptops","seed":"42","width":1024,"height":1024}`,
+		sha:  "5009691a693a01a5639a35c0f130b18da5d2eb50db12fe769269d634c0b0ad0e",
+		key:  "f1:5009691a693a01a5639a35c0f130b18da5d2eb50db12fe769269d634c0b0ad0e",
 	},
 	{
 		name: "no seed",
 		in:   base(),
-		text: `{"v":1,"tool":"generate_image","workflow":"it-illustration","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","subject":"A flat vector illustration: a message queue & 3 laptops","seed":null,"width":1024,"height":1024,"out_path":null,"overwrite":false}`,
-		sha:  "e380da60b70dfb8fe276d38a3063d5337cfb8b0c4cf6ec05f02fdcf878c8bcb9",
+		text: `{"v":2,"tool":"generate_image","workflow":"it-illustration","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","subject":"A flat vector illustration: a message queue & 3 laptops","seed":null,"width":1024,"height":1024}`,
+		sha:  "b6001edf963f91ae577807b7fd7e6cb41bb87404fa002b0637a82993f8895679",
 		key:  "",
 	},
 	{
 		name: "a caller key",
 		in:   with(func(r *Request) { r.Seed = u64(42); r.CallerKey = "blog-header-7" }),
-		text: `{"v":1,"tool":"generate_image","workflow":"it-illustration","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","subject":"A flat vector illustration: a message queue & 3 laptops","seed":"42","width":1024,"height":1024,"out_path":null,"overwrite":false}`,
-		sha:  "9862d321cce2aff4a7a26ce430b886e5e13fa92897675491ee1c45b2a7f852d8",
+		text: `{"v":2,"tool":"generate_image","workflow":"it-illustration","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","subject":"A flat vector illustration: a message queue & 3 laptops","seed":"42","width":1024,"height":1024}`,
+		sha:  "5009691a693a01a5639a35c0f130b18da5d2eb50db12fe769269d634c0b0ad0e",
 		key:  "k1:9afca5d3ea9f66d40dd9a6d9855e76b8876b01a340524fc932177341b921b00e",
 	},
 	{
@@ -69,85 +69,45 @@ var vectors = []vector{
 			r.Seed = u64(42)
 			r.Subject = "  A flat   vector illustration:\ta message queue\n& 3 laptops  "
 		}),
-		text: `{"v":1,"tool":"generate_image","workflow":"it-illustration","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","subject":"A flat vector illustration: a message queue & 3 laptops","seed":"42","width":1024,"height":1024,"out_path":null,"overwrite":false}`,
-		sha:  "9862d321cce2aff4a7a26ce430b886e5e13fa92897675491ee1c45b2a7f852d8",
-		key:  "f1:9862d321cce2aff4a7a26ce430b886e5e13fa92897675491ee1c45b2a7f852d8",
+		text: `{"v":2,"tool":"generate_image","workflow":"it-illustration","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","subject":"A flat vector illustration: a message queue & 3 laptops","seed":"42","width":1024,"height":1024}`,
+		sha:  "5009691a693a01a5639a35c0f130b18da5d2eb50db12fe769269d634c0b0ad0e",
+		key:  "f1:5009691a693a01a5639a35c0f130b18da5d2eb50db12fe769269d634c0b0ad0e",
 	},
 	{
 		name: "the default size",
 		in:   with(func(r *Request) { r.Seed = u64(7) }),
-		text: `{"v":1,"tool":"generate_image","workflow":"it-illustration","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","subject":"A flat vector illustration: a message queue & 3 laptops","seed":"7","width":1024,"height":1024,"out_path":null,"overwrite":false}`,
-		sha:  "10d2ac8055ee524ef0f952fefae47d85f671ab4524e0b11e33462dceec4f2336",
-		key:  "f1:10d2ac8055ee524ef0f952fefae47d85f671ab4524e0b11e33462dceec4f2336",
+		text: `{"v":2,"tool":"generate_image","workflow":"it-illustration","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","subject":"A flat vector illustration: a message queue & 3 laptops","seed":"7","width":1024,"height":1024}`,
+		sha:  "4e473b5dc6d66a738453b3d51de8325be6d13575a4068b516c0e7016eac412bb",
+		key:  "f1:4e473b5dc6d66a738453b3d51de8325be6d13575a4068b516c0e7016eac412bb",
 	},
 	{
 		name: "the same size given",
 		in:   with(func(r *Request) { r.Seed = u64(7); r.Width = i64(1024); r.Height = i64(1024) }),
-		text: `{"v":1,"tool":"generate_image","workflow":"it-illustration","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","subject":"A flat vector illustration: a message queue & 3 laptops","seed":"7","width":1024,"height":1024,"out_path":null,"overwrite":false}`,
-		sha:  "10d2ac8055ee524ef0f952fefae47d85f671ab4524e0b11e33462dceec4f2336",
-		key:  "f1:10d2ac8055ee524ef0f952fefae47d85f671ab4524e0b11e33462dceec4f2336",
-	},
-	{
-		name: "out_path on Windows",
-		in: with(func(r *Request) {
-			r.Seed = u64(42)
-			r.OutPath = `C:\Users\Public\Pictures\..\Shared/Blog\Header.PNG`
-			r.PathStyle = PathWindows
-		}),
-		text: `{"v":1,"tool":"generate_image","workflow":"it-illustration","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","subject":"A flat vector illustration: a message queue & 3 laptops","seed":"42","width":1024,"height":1024,"out_path":"c:\\users\\public\\shared\\blog\\header.png","overwrite":false}`,
-		sha:  "6c756c719f0942eacce2158902fee45397abc19e42b5ee2acacacff3133377a4",
-		key:  "f1:6c756c719f0942eacce2158902fee45397abc19e42b5ee2acacacff3133377a4",
-	},
-	{
-		name: "out_path on macOS",
-		in: with(func(r *Request) {
-			r.Seed = u64(42)
-			r.OutPath = `/Volumes/Shared//Blog/./Header.PNG`
-			r.PathStyle = PathMacOS
-		}),
-		text: `{"v":1,"tool":"generate_image","workflow":"it-illustration","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","subject":"A flat vector illustration: a message queue & 3 laptops","seed":"42","width":1024,"height":1024,"out_path":"/volumes/shared/blog/header.png","overwrite":false}`,
-		sha:  "3518d61ff986bd6a2bb397059c7f25130b0fb0d935446218c8d89d51e08381c6",
-		key:  "f1:3518d61ff986bd6a2bb397059c7f25130b0fb0d935446218c8d89d51e08381c6",
-	},
-	{
-		name: "out_path on Linux",
-		in: with(func(r *Request) {
-			r.Seed = u64(42)
-			r.OutPath = `/srv/shared/../shared/Blog/Header.PNG`
-			r.PathStyle = PathLinux
-		}),
-		text: `{"v":1,"tool":"generate_image","workflow":"it-illustration","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","subject":"A flat vector illustration: a message queue & 3 laptops","seed":"42","width":1024,"height":1024,"out_path":"/srv/shared/Blog/Header.PNG","overwrite":false}`,
-		sha:  "defefb06973d280bda32ad6a2f095fd2d6491c14d6c566ca227a8ed4d7a782ee",
-		key:  "f1:defefb06973d280bda32ad6a2f095fd2d6491c14d6c566ca227a8ed4d7a782ee",
-	},
-	{
-		name: "overwrite",
-		in:   with(func(r *Request) { r.Seed = u64(42); r.Overwrite = true }),
-		text: `{"v":1,"tool":"generate_image","workflow":"it-illustration","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","subject":"A flat vector illustration: a message queue & 3 laptops","seed":"42","width":1024,"height":1024,"out_path":null,"overwrite":true}`,
-		sha:  "a79049002fd8e40d7b930f4bb066e0092e0ca8b595499b3e356672279ccf5fcc",
-		key:  "f1:a79049002fd8e40d7b930f4bb066e0092e0ca8b595499b3e356672279ccf5fcc",
+		text: `{"v":2,"tool":"generate_image","workflow":"it-illustration","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","subject":"A flat vector illustration: a message queue & 3 laptops","seed":"7","width":1024,"height":1024}`,
+		sha:  "4e473b5dc6d66a738453b3d51de8325be6d13575a4068b516c0e7016eac412bb",
+		key:  "f1:4e473b5dc6d66a738453b3d51de8325be6d13575a4068b516c0e7016eac412bb",
 	},
 	{
 		name: "another workflow_rev",
 		in:   with(func(r *Request) { r.Seed = u64(42); r.WorkflowRev = revB }),
-		text: `{"v":1,"tool":"generate_image","workflow":"it-illustration","workflow_rev":"f558df07ffd5c763567e9ee1e174ed45f2d0d918873296504a9ecb267de2b573","subject":"A flat vector illustration: a message queue & 3 laptops","seed":"42","width":1024,"height":1024,"out_path":null,"overwrite":false}`,
-		sha:  "cf365a4ae58f361d989a371961431e03637cf07a3c900297ceed3c895fa1dac9",
-		key:  "f1:cf365a4ae58f361d989a371961431e03637cf07a3c900297ceed3c895fa1dac9",
+		text: `{"v":2,"tool":"generate_image","workflow":"it-illustration","workflow_rev":"f558df07ffd5c763567e9ee1e174ed45f2d0d918873296504a9ecb267de2b573","subject":"A flat vector illustration: a message queue & 3 laptops","seed":"42","width":1024,"height":1024}`,
+		sha:  "ed55737814fa6d7def0e05b2a7866f1e05d439fba3fb279f3b6ffd88a246bafa",
+		key:  "f1:ed55737814fa6d7def0e05b2a7866f1e05d439fba3fb279f3b6ffd88a246bafa",
 	},
 	{
 		name: "the seed 2^64-1",
 		in:   with(func(r *Request) { r.Seed = u64(18446744073709551615) }),
-		text: `{"v":1,"tool":"generate_image","workflow":"it-illustration","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","subject":"A flat vector illustration: a message queue & 3 laptops","seed":"18446744073709551615","width":1024,"height":1024,"out_path":null,"overwrite":false}`,
-		sha:  "3fb6f9581a7833b89a953ba278e835d54f52990ce187e59ce28eaca4380c4d25",
-		key:  "f1:3fb6f9581a7833b89a953ba278e835d54f52990ce187e59ce28eaca4380c4d25",
+		text: `{"v":2,"tool":"generate_image","workflow":"it-illustration","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","subject":"A flat vector illustration: a message queue & 3 laptops","seed":"18446744073709551615","width":1024,"height":1024}`,
+		sha:  "2f5ae31919962e39e816961a9e056fba2687a06f91977a37f75f45480cfc4a5f",
+		key:  "f1:2f5ae31919962e39e816961a9e056fba2687a06f91977a37f75f45480cfc4a5f",
 	},
 }
 
-// TestRecipeVectors checks the 12 fixed vectors of recipe version 1. The goal
+// TestRecipeVectors checks the 8 fixed vectors of recipe version 2. The goal
 // row idempotency-recorded counts its 12 passing subtests.
 func TestRecipeVectors(t *testing.T) {
-	if len(vectors) != 12 {
-		t.Fatalf("%d vectors, want 12", len(vectors))
+	if len(vectors) != 8 {
+		t.Fatalf("%d vectors, want 8", len(vectors))
 	}
 	for _, v := range vectors {
 		t.Run(v.name, func(t *testing.T) {
@@ -190,8 +150,7 @@ func TestRecipeRelations(t *testing.T) {
 			t.Errorf("%q and %q must have one fingerprint", p[0], p[1])
 		}
 	}
-	for _, other := range []string{"no seed", "out_path on Windows", "out_path on macOS", "out_path on Linux",
-		"overwrite", "another workflow_rev", "the seed 2^64-1", "the default size"} {
+	for _, other := range []string{"no seed", "another workflow_rev", "the seed 2^64-1", "the default size"} {
 		if byName[other].sha == byName["a seed"].sha {
 			t.Errorf("%q must have another fingerprint than %q", other, "a seed")
 		}
@@ -227,32 +186,6 @@ func TestWorkflowRev(t *testing.T) {
 	}
 }
 
-func TestCleanPath(t *testing.T) {
-	for _, c := range []struct {
-		in    string
-		style PathStyle
-		want  string
-	}{
-		{`D:\Data\A\..\B\x.PNG`, PathWindows, `d:\data\b\x.png`},
-		{`d:/data//b/./x.png`, PathWindows, `d:\data\b\x.png`},
-		{`C:\..\x.png`, PathWindows, `c:\x.png`},
-		{`\\Server\Share\Out\..\x.png`, PathWindows, `\\server\share\x.png`},
-		{`/Volumes/A/../B/x.PNG`, PathMacOS, `/volumes/b/x.png`},
-		{`/srv/A//B/./x.PNG`, PathLinux, `/srv/A/B/x.PNG`},
-	} {
-		got, err := CleanPath(c.in, c.style)
-		if err != nil || got != c.want {
-			t.Errorf("CleanPath(%q, %s) = %q, %v; want %q", c.in, c.style, got, err, c.want)
-		}
-	}
-	if _, err := CleanPath("/x.png", ""); err == nil {
-		t.Error("no path style: no error")
-	}
-	if _, err := Recipe(with(func(r *Request) { r.OutPath = "/x.png" })); err == nil {
-		t.Error("an out_path with no path style: no error")
-	}
-}
-
 // speechBase is the request of the speech vectors. Each vector changes one
 // part.
 func speechBase() SpeechRequest {
@@ -279,75 +212,42 @@ var speechVectors = []speechVector{
 	{
 		name: "no out_path",
 		in:   speechBase(),
-		text: `{"v":1,"tool":"generate_speech","workflow":"vi-speech","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","text":"Máy chủ nhận yêu cầu & trả lời <ngay>.","voice":"Hải Đăng","out_path":null,"overwrite":false}`,
-		sha:  "d12ce46cc2574227b745188fa886285d36d027d61bb7761347f3dd71b7853175",
+		text: `{"v":2,"tool":"generate_speech","workflow":"vi-speech","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","text":"Máy chủ nhận yêu cầu & trả lời <ngay>.","voice":"Hải Đăng"}`,
+		sha:  "a76131c1a89df5f74eaa8bef61c37f38192af139e5a3248842e689753d642ae0",
 	},
 	{
 		name: "spaces in the text",
 		in:   withSpeech(func(r *SpeechRequest) { r.Text = "  Máy chủ   nhận yêu cầu\t&\ntrả lời <ngay>.  " }),
-		text: `{"v":1,"tool":"generate_speech","workflow":"vi-speech","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","text":"Máy chủ nhận yêu cầu & trả lời <ngay>.","voice":"Hải Đăng","out_path":null,"overwrite":false}`,
-		sha:  "d12ce46cc2574227b745188fa886285d36d027d61bb7761347f3dd71b7853175",
+		text: `{"v":2,"tool":"generate_speech","workflow":"vi-speech","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","text":"Máy chủ nhận yêu cầu & trả lời <ngay>.","voice":"Hải Đăng"}`,
+		sha:  "a76131c1a89df5f74eaa8bef61c37f38192af139e5a3248842e689753d642ae0",
 	},
 	{
 		name: "a tag in the text",
 		in:   withSpeech(func(r *SpeechRequest) { r.Text = "[cười] Máy chủ nhận yêu cầu & trả lời <ngay>." }),
-		text: `{"v":1,"tool":"generate_speech","workflow":"vi-speech","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","text":"[cười] Máy chủ nhận yêu cầu & trả lời <ngay>.","voice":"Hải Đăng","out_path":null,"overwrite":false}`,
-		sha:  "e5dc98f5aab7e8d8d89bc871d0b97a3b167dca3a7184bb31e73a893aa1d12dd0",
+		text: `{"v":2,"tool":"generate_speech","workflow":"vi-speech","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","text":"[cười] Máy chủ nhận yêu cầu & trả lời <ngay>.","voice":"Hải Đăng"}`,
+		sha:  "6288aa60dcff0f088e5dcfd72cc384a0fa020f9e2f4d9f692a69214845b1fb00",
 	},
 	{
 		name: "another voice",
 		in:   withSpeech(func(r *SpeechRequest) { r.Voice = "Mai Anh" }),
-		text: `{"v":1,"tool":"generate_speech","workflow":"vi-speech","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","text":"Máy chủ nhận yêu cầu & trả lời <ngay>.","voice":"Mai Anh","out_path":null,"overwrite":false}`,
-		sha:  "c859e504be0caa10df4949559847b485e87aac2ba3ae795eb8fab73988c7bcec",
-	},
-	{
-		name: "out_path on Windows",
-		in: withSpeech(func(r *SpeechRequest) {
-			r.OutPath = `C:\Users\Public\Music\..\Shared/Talk\One.WAV`
-			r.PathStyle = PathWindows
-		}),
-		text: `{"v":1,"tool":"generate_speech","workflow":"vi-speech","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","text":"Máy chủ nhận yêu cầu & trả lời <ngay>.","voice":"Hải Đăng","out_path":"c:\\users\\public\\shared\\talk\\one.wav","overwrite":false}`,
-		sha:  "9d5432f609d6ecbdd409474d7d0c40171818e903bd91a99d167016a4a639f3d5",
-	},
-	{
-		name: "out_path on macOS",
-		in: withSpeech(func(r *SpeechRequest) {
-			r.OutPath = `/Volumes/Shared//Talk/./One.WAV`
-			r.PathStyle = PathMacOS
-		}),
-		text: `{"v":1,"tool":"generate_speech","workflow":"vi-speech","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","text":"Máy chủ nhận yêu cầu & trả lời <ngay>.","voice":"Hải Đăng","out_path":"/volumes/shared/talk/one.wav","overwrite":false}`,
-		sha:  "a2cb6115d6b34b7731e469fba900fb31f2e551d2533b1b46ab6673df9518a553",
-	},
-	{
-		name: "out_path on Linux",
-		in: withSpeech(func(r *SpeechRequest) {
-			r.OutPath = `/srv/shared/../shared/Talk/One.WAV`
-			r.PathStyle = PathLinux
-		}),
-		text: `{"v":1,"tool":"generate_speech","workflow":"vi-speech","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","text":"Máy chủ nhận yêu cầu & trả lời <ngay>.","voice":"Hải Đăng","out_path":"/srv/shared/Talk/One.WAV","overwrite":false}`,
-		sha:  "b819638968a653a5dd8978a5e437c264b9f9e6263d2b9c7bb08bd676d5fd0bbb",
-	},
-	{
-		name: "overwrite",
-		in:   withSpeech(func(r *SpeechRequest) { r.Overwrite = true }),
-		text: `{"v":1,"tool":"generate_speech","workflow":"vi-speech","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","text":"Máy chủ nhận yêu cầu & trả lời <ngay>.","voice":"Hải Đăng","out_path":null,"overwrite":true}`,
-		sha:  "fee5ca3d25e8a0944685dbcf73fbdc4e4b872c09a7923e0197c825b28b829c8a",
+		text: `{"v":2,"tool":"generate_speech","workflow":"vi-speech","workflow_rev":"dd1d52408eb4e198491c6226f216f36cff1d362059f7dfcc314e0b6aa16a3c79","text":"Máy chủ nhận yêu cầu & trả lời <ngay>.","voice":"Mai Anh"}`,
+		sha:  "8b53f7718671f5461726895e5a1b2cef41d00b992849c509d014cdd987b36b6e",
 	},
 	{
 		name: "another workflow_rev",
 		in:   withSpeech(func(r *SpeechRequest) { r.WorkflowRev = revB }),
-		text: `{"v":1,"tool":"generate_speech","workflow":"vi-speech","workflow_rev":"f558df07ffd5c763567e9ee1e174ed45f2d0d918873296504a9ecb267de2b573","text":"Máy chủ nhận yêu cầu & trả lời <ngay>.","voice":"Hải Đăng","out_path":null,"overwrite":false}`,
-		sha:  "ea76d9a115ef07d042efa244cef0171e5abfe201337af4060bd810e5c4685f01",
+		text: `{"v":2,"tool":"generate_speech","workflow":"vi-speech","workflow_rev":"f558df07ffd5c763567e9ee1e174ed45f2d0d918873296504a9ecb267de2b573","text":"Máy chủ nhận yêu cầu & trả lời <ngay>.","voice":"Hải Đăng"}`,
+		sha:  "b91a17643fc446988cb449b93d816845e67c0b47a560a997e65766ed1c4e6da1",
 	},
 }
 
-// TestSpeechRecipeVectors checks the 9 fixed vectors of the recipe of
-// generate_speech, version 1, and what they mean together: the same text
+// TestSpeechRecipeVectors checks the 5 fixed vectors of the recipe of
+// generate_speech, version 2, and what they mean together: the same text
 // with other white space has one fingerprint, each other change gives
 // another, and no call has a key.
 func TestSpeechRecipeVectors(t *testing.T) {
-	if len(speechVectors) != 9 {
-		t.Fatalf("%d vectors, want 9", len(speechVectors))
+	if len(speechVectors) != 5 {
+		t.Fatalf("%d vectors, want 5", len(speechVectors))
 	}
 	for _, v := range speechVectors {
 		t.Run(v.name, func(t *testing.T) {
@@ -388,9 +288,6 @@ func TestSpeechRecipeVectors(t *testing.T) {
 		if _, ok := seen[v.sha]; ok {
 			t.Errorf("the image vector %q has the fingerprint of a speech vector", v.name)
 		}
-	}
-	if _, err := SpeechRecipe(withSpeech(func(r *SpeechRequest) { r.OutPath = "/x.wav" })); err == nil {
-		t.Error("an out_path with no path style: no error")
 	}
 	// The revision of a speech workflow: its manifest.json and one 0 byte.
 	manifest := []byte(`{"name":"vi-speech","kind":"speech"}`)

@@ -7,6 +7,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -53,7 +54,7 @@ func TestGenerateSpeechToolCallsTheService(t *testing.T) {
 		got <- r.Params.Message
 	}})
 	params := &mcp.CallToolParams{Name: "generate_speech", Arguments: json.RawMessage(
-		`{"workflow": "vi-speech", "text": "Xin chào [cười] bạn.", "voice": "Mai Anh", "out_path": "/x/a.mp3", "overwrite": true}`)}
+		`{"workflow": "vi-speech", "text": "Xin chào [cười] bạn.", "voice": "Mai Anh"}`)}
 	params.SetProgressToken("tok-speech")
 	res, err := cs.CallTool(context.Background(), params)
 	if err != nil {
@@ -78,8 +79,7 @@ func TestGenerateSpeechToolCallsTheService(t *testing.T) {
 		t.Fatalf("requests %v", speech.reqs)
 	}
 	q := speech.reqs[0]
-	if q.Workflow != "vi-speech" || q.Text != "Xin chào [cười] bạn." || q.Voice == nil || *q.Voice != "Mai Anh" ||
-		q.OutPath == nil || *q.OutPath != "/x/a.mp3" || !q.Overwrite {
+	if q.Workflow != "vi-speech" || q.Text != "Xin chào [cười] bạn." || q.Voice == nil || *q.Voice != "Mai Anh" {
 		t.Fatalf("request %+v", q)
 	}
 	if m := nextProgress(t, got); m != "making the speech file" {
@@ -92,7 +92,7 @@ func TestGenerateSpeechToolCallsTheService(t *testing.T) {
 	if e, _ := env["error"].(map[string]any); env["ok"] != false || e["code"] != "WORKFLOW_NOT_INSTALLED" {
 		t.Fatalf("got %v", env)
 	}
-	if q := speech.reqs[1]; q.Voice != nil || q.OutPath != nil || q.Overwrite {
+	if q := speech.reqs[1]; q.Voice != nil {
 		t.Fatalf("request without the optional arguments %+v", q)
 	}
 }
@@ -112,7 +112,7 @@ func TestGenerateSpeechArgumentsNameNoSpeechSetup(t *testing.T) {
 			}
 		}
 	}
-	if strings.Join(names, ",") != "workflow,text,voice,out_path,overwrite" {
+	if strings.Join(names, ",") != "workflow,text,voice" {
 		t.Fatalf("arguments %v", names)
 	}
 }
@@ -121,4 +121,23 @@ func TestGenerateSpeechArgumentsNameNoSpeechSetup(t *testing.T) {
 // manifest of the workflow and starts no speech worker.
 func (f *fakeSpeech) Check(r speak.Request) (speak.Plan, error) {
 	return speak.New(nil, nil).Check(r)
+}
+
+// TestGenerateSpeechToolRefusesOutPath: a call with out_path or overwrite gets
+// INVALID_ARGUMENT that names the argument, and the service makes no file
+// (ADR 0054).
+func TestGenerateSpeechToolRefusesOutPath(t *testing.T) {
+	useRepoWorkflows(t)
+	speech := &fakeSpeech{result: &speak.Result{Workflow: "vi-speech", Path: "/x/a.wav"}}
+	cs := connect(t, New(&fakeImages{}, nil, speech), nil)
+	for _, name := range []string{"out_path", "overwrite"} {
+		env := envelopeOf(t, callTool(t, cs, "generate_speech", map[string]any{"workflow": "vi-speech", "text": "Xin chào.", name: "/x/a.wav"}))
+		er, _ := env["error"].(map[string]any)
+		if env["ok"] != false || er["code"] != "INVALID_ARGUMENT" || !strings.Contains(fmt.Sprint(er["message"]), name) {
+			t.Errorf("%s: envelope %v, want INVALID_ARGUMENT that names %s", name, env, name)
+		}
+	}
+	if n := len(speech.reqs); n != 0 {
+		t.Errorf("the speech service ran %d times, want 0", n)
+	}
 }

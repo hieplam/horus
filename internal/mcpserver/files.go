@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/hieplam/horus/internal/httpguard"
 	"github.com/hieplam/horus/internal/jobs"
 )
 
@@ -43,7 +44,7 @@ func NewFiles(q *Queue, c HTTPConfig) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		if code, why := refuse(r, c, "the download route"); code != 0 {
+		if code, why := refuseFile(r, c); code != 0 {
 			if code == http.StatusUnauthorized {
 				w.Header().Set("WWW-Authenticate", `Bearer realm="horus"`)
 			}
@@ -52,6 +53,21 @@ func NewFiles(q *Queue, c HTTPConfig) http.Handler {
 		}
 		mux.ServeHTTP(w, r)
 	})
+}
+
+// refuseFile gives the status code and the text of the first check of the
+// download route that fails, or 0. The checks of the Host header and the
+// Origin header are those of /mcp. The bearer token is checked only when
+// HORUS_API_TOKEN is set: with no token, the route serves each file (ADR
+// 0054).
+func refuseFile(r *http.Request, c HTTPConfig) (int, string) {
+	if code, why := refuseHost(r, c, "the download route"); code != 0 {
+		return code, why
+	}
+	if c.Token != "" && !httpguard.BearerMatches(r.Header.Get("Authorization"), c.Token) {
+		return http.StatusUnauthorized, "horus api: the download route needs the header Authorization: Bearer <HORUS_API_TOKEN>"
+	}
+	return 0, ""
 }
 
 // serveImage sends the file of the job id, or the refusal of

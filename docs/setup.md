@@ -597,8 +597,8 @@ machine: set it up with the steps above, and start it with
 
    Without the token, `/mcp` refuses each request, and stdio still works.
 
-2. Write the shared folders of the stack. An agent can ask for a PNG only in
-   a shared folder. Without `HORUS_SHARED_DIRS`, the one shared folder is the
+2. Write the shared folders of the stack. horus writes each PNG and audio file
+   into the output folder, which is in a shared folder. Without `HORUS_SHARED_DIRS`, the one shared folder is the
    output folder of horus (`.scratch/outputs` in the clone). To choose other
    folders, put pairs `<host folder>=<container folder>` in `.env`, with `;`
    between two pairs. Each container folder is one folder under `/shared/`.
@@ -866,9 +866,9 @@ listener only on a home network that you trust. To close it, remove the line
    ```
 
    A job that has not succeeded, an unknown job id and a request without the
-   token get no file ([the download route](mcp.md#the-download-route)). Give
-   `generate_image` and `generate_speech` no `out_path`: a path of this device is
-   not a folder of the PC.
+   token get no file ([the download route](mcp.md#the-download-route)). The
+   caller gives no file path to `generate_image` and `generate_speech`: horus
+   writes the file on the PC, and `download_url` gives it.
 
 ## For developers: work in a clone
 

@@ -196,13 +196,8 @@ func TestGenerateWritesThePNG(t *testing.T) {
 		t.Fatalf("reports: %v", msgs)
 	}
 
-	// The same out_path again: OUTPUT_EXISTS, and no new job.
-	_, err = e.svc.Generate(context.Background(), Request{Workflow: "it-illustration", Subject: subject, OutPath: &out}, e.opts(nil))
-	if i := info(t, err); i.Code != "OUTPUT_EXISTS" || i.Details["path"] != out || len(e.fake.Jobs()) != 1 {
-		t.Fatalf("got %+v", i)
-	}
-	// overwrite=true replaces it.
-	if _, err := e.svc.Generate(context.Background(), Request{Workflow: "it-illustration", Subject: subject, OutPath: &out, Overwrite: true}, e.opts(nil)); err != nil {
+	// The same OutPath again (horus run-illustration): the file is replaced.
+	if _, err := e.svc.Generate(context.Background(), Request{Workflow: "it-illustration", Subject: subject, OutPath: &out}, e.opts(nil)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -655,5 +650,26 @@ func TestRunSubmittedBeforeTheWait(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, []string{"job-1 after 0 polls"}) {
 		t.Fatalf("Submitted: %q", got)
+	}
+}
+
+// TestFreeNameNeverGivesAnExistingFile: a default name that is taken gets a
+// random part before the suffix, so that a call never replaces a file of an
+// earlier call (ADR 0054: the caller gives no path and no overwrite flag).
+func TestFreeNameNeverGivesAnExistingFile(t *testing.T) {
+	dir := t.TempDir()
+	taken := filepath.Join(dir, "20261209T000000Z-7.png")
+	if got := freeName(taken); got != taken {
+		t.Fatalf("a free name changed: %s", got)
+	}
+	if err := os.WriteFile(taken, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := freeName(taken)
+	if got == taken || filepath.Dir(got) != dir || !strings.HasPrefix(filepath.Base(got), "20261209T000000Z-7-") || !strings.HasSuffix(got, ".png") {
+		t.Fatalf("a taken name gave %s", got)
+	}
+	if _, err := os.Stat(got); err == nil {
+		t.Fatalf("the new name %s is taken too", got)
 	}
 }

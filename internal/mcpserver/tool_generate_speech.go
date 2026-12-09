@@ -44,22 +44,19 @@ func generateSpeech(speech Speech, q *Queue) tool {
 	return tool{
 		name:  "generate_speech",
 		title: "Generate speech",
-		description: "Speak one text with the given speech workflow and save the audio file on this machine. The call waits " +
-			"until the file is done (a few seconds for a sentence; the first call of a session also loads the models, " +
+		description: "Speak one text with the given speech workflow. horus saves the audio file and gives no path to choose. The call " +
+			"waits until the file is done (a few seconds for a sentence; the first call of a session also loads the models, " +
 			"5 to 20 s) and reports progress. The text is the whole input: horus sends it as written and adds no words. " +
-			"The result has the absolute path of the audio file and its transcript: the words that horus read back from " +
-			"the file, and wrong_word_share: the share of the words of your text that the transcript does not have. " +
-			"Check wrong_word_share against text.rules of describe_workflow. horus gives no verdict. When that path is not on your " +
-			"machine, download the audio file from download_url with the header Authorization: Bearer <your HORUS_API_TOKEN>.",
+			"The result has the absolute path of the audio file on the machine of horus, its transcript: the words that horus " +
+			"read back from the file, wrong_word_share: the share of the words of your text that the transcript does not have, " +
+			"and download_url. Check wrong_word_share against text.rules of describe_workflow. horus gives no verdict. When path is " +
+			"not on your machine, download the audio file from download_url with the header Authorization: Bearer <your HORUS_API_TOKEN>.",
 		annotations: &mcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: ptr(false), IdempotentHint: false, OpenWorldHint: ptr(false)},
 		args: []field{
 			f("workflow", tString).d("Name from list_workflows of the kind speech, for example 'vi-speech'."),
 			f("text", tString).d("The words to speak, sent as written. Follow text.rules of describe_workflow. " +
 				"A [tag] in the text must be one of tags of describe_workflow."),
 			f("voice", tString).null().d("A name from voices of describe_workflow. Default: default_voice of describe_workflow.").dflt(nil),
-			f("out_path", tString).null().d("Absolute path of the audio file to write. It ends with .wav or .mp3, and the end " +
-				"gives the format. Default: a new .wav file in the horus output folder.").dflt(nil),
-			f("overwrite", tBool).d("Replace out_path when it exists.").dflt(false),
 		},
 		output: envelope("SpeechResult", obj{
 			"SpeechResult": model("SpeechResult",
@@ -75,8 +72,8 @@ func generateSpeech(speech Speech, q *Queue) tool {
 				f("seconds", tNumber).d("Wall time of this call."),
 				f("started_worker", tBool).d("True: this call had to start the speech worker first."),
 				f("job_id", tString).null().d("The horus job id of the speech job in the stack. Null: no horus queue."),
-				f("download_url", tString).null().d("Over HTTP: the URL of the audio file. Send GET with the header Authorization: Bearer <your HORUS_API_TOKEN>, "+
-					"and write the answer to a file. Null: the call did not come over HTTP, so path is on your machine."),
+				f("download_url", tString).null().d("The URL of the audio file in the stack. Send GET with the header Authorization: Bearer <your HORUS_API_TOKEN>, "+
+					"and write the answer to a file. Null: the direct path (no stack), so path is on your machine."),
 			),
 		}),
 		body: func(ctx context.Context, c *call) (any, error) {
@@ -84,11 +81,9 @@ func generateSpeech(speech Speech, q *Queue) tool {
 				return q.speakJob(ctx, speech, c)
 			}
 			res, err := speech.Speak(ctx, speak.Request{
-				Workflow:  c.args.str("workflow"),
-				Text:      c.args.str("text"),
-				Voice:     c.args.strPtr("voice"),
-				OutPath:   c.args.strPtr("out_path"),
-				Overwrite: c.args.boolean("overwrite"),
+				Workflow: c.args.str("workflow"),
+				Text:     c.args.str("text"),
+				Voice:    c.args.strPtr("voice"),
 			}, speak.Options{Report: speak.Report(c.report)})
 			if err != nil {
 				return nil, err

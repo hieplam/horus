@@ -47,7 +47,7 @@ func (f *fakeImages) Generate(ctx context.Context, r generate.Request, o generat
 }
 
 // TestFlagsBecomeTheRequest: -url picks the service, and the other flags
-// become the request: an absolute out path, overwrite, the steps and the time
+// become the request: an absolute out path, the steps and the time
 // limit. Flags that are not given leave nil, so the manifest decides.
 func TestFlagsBecomeTheRequest(t *testing.T) {
 	var f fakeImages
@@ -61,7 +61,7 @@ func TestFlagsBecomeTheRequest(t *testing.T) {
 	}
 	abs, _ := filepath.Abs("rel.png")
 	if gotURL != "http://fake:1" || f.req.Workflow != "it-illustration" || f.req.Subject != "a b" || f.req.Seed != int64(424242) ||
-		f.req.Width != nil || f.req.Height != nil || *f.req.OutPath != abs || !f.req.Overwrite || *f.req.Steps != 4 ||
+		f.req.Width != nil || f.req.Height != nil || *f.req.OutPath != abs || *f.req.Steps != 4 ||
 		f.opts.Timeout.Seconds() != 60 {
 		t.Fatalf("url %q request %+v options %+v", gotURL, f.req, f.opts)
 	}

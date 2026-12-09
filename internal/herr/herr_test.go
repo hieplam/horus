@@ -51,8 +51,8 @@ func oldCodes() []Spec {
 // exactly the new codes, each at its place.
 func TestCodesMatchPython(t *testing.T) {
 	rows := readGolden(t)
-	if len(rows) != 21 {
-		t.Fatalf("golden file has %d codes, want 21", len(rows))
+	if len(rows) != 20 {
+		t.Fatalf("golden file has %d codes, want 20", len(rows))
 	}
 	if len(Codes) != len(rows)+len(newCodes) {
 		t.Fatalf("Go table has %d codes, want the %d of Python plus %d new", len(Codes), len(rows), len(newCodes))
@@ -124,8 +124,8 @@ func TestTableJSON(t *testing.T) {
 	if err := json.Unmarshal(TableJSON(), &table); err != nil {
 		t.Fatal(err)
 	}
-	if len(table) != 25 {
-		t.Fatalf("%d codes, want 25", len(table))
+	if len(table) != 24 {
+		t.Fatalf("%d codes, want 24", len(table))
 	}
 	if s := table["NOT_READY"]; s.Retryable == nil || !*s.Retryable || s.ActionBy != "human" ||
 		!strings.Contains(s.NextStep, "details.down") {

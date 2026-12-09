@@ -3,15 +3,15 @@
 // and ADR 0048). With HORUS_DATABASE_URL, the API process never starts a
 // speech worker:
 //
-//  1. It changes the out_path of the host to the container path (Paths), and
-//     checks the arguments with speak.Check: the plan of the speech job.
+//  1. It checks the arguments with speak.Check: the plan of the speech job.
+//     The file goes to the output folder, which is in a shared folder (Paths).
 //  2. It computes the request fingerprint of generate_speech
 //     (jobs.SpeechRecipe). The key is NULL: the dedupe is off.
 //  3. It submits the speech job to the work queue jobs.speech, and waits for
 //     it with the progress text of the queue and then of the run (runJob).
 //     A cancel of the call cancels the job.
-//  4. It gives the result of the job with the host path and job_id, or the
-//     error of the job.
+//  4. It gives the result of the job with the host path, job_id and
+//     download_url, or the error of the job.
 package mcpserver
 
 import (
@@ -36,27 +36,19 @@ const audioFile = "an audio file"
 func (q *Queue) speakJob(ctx context.Context, speech Speech, c *call) (any, error) {
 	t0 := time.Now()
 	req := speak.Request{
-		Workflow:  c.args.str("workflow"),
-		Text:      c.args.str("text"),
-		Voice:     c.args.strPtr("voice"),
-		Overwrite: c.args.boolean("overwrite"),
-	}
-	container, host, err := q.outPath(c, audioFile)
-	if err != nil {
-		return nil, err
-	}
-	if container != "" {
-		req.OutPath = &container
+		Workflow: c.args.str("workflow"),
+		Text:     c.args.str("text"),
+		Voice:    c.args.strPtr("voice"),
 	}
 	plan, err := speech.Check(req)
 	if err != nil {
-		return nil, q.hostError(err, host)
+		return nil, err
 	}
-	hostOut, err := q.hostOut(host, plan.Path, audioFile)
+	hostOut, err := q.hostOut(plan.Path, audioFile)
 	if err != nil {
 		return nil, err
 	}
-	fp, err := speechFingerprint(plan, host, q.Paths.Style)
+	fp, err := speechFingerprint(plan)
 	if err != nil {
 		return nil, err
 	}
@@ -80,14 +72,12 @@ func (q *Queue) speakJob(ctx context.Context, speech Speech, c *call) (any, erro
 	if err != nil {
 		return nil, err
 	}
-	return q.speechResult(done, hostOut, callHost(c), t0)
+	return q.speechResult(done, hostOut, q.downloadHost(c), t0)
 }
 
 // speechFingerprint is the recipe of generate_speech for the plan: the text
-// as the caller wrote it, the voice after the default, and host, the cleaned
-// host path of out_path ("" when the caller gave none) in the path style of
-// the host.
-func speechFingerprint(plan speak.Plan, host string, style jobs.PathStyle) (jobs.Fingerprint, error) {
+// as the caller wrote it, and the voice after the default.
+func speechFingerprint(plan speak.Plan) (jobs.Fingerprint, error) {
 	w, err := catalog.Get(plan.Workflow)
 	if err != nil {
 		return jobs.Fingerprint{}, err
@@ -98,15 +88,14 @@ func speechFingerprint(plan speak.Plan, host string, style jobs.PathStyle) (jobs
 	}
 	return jobs.SpeechRecipe(jobs.SpeechRequest{
 		Workflow: plan.Workflow, WorkflowRev: jobs.WorkflowRev(manifest, nil),
-		Text: plan.Text, Voice: plan.Voice, OutPath: host, PathStyle: style, Overwrite: plan.Overwrite,
+		Text: plan.Text, Voice: plan.Voice,
 	})
 }
 
 // speechResult gives the result of the speech job that ended, with the host
-// path of the audio file, the horus job id and download_url at the Host
-// header callHost ("": none), or the error of the job. seconds is the wall
-// time of the call.
-func (q *Queue) speechResult(j jobdata.Job, host, callHost string, t0 time.Time) (any, error) {
+// path of the audio file, the horus job id and download_url at host, or the
+// error of the job. seconds is the wall time of the call.
+func (q *Queue) speechResult(j jobdata.Job, path, host string, t0 time.Time) (any, error) {
 	if j.State != jobdata.Succeeded {
 		return nil, q.endError(j)
 	}
@@ -114,8 +103,8 @@ func (q *Queue) speechResult(j jobdata.Job, host, callHost string, t0 time.Time)
 	if err := json.Unmarshal(j.Result, &r); err != nil {
 		return nil, herr.New("INTERNAL", "the result of the job is not a result of generate_speech", map[string]any{"job_id": j.ID})
 	}
-	r.Path = host
+	r.Path = path
 	r.Seconds = graph.Round1(time.Since(t0).Seconds())
 	id := j.ID
-	return &SpeechResult{Result: r, JobID: &id, DownloadURL: downloadURL(callHost, j.ID)}, nil
+	return &SpeechResult{Result: r, JobID: &id, DownloadURL: downloadURL(host, j.ID)}, nil
 }

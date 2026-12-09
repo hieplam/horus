@@ -38,7 +38,7 @@ kinds of work:
 | A term you must explain to the user | [`docs/concepts.md`](docs/concepts.md) |
 | Change the job store, the broker or the worker (`internal/postgres`, `internal/brokertest`, `internal/worker`) | The spec [`docs/specs/2026-11-19-job-queue.md`](docs/specs/2026-11-19-job-queue.md), then [the worker](docs/mcp.md#the-worker) and [the Postgres tests](docs/mcp.md#the-postgres-tests) |
 | Change the horus MCP server, its tools or its errors | [`docs/mcp.md`](docs/mcp.md), then run `go test ./...` and `tests/mcp_contract.py` |
-| Change the speech worker (`internal/speechworker/worker.py`) | The docstring of `worker.py` gives the protocol. The Go tests use a fake worker, so also run `tests/speech/worker_real.py` with the real models: its docstring gives the command ([ADR 0022](docs/adr/0022-speech-runs-in-a-python-speech-worker.md)) |
+| Change the speech worker (`internal/speechworker/worker.py`) | The docstring of `worker.py` gives the protocol. The Go tests use a fake worker, so also run `tests/speech/worker_real.py` with the real models, on the PC and in the container `horus-worker` (its ffmpeg is another version): its docstring gives both commands ([ADR 0022](docs/adr/0022-speech-runs-in-a-python-speech-worker.md)) |
 | The flags of a `horus` command | `horus <command> -h` |
 | Why horus does something in a specific way, or the history of a rule | The decision records: [`docs/adr/README.md`](docs/adr/README.md). Do not undo a decision without a new record. |
 | Start feature work, or record a decision, a plan or a proof | [Feature work](#feature-work-one-place-for-each-record) below |

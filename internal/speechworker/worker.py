@@ -81,12 +81,16 @@ def ffmpeg(*args: str) -> list[str]:
     return [tool("ffmpeg"), "-nostdin", *args]
 
 
-def lufs(path: Path) -> float | None:
-    """The integrated loudness of an audio file, or None when ffmpeg cannot measure it."""
-    r = run(ffmpeg("-nostats", "-i", str(path), "-af", "ebur128=framelog=quiet", "-f", "null", "-"),
+def lufs(path: Path) -> float:
+    """The integrated loudness of an audio file. The value `verbose` of framelog keeps the lines of each frame out
+    of the output, and each ffmpeg from version 4 accepts it. A run of ffmpeg that fails is refused: ffmpeg then
+    prints a loudness of 0.0, which is not a measurement."""
+    r = run(ffmpeg("-nostats", "-i", str(path), "-af", "ebur128=framelog=verbose", "-f", "null", "-"),
             text=True, encoding="utf-8", errors="replace")
     hits = re.findall(r"I:\s+(-?[\d.]+) LUFS", r.stderr)
-    return float(hits[-1]) if hits else None
+    if r.returncode != 0 or not hits:
+        raise Refused(f"ffmpeg did not measure the loudness of the audio file: {r.stderr.strip()[-500:]}")
+    return float(hits[-1])
 
 
 def audio_seconds(path: Path) -> float:
@@ -98,7 +102,7 @@ def audio_seconds(path: Path) -> float:
 def encode(take: Path, out: Path, fmt: list[str]) -> None:
     """Write `take` to `out` in the format `fmt` at TARGET_LUFS. The limiter and the encoder change the level a
     little, so the result is measured and corrected two more times."""
-    gain = TARGET_LUFS - (lufs(take) or TARGET_LUFS)
+    gain = TARGET_LUFS - lufs(take)
     for _ in range(3):
         r = run(ffmpeg("-y", "-loglevel", "error", "-i", str(take),
                        "-af", f"volume={gain:.2f}dB,alimiter=limit={PEAK_LIMIT}", *fmt, str(out)),
@@ -106,7 +110,7 @@ def encode(take: Path, out: Path, fmt: list[str]) -> None:
         if r.returncode != 0:
             raise Refused(f"ffmpeg did not write the audio file: {r.stderr.strip()[-500:]}")
         measured = lufs(out)
-        if measured is None or abs(measured - TARGET_LUFS) <= 0.15:
+        if abs(measured - TARGET_LUFS) <= 0.15:
             return
         gain += TARGET_LUFS - measured
 

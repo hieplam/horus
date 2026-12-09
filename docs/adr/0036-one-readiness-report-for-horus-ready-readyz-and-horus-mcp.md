@@ -1,6 +1,6 @@
 # 0036. One readiness report for horus ready, /readyz and horus mcp, and a health check for each container
 
-- **Status:** Accepted
+- **Status:** Accepted; the exit of `horus mcp` at its start is superseded by 0053
 - **Date:** 2026-11-20
 - **Deciders:** the agent of task #201, by the standing rules of epic #180
 

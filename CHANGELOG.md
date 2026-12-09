@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/hieplam/horus/compare/v0.2.0...v0.2.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **speech:** use vieneu 3.8.7 in the speech venv and the worker image ([#351](https://github.com/hieplam/horus/issues/351)) ([9b387db](https://github.com/hieplam/horus/commit/9b387db189b2101ae5a354f3ebbc18dd29213150))
+
 ## [0.2.0](https://github.com/hieplam/horus/compare/v0.1.10...v0.2.0) (2026-12-09)
 
 

@@ -82,6 +82,9 @@ func TestKindSpeechDescribeShowsTheSpeechFields(t *testing.T) {
 	if txt, _ := r["text"].(map[string]any); txt["max_chars"] != float64(500) {
 		t.Errorf("text: %v", r["text"])
 	}
+	if wt, _ := r["word_times"].(map[string]any); wt["median_error_ms"] != float64(40) {
+		t.Errorf("word_times: %v, want the word_times of the manifest", r["word_times"])
+	}
 	if r["output"] != nil || r["subject"] != nil {
 		t.Errorf("a speech workflow has no output size and no subject: %v, %v", r["output"], r["subject"])
 	}
@@ -94,7 +97,7 @@ func TestKindImageDescribeHasNoSpeechFields(t *testing.T) {
 	if r["kind"] != "image" {
 		t.Errorf("kind %v", r["kind"])
 	}
-	for _, k := range []string{"text", "voices", "default_voice", "tags", "formats"} {
+	for _, k := range []string{"text", "voices", "default_voice", "tags", "formats", "word_times"} {
 		if _, ok := r[k]; ok {
 			t.Errorf("an image workflow shows %s", k)
 		}

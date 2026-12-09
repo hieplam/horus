@@ -75,6 +75,26 @@
     "wav",
     "mp3"
   ],
+  "word_times": {
+    "field": "words",
+    "how_to_use": "The result of generate_speech has words: one entry for each word of your text, in the order of your text, with its start and its end in seconds from the start of the audio file. The words are those that wrong_word_share counts: each run of letters and digits is one word, and a [tag] has no entry. Find the entry of a word of your text by its index. To cut the audio between two sentences, cut at the start of the first word of the next sentence. An entry with aligned false has times that horus calculated from the words around it, because the transcript has another word or no word at that place.",
+    "measured": {
+      "what": "20 files of 3 sentences in 4 voices (1,044 words). The measured places are the 52 places where one sentence ends and the next sentence starts. The reference of a place is the pause that ffmpeg finds there.",
+      "start_error_ms": {
+        "median": 4,
+        "nine_of_ten_within": 234,
+        "worst": 511
+      },
+      "end_error_ms": {
+        "median": 62,
+        "nine_of_ten_within": 211,
+        "worst": 1057
+      },
+      "starts_before_the_end_of_the_sentence_before": 0,
+      "aligned_share": 0.885,
+      "note": "The start error is the start of the first word of a sentence minus the end of the pause before it. The end error is the end of the last word of a sentence minus the start of the pause after it. The largest errors are at a [tag]: the sound of the tag is between the pause and the word. No reference exists for a word in the middle of a sentence, so its error is not measured."
+    }
+  },
   "timing": {
     "measured_seconds": [
       5,

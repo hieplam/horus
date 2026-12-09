@@ -399,6 +399,9 @@ type SpeechView struct {
 	DefaultVoice json.RawMessage `json:"default_voice"`
 	Tags         json.RawMessage `json:"tags"`
 	Formats      json.RawMessage `json:"formats"`
+	// WordTimes is how exact the field words of generate_speech is: the
+	// measured error. null: the manifest gives none.
+	WordTimes json.RawMessage `json:"word_times"`
 }
 
 // MarshalJSON writes the keys in the order of catalog.detail:
@@ -419,7 +422,7 @@ func (d Detail) MarshalJSON() ([]byte, error) {
 	rows := []kv{{"output", d.Output}, {"subject", d.Subject}}
 	if d.Speech != nil {
 		rows = []kv{{"output", nil}, {"subject", nil}, {"text", d.Speech.Text}, {"voices", d.Speech.Voices},
-			{"default_voice", d.Speech.DefaultVoice}, {"tags", d.Speech.Tags}, {"formats", d.Speech.Formats}}
+			{"default_voice", d.Speech.DefaultVoice}, {"tags", d.Speech.Tags}, {"formats", d.Speech.Formats}, {"word_times", d.Speech.WordTimes}}
 	}
 	rows = append(rows, kv{"timing", d.Timing}, kv{"license", d.License})
 	for _, r := range rows {
@@ -448,6 +451,7 @@ func DetailOf(w *Workflow) (Detail, error) {
 		}
 		return Detail{Summary: sum, Timing: orNull(m.Raw("timing")), License: lic, Speech: &SpeechView{
 			Text: text, Voices: m.Raw("voices"), DefaultVoice: m.Raw("default_voice"), Tags: m.Raw("tags"), Formats: m.Raw("formats"),
+			WordTimes: orNull(m.Raw("word_times")),
 		}}, nil
 	}
 	sum.Output = orNull(m.Raw("output"))

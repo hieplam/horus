@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -111,8 +112,16 @@ func TestOneRequestAndItsAnswer(t *testing.T) {
 	if !bytes.HasPrefix(data, []byte("RIFF")) || got.Bytes != int64(len(data)) {
 		t.Errorf("the file has %d bytes and starts with %q; the answer says %d bytes", len(data), data[:4], got.Bytes)
 	}
-	want := Speech{Path: req.Out, Bytes: int64(len(data)), Format: "wav", AudioSeconds: 0.5, LUFS: -18, Transcript: req.Text, Started: true}
-	if got != want {
+	// The fake worker gives each part of the text between spaces as a word:
+	// the words share the 0.5 s.
+	var words []Word
+	parts := strings.Fields(req.Text)
+	for i, p := range parts {
+		words = append(words, Word{Word: p, Start: 0.5 * float64(i) / float64(len(parts)), End: 0.5 * float64(i+1) / float64(len(parts))})
+	}
+	want := Speech{Path: req.Out, Bytes: int64(len(data)), Format: "wav", AudioSeconds: 0.5, LUFS: -18, Transcript: req.Text,
+		Words: words, Pauses: [][2]float64{}, Started: true}
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Speak = %+v, want %+v", got, want)
 	}
 	if script, err := os.ReadFile(f.w.cfg.Script); err != nil || !bytes.Equal(script, Script()) {

@@ -97,6 +97,7 @@ func TestToolsMatchPython(t *testing.T) {
 	addSpeechDownloadURL(t, &g)
 	addWrongWordShare(t, &g)
 	addNoOutPath(t, &g)
+	addWordTimes(t, g.Tools)
 	cs := connect(t, New(&fakeImages{}, nil, nil), nil)
 
 	init := cs.InitializeResult()
@@ -540,6 +541,64 @@ func addSpeechDownloadURL(t *testing.T, g *golden) {
 		return
 	}
 	t.Fatal("the golden file has no generate_speech")
+}
+
+// addWordTimes adds the times of each word of the text (ADR 0055): the field
+// words of the result of generate_speech with its model SpokenWord and the
+// sentence of the description, and word_times of describe_workflow.
+func addWordTimes(t *testing.T, tools []map[string]any) {
+	t.Helper()
+	done := 0
+	for _, py := range tools {
+		switch py["name"] {
+		case "generate_speech":
+			old := "that the transcript does not have, and download_url."
+			desc := py["description"].(string)
+			if !strings.Contains(desc, old) {
+				t.Fatal("the description of generate_speech has no sentence about download_url")
+			}
+			py["description"] = strings.Replace(desc, old, "that the transcript does not have, "+
+				"words: the start and the end of each word of your text in the audio file, and download_url.", 1)
+			defs := py["outputSchema"].(map[string]any)["$defs"].(map[string]any)
+			res := defs["SpeechResult"].(map[string]any)
+			res["properties"].(map[string]any)["words"] = map[string]any{"type": "array", "title": "Words",
+				"items": map[string]any{"$ref": "#/$defs/SpokenWord"},
+				"description": "The time of each word of your text in the audio file: one entry for each word that " +
+					"wrong_word_share counts, in the order of your text. A [tag] has no entry. The times never go back, and the last end " +
+					"is at most audio_seconds. word_times of describe_workflow gives the measured error."}
+			var required []any
+			for _, name := range res["required"].([]any) {
+				required = append(required, name)
+				if name == "wrong_word_share" {
+					required = append(required, "words")
+				}
+			}
+			res["required"] = required
+			prop := func(typ, title, desc string) map[string]any {
+				return map[string]any{"type": typ, "title": title, "description": desc}
+			}
+			defs["SpokenWord"] = map[string]any{"type": "object", "title": "SpokenWord",
+				"required": []any{"word", "start", "end", "aligned"},
+				"properties": map[string]any{
+					"word":  prop("string", "Word", "The word as your text writes it."),
+					"start": prop("number", "Start", "Seconds from the start of the audio file to the start of the word."),
+					"end":   prop("number", "End", "Seconds from the start of the audio file to the end of the word."),
+					"aligned": prop("boolean", "Aligned", "True: the transcript has this word at this place, and the times are those of the speech recognition model. "+
+						"False: the transcript has another word or no word there, and horus calculated the times from the words around it."),
+				}}
+			done++
+		case "describe_workflow":
+			res := py["outputSchema"].(map[string]any)["$defs"].(map[string]any)["DescribeResult"].(map[string]any)
+			res["properties"].(map[string]any)["word_times"] = map[string]any{"default": nil, "title": "Word Times",
+				"anyOf": []any{map[string]any{"type": "object", "additionalProperties": true}, map[string]any{"type": "null"}},
+				"description": "Speech workflow only: how exact the field words of generate_speech is: the measured error " +
+					"of the start and the end of a word, and how to use the field. Null: the workflow measured none."}
+			done++
+		}
+	}
+	if done != 2 {
+		t.Fatal("the golden file has no generate_speech or no describe_workflow")
+	}
 }
 
 // addWrongWordShare adds wrong_word_share to the result of generate_speech

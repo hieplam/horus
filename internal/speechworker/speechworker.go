@@ -114,9 +114,21 @@ type Speech struct {
 	AudioSeconds float64 `json:"audio_seconds"`
 	LUFS         float64 `json:"lufs"`
 	Transcript   string  `json:"transcript"`
-	SpeakSeconds float64 `json:"speak_seconds"`
-	ReadSeconds  float64 `json:"read_seconds"`
-	Started      bool    `json:"-"` // this call started the worker
+	// Words is the words of the transcript with their times, and Pauses is
+	// each silence of the file as start and end. The times are seconds from
+	// the start of the audio file.
+	Words        []Word       `json:"words"`
+	Pauses       [][2]float64 `json:"pauses"`
+	SpeakSeconds float64      `json:"speak_seconds"`
+	ReadSeconds  float64      `json:"read_seconds"`
+	Started      bool         `json:"-"` // this call started the worker
+}
+
+// Word is one word of the transcript with its times.
+type Word struct {
+	Word  string  `json:"word"`
+	Start float64 `json:"start"`
+	End   float64 `json:"end"`
 }
 
 // stopWait is how long the adapter waits for a worker to end after it

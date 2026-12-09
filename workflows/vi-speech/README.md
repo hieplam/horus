@@ -51,6 +51,19 @@ measured spread, so treat that file as wrong. `text.rules` of
 did: each syllable between spaces is one word (`hàng đợi` is 2
 words), in lower case, without punctuation and without the tags.
 
+## The time of each word
+
+The result of `generate_speech` has `words`: one entry for each word of the
+text, in the order of the text, with `start` and `end` in seconds from the
+start of the audio file. A `[tag]` has no entry. The speech recognition model
+gives the times of the words of the transcript, and horus gives each word of
+the text the times of the heard word at its place. An entry with
+`aligned: false` is a word that the transcript does not have at its place:
+horus calculates its times from the heard words around it. To cut the audio
+between two sentences, cut at the `start` of the first word of the next
+sentence. `word_times` of `describe_workflow` gives these rules and the
+measured error.
+
 ## The voices
 
 The 25 preset voices come from the Python package `vieneu` 3.8.4, file
@@ -89,6 +102,24 @@ AMD Ryzen 7 4800H, CPU only, Windows 11. The details are in the section
 | Memory at the peak, short text | 1,973 MB |
 | Memory at the peak, a text of 3,999 characters | 5,255 MB |
 | Share of wrong words, 240 files of the 5 test sentences | 0 in 133 files, 0.294 at worst. The limit of the real run is 0.344. |
+
+The error of `words`, measured on 2026-12-09 with
+[`tests/speech/word_times.py`](../../tests/speech/word_times.py) on the same
+PC: 20 files of 3 sentences in 4 voices (1,044 words). The measured places are
+the 52 places where one sentence ends and the next sentence starts. The
+reference of a place is the pause that ffmpeg finds there.
+
+| Fact | Value |
+|---|---|
+| Start of the first word of a sentence, against the end of the pause before it | median 4 ms, 9 of 10 places within 234 ms, worst 511 ms |
+| End of the last word of a sentence, against the start of the pause after it | median 62 ms, 9 of 10 places within 211 ms, worst 1,057 ms |
+| Starts that are before the end of the sentence before | 0 of 52 |
+| Words with `aligned: true` | 924 of 1,044 (0.885) |
+| Time of one call, 3 sentences (11 to 14 s of audio) | 25 to 36 s |
+
+The largest errors are at a `[tag]`: the sound of the tag is between the
+pause and the word. No reference exists for a word in the middle of a
+sentence, so its error is not measured.
 
 ## Evidence
 

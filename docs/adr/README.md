@@ -86,3 +86,4 @@ record. You do not need to remember it:
 | [0052](0052-only-the-owner-changes-a-ratified-goal.md) | Only the owner changes a ratified goal, and the last pull request starts with a result table | Accepted |
 | [0053](0053-a-session-starts-when-a-dependency-is-down.md) | Start a session when a dependency is down, and refuse only the calls that need it | Accepted |
 | [0054](0054-the-caller-gives-no-file-path-and-downloads-the-file.md) | The caller gives no file path, and downloads the file from `download_url` | Accepted |
+| [0055](0055-generate-speech-returns-the-time-of-each-word-of-the-text.md) | `generate_speech` returns the time of each word of the text | Accepted |

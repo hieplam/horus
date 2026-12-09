@@ -73,7 +73,7 @@ func wavRun(gate <-chan struct{}) jobs.RunFunc {
 			return nil, err
 		}
 		return json.Marshal(speak.Result{Workflow: p.Workflow, Voice: p.Voice, Path: p.Path, Bytes: int64(len(data)), Format: p.Format,
-			AudioSeconds: 1.5, Transcript: p.Text, Seconds: 2, StartedWorker: true})
+			AudioSeconds: 1.5, Transcript: p.Text, Words: speak.WordTimes(p.Text, nil, nil, 1.5), Seconds: 2, StartedWorker: true})
 	}
 }
 
@@ -162,6 +162,11 @@ func TestQueueGenerateSpeech(t *testing.T) {
 	if !strings.HasPrefix(path, hostShared+`\vi-speech\`) || r["transcript"] != speechTestText || r["voice"] != "Mai Anh" ||
 		r["format"] != "wav" || r["started_worker"] != true || r["audio_seconds"] != 1.5 || r["workflow"] != "vi-speech" {
 		t.Errorf("result %v", r)
+	}
+	// The words of the result of the job: one entry for each of the 4 words
+	// of the text, without the [tag].
+	if ws, _ := r["words"].([]any); len(ws) != 4 || ws[0].(map[string]any)["word"] != "Xin" || ws[3].(map[string]any)["end"] != 1.5 {
+		t.Errorf("words %v, want the 4 words of the text", r["words"])
 	}
 	id, _ := r["job_id"].(string)
 	if !uuidV7.MatchString(id) {

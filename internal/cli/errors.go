@@ -35,22 +35,22 @@ func Errors(args []string, out, errOut io.Writer) int {
 // MCP is horus mcp. serve runs the MCP server over stdio until ctx ends;
 // cmd/horus gives it the server with its services. ready is the readiness of
 // the stack (HORUS_DATABASE_URL is set), or nil on the direct path. In the
-// stack, the session starts only when the 4 checks pass: else horus mcp
-// writes the report to errOut and exits 1.
+// stack, a failed check does not stop the session: horus mcp writes the
+// report to errOut and serves (ADR 0053). Each call of a tool that needs the
+// dependency gets NOT_READY.
 func MCP(ctx context.Context, args []string, errOut io.Writer, ready Readiness, serve func(context.Context) error) int {
 	fs := newFlags("horus mcp", errOut)
 	fs.Usage = func() {
 		fmt.Fprintln(fs.Output(), "Usage: horus mcp")
 		fmt.Fprintln(fs.Output(), "Serves list_workflows, describe_workflow, install_workflow, uninstall_workflow, generate_image and generate_speech over stdio.")
-		fmt.Fprintln(fs.Output(), "With HORUS_DATABASE_URL (in the stack), the session starts only when the 4 checks of horus ready pass.")
+		fmt.Fprintln(fs.Output(), "With HORUS_DATABASE_URL (in the stack), the session starts also when a check of horus ready fails: the report goes to standard error.")
 	}
 	if code, done := parse(fs, args); done {
 		return code
 	}
 	if ready != nil {
 		if r := ready(ctx); !r.Ready {
-			fmt.Fprintf(errOut, "horus mcp: horus is not ready, so this session does not start. Start the dependency that is down, then start the session again.\n%s", r.Text())
-			return 1
+			fmt.Fprintf(errOut, "horus mcp: horus is not ready. The session starts anyway: a call that needs the dependency that is down gets NOT_READY.\n%s", r.Text())
 		}
 	}
 	if err := serve(ctx); err != nil && ctx.Err() == nil {

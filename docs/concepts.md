@@ -232,9 +232,9 @@ mcp` (`horus register -docker`). Over HTTP, its harness connects to
 `http://127.0.0.1:8190/mcp` with the bearer token `HORUS_API_TOKEN`
 (`horus register -http`). See [MCP over HTTP](mcp.md#mcp-over-http-mcp).
 
-**If wrong.** When a dependency is down, an agent cannot start a session, and
-a call gets `NOT_READY` with the name of the dependency. When it is up again,
-horus serves again. The Horus UI shows the dependency that is down. Over HTTP,
+**If wrong.** When a dependency is down, an agent still starts a session and
+`list_workflows` names the dependency. A call that needs it gets `NOT_READY`
+with the next step. When it is up again, the same session works. The Horus UI shows the dependency that is down. Over HTTP,
 a request without the right token gets 401.
 
 ## Job queue and shared folder

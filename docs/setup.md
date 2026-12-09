@@ -708,8 +708,9 @@ machine: set it up with the steps above, and start it with
 
 `docker compose stop` stops the stack, and `docker compose up -d --wait` starts
 it again. The jobs stay in the volume `horus-db-data`. When a dependency is
-down, a new session does not start, and a call gets `NOT_READY`. When the
-dependency is up again, horus serves again with no action on horus.
+down, a session starts and `list_workflows` shows it, and a call that needs it
+gets `NOT_READY` with the next step. When the dependency is up again, the same
+session works with no action on horus.
 
 ### Update the stack
 

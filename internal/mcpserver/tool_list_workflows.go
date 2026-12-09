@@ -4,6 +4,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"slices"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -39,8 +40,9 @@ type ListResult struct {
 // readiness of the 4 dependencies and the counts of the queue.
 func listWorkflows(images Images, setup Setup, q *Queue) tool {
 	return tool{
-		name:  "list_workflows",
-		title: "List workflows",
+		name:    "list_workflows",
+		ungated: true,
+		title:   "List workflows",
 		description: "List the workflows on this machine. Each entry has the name to pass to the other tools, its kind " +
 			"(image or speech), a summary, what the workflow is good and bad for, the output size of an image workflow, " +
 			"the measured time, and install_state. Make an image with generate_image and speech with generate_speech. " +
@@ -124,8 +126,11 @@ func listWorkflows(images Images, setup Setup, q *Queue) tool {
 			res := ListResult{Workflows: rows, BackendRunning: running}
 			if q != nil {
 				res.Ready = c.ready
-				if res.Queue, err = q.state(ctx); err != nil {
-					return nil, err
+				// With horus-db down there is no queue to count: queue is null.
+				if c.ready == nil || !slices.Contains(c.ready.Down, jobdata.DependencyDB) {
+					if res.Queue, err = q.state(ctx); err != nil {
+						return nil, err
+					}
 				}
 			}
 			return res, nil

@@ -10,6 +10,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -184,8 +185,9 @@ func (h *httpEnv) client(t *testing.T) (*mcp.ClientSession, error) {
 }
 
 // TestHTTPSameToolsAndGate: over HTTP, a client sees the 6 tools and the
-// envelope of stdio. While a dependency is down, a new session gets 503 with
-// the readiness report, and a call in an open session gets NOT_READY.
+// envelope of stdio. While a dependency is down, a new session starts, and
+// list_workflows answers with ready false. A call of generate_image gets
+// NOT_READY with the next step for the dependency (ADR 0053).
 func TestHTTPSameToolsAndGate(t *testing.T) {
 	h := newHTTPEnv(t, rand.Text())
 	cs, err := h.client(t)
@@ -210,18 +212,26 @@ func TestHTTPSameToolsAndGate(t *testing.T) {
 
 	h.down.Store(jobdata.DependencyComfyUI)
 	env := envelopeOf(t, callTool(t, cs, "list_workflows", map[string]any{}))
+	result, _ := env["result"].(map[string]any)
+	ready, _ := result["ready"].(map[string]any)
+	if env["ok"] != true || ready["ready"] != false || !slices.Contains(ready["down"].([]any), any(jobdata.DependencyComfyUI)) {
+		t.Errorf("list_workflows while ComfyUI is down: %v, want ok with ready false and comfyui in down", env)
+	}
+	env = envelopeOf(t, callTool(t, cs, "generate_image", map[string]any{"workflow": "it-illustration", "subject": "a red cube"}))
 	e, _ := env["error"].(map[string]any)
 	details, _ := e["details"].(map[string]any)
-	if e["code"] != "NOT_READY" || !slices.Contains(details["down"].([]any), any(jobdata.DependencyComfyUI)) {
-		t.Errorf("a call in an open session while ComfyUI is down: %v, want NOT_READY with comfyui in details.down", env)
+	if e["code"] != "NOT_READY" || !slices.Contains(details["down"].([]any), any(jobdata.DependencyComfyUI)) ||
+		!strings.Contains(fmt.Sprint(e["next_step"]), "horus start-comfyui") {
+		t.Errorf("generate_image while ComfyUI is down: %v, want NOT_READY with comfyui in details.down and horus start-comfyui in next_step", env)
 	}
-	code, body := h.status(t, nil)
-	var report jobdata.Readiness
-	if code != http.StatusServiceUnavailable || json.Unmarshal([]byte(body), &report) != nil || !slices.Equal(report.Down, []string{jobdata.DependencyComfyUI}) {
-		t.Errorf("a new session while ComfyUI is down: %d %s, want 503 with the report that names comfyui", code, body)
+	if env := envelopeOf(t, callTool(t, cs, "describe_workflow", map[string]any{"workflow": "it-illustration"})); env["ok"] != true {
+		t.Errorf("describe_workflow while ComfyUI is down: %v, want ok", env)
 	}
-	if _, err := h.client(t); err == nil {
-		t.Error("the Go MCP client started a session while ComfyUI is down")
+	if code, body := h.status(t, nil); code != http.StatusOK {
+		t.Errorf("a new session while ComfyUI is down: %d %s, want 200", code, body)
+	}
+	if _, err := h.client(t); err != nil {
+		t.Errorf("a new session while ComfyUI is down: %v", err)
 	}
 
 	h.down.Store("")
@@ -375,7 +385,8 @@ func TestHTTPLAN(t *testing.T) {
 	}
 
 	// The order: the Host before the token, the Origin before the token, and
-	// the token before the readiness.
+	// the token before a session starts (a session starts also while horus is
+	// not ready).
 	h.down.Store(jobdata.DependencyComfyUI)
 	for _, c := range []struct {
 		name string
@@ -385,7 +396,7 @@ func TestHTTPLAN(t *testing.T) {
 		{"a host that is not listed and no token", func(r *http.Request) { r.Host = "evil.example:" + port; noToken(r) }, http.StatusForbidden},
 		{"a foreign Origin and no token", with(noToken, func(r *http.Request) { r.Header.Set("Origin", "http://evil.example") }), http.StatusForbidden},
 		{"no token while horus is not ready", with(noToken), http.StatusUnauthorized},
-		{"the right request while horus is not ready", listed, http.StatusServiceUnavailable},
+		{"the right request while horus is not ready", listed, http.StatusOK},
 	} {
 		if code, body := h.status(t, c.edit); code != c.want {
 			t.Errorf("%s: %d %s, want %d", c.name, code, body, c.want)

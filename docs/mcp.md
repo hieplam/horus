@@ -469,7 +469,7 @@ The single source is the Go package `internal/herr`. It has 25 codes. `horus err
 | `GENERATION_FAILED` | yes | retry | Call again with the same arguments. If it fails twice, report `details.backend_message` to the user. Some causes are not retryable; then `retryable` is `false` and `next_step` says why. For speech, the speech worker stopped or answered with an error: report `details.worker_message`. The next call starts a new speech worker. |
 | `GENERATION_TIMEOUT` | yes | retry | The job ran longer than `HORUS_GENERATE_TIMEOUT` (default 1800 s). horus removed it from the ComfyUI queue, or stopped the speech worker. Call again later. In the stack, `details.phase` is `running` (the run took too long) or `queued` (the job waited longer than `HORUS_QUEUE_TIMEOUT` and never started). |
 | `CANCELLED` | yes | retry | Someone cancelled the job in ComfyUI. Call again if the image is still needed. |
-| `NOT_READY` | yes | human | horus runs in the stack, and a dependency of horus is down: `details.down` names it, and `details.checks` gives each of the 4 checks. Tell the user. The user starts it, then the caller calls again. See [the stack and its readiness](#the-stack-and-its-readiness). |
+| `NOT_READY` | yes | human | horus runs in the stack, and a dependency of horus is down: `details.down` names it, and `details.checks` gives each of the 4 checks. Tell the user, with `next_step`. The user starts it, then the caller calls again in the same session. See [the stack and its readiness](#the-stack-and-its-readiness). |
 | `QUEUE_FULL` | yes | retry | In the stack: the horus queue holds `HORUS_QUEUE_MAX` jobs, or the estimated start of the job is after its deadline. Call again after `details.retry_after_seconds`. `details.reason` is `count` or `deadline`. |
 | `WORKER_LOST` | yes | retry | In the stack: the worker stopped while it ran the job. Call again. |
 | `INTERNAL` | no | human | A defect in horus or in a workflow. Report `details` to the user. |
@@ -547,7 +547,7 @@ Each setting is an environment variable or a line in `.env`. The environment win
 | `HORUS_SPEECH_DIR` | `<user folder>/speech` | The speech folder: the speech venv (`venv/`), the model files of the speech workflows (`models/`) and the file of the speech worker (`worker.py`). |
 | `HORUS_WORKFLOWS_DIR` | `workflows` in this repo, else the copy of the built-in workflows | Another workflows folder (tests use it). It replaces the built-in workflows. `horus workflow`, `horus setup` and `horus doctor -workflow` also use it. |
 | `HORUS_LOG_FILE` | none | Also write the server log to this file. Each call logs its tool name and its `progressToken`. |
-| `HORUS_DATABASE_URL` | none | The Postgres database of the job queue: the job store and the broker. [`horus worker`](#the-worker) and `horus api` need it. With it, `horus mcp` runs as in the stack: it serves only when horus is ready. The password can come from `PGPASSWORD`, so the URL needs none. horus never writes the password to a log. |
+| `HORUS_DATABASE_URL` | none | The Postgres database of the job queue: the job store and the broker. [`horus worker`](#the-worker) and `horus api` need it. With it, `horus mcp` runs as in the stack: it writes the readiness report to its standard error at its start. The password can come from `PGPASSWORD`, so the URL needs none. horus never writes the password to a log. |
 | `HORUS_WORKER_CONCURRENCY` | `1` | The image slots of `horus worker`: the count of image jobs (the work queue `jobs.comfyui`) that it runs at the same time. |
 | `HORUS_SPEECH_CONCURRENCY` | `1` | The speech slots of `horus worker`: the count of speech jobs (the work queue `jobs.speech`) that it runs at the same time. Each speech slot has its own speech worker, of about 2 GB of memory. An image job and a speech job run at the same time ([the speech jobs](#the-speech-jobs)). |
 | `HORUS_JOB_RETENTION_DAYS` | `30` | `horus worker` deletes a job and its events this many days after the job ended. |
@@ -684,8 +684,8 @@ and `docker compose up -d --wait` can end with exit code 1.
 
 - `horus ready` runs the 4 checks and prints one `ok` or `FAIL` line for each. Its exit code is 0 only when all pass. It needs `HORUS_DATABASE_URL`, so run it in the stack: `docker exec horus-api horus ready`. `-only <dependency>` runs one check.
 - `horus api` is the main process of `horus-api`. It serves [`/mcp`](#mcp-over-http-mcp): the tools over HTTP, and [the download route](#the-download-route) `GET /files/<job id>`. With `-lan-listen`, it also serves [the LAN listener](#the-lan-listener): only `/mcp` and the download route, for the home network. It serves `GET /readyz`: the report as JSON, with 200 when horus is ready, else 503. It serves `GET /livez`: 200 while it runs. It serves [the Horus UI](#the-horus-ui) at `/`. It writes the report to its log when the readiness changes (`docker logs horus-api`).
-- `horus mcp` with `HORUS_DATABASE_URL` runs the 4 checks at its start. In the stack, the agent starts it with `docker exec -i horus-api horus mcp`. When a check fails, `horus mcp` writes the report to the standard error and exits 1, so the session does not start.
-- In an open session, each call runs the 4 checks first. A call while a dependency is down gets `NOT_READY`, with the names of the dependencies that are down in `details.down`. When the dependency is up again, the next call runs. horus needs no action.
+- `horus mcp` with `HORUS_DATABASE_URL` runs the 4 checks at its start. In the stack, the agent starts it with `docker exec -i horus-api horus mcp`. When a check fails, `horus mcp` writes the report to the standard error and serves the session anyway ([ADR 0053](adr/0053-a-session-starts-when-a-dependency-is-down.md)). `/mcp` starts a session with no check. `/readyz` keeps its 503.
+- In an open session, each call runs the 4 checks first. `generate_image`, `generate_speech`, `install_workflow` and `uninstall_workflow` get `NOT_READY` while a dependency is down, with the names of the dependencies that are down in `details.down`. The `next_step` names the action for each one: `horus start-comfyui` on the PC for `comfyui`, `docker compose up -d --wait` in the horus clone for a container. `list_workflows` and `describe_workflow` have no gate. `list_workflows` gives `ready` with the 4 checks, and `queue` is `null` while `horus-db` is down. When the dependency is up again, the next call of the same session runs. horus needs no action.
 - On the host without `HORUS_DATABASE_URL`, `horus mcp` makes no readiness check (the direct path).
 - `generate_image` goes through the job queue: see [`generate_image` in the stack](#generate_image-in-the-stack).
 
@@ -707,9 +707,9 @@ sequenceDiagram
   API->>C: GET /system_stats
   API->>API: horus ready: 4 of 4, so horus-api is healthy
   A->>API: docker exec -i horus-api horus mcp
-  API->>API: the 4 checks pass, so the session starts
+  API->>API: the session starts (also when a check fails)
   Note over C: ComfyUI stops
-  A->>API: a call
+  A->>API: generate_image
   API-->>A: NOT_READY, details.down = [comfyui]
   O->>C: start ComfyUI again
   A->>API: the next call
@@ -721,9 +721,10 @@ What an agent sees:
 | State | Over stdio (`docker exec -i horus-api horus mcp`) | Over HTTP (`/mcp`) |
 |---|---|---|
 | Docker is down, or `horus-api` is stopped | `docker exec` fails with `container <id> is not running`. The harness shows horus as failed. | The port does not answer. The harness shows horus as failed. |
-| A new session while a dependency is down | `horus mcp` writes `horus ready: 3 of 4` and a `FAIL <dependency>: <cause>` line, and exits 1. | `/mcp` answers 503 with the report as JSON (the body of `/readyz`). |
-| A call in an open session while a dependency is down | `NOT_READY`, `action_by` human, with `details.down`. | The same. |
-| The dependency is up again | The next session and the next call work. | The same. |
+| A new session while a dependency is down | The session starts. `horus mcp` writes `horus ready: 3 of 4` and a `FAIL <dependency>: <cause>` line to its standard error. | The session starts. `/mcp` runs no readiness check. |
+| `list_workflows` while a dependency is down | `ok`, with `ready` false and the dependency in `ready.down`. `queue` is `null` while `horus-db` is down. | The same. |
+| `generate_image`, `generate_speech`, `install_workflow` or `uninstall_workflow` while a dependency is down | `NOT_READY`, `action_by` human, with `details.down` and a `next_step` for each dependency. | The same. |
+| The dependency is up again | The next call of the same session works. | The same. |
 
 ### MCP over HTTP (`/mcp`)
 
@@ -739,7 +740,7 @@ Terms:
 - **Bearer token:** a secret value that the agent sends in the header `Authorization: Bearer <token>`. For `/mcp`, it is `HORUS_API_TOKEN` of the `.env` of the stack.
 - **Origin header:** the header that a web browser adds to a request of a web page: the scheme, the host and the port of the page. An agent harness sends none.
 
-`/mcp` runs 4 checks in front of the tools, in this order. The first check
+`/mcp` runs 3 checks in front of the tools, in this order. The first check
 that fails gives the answer:
 
 | Order | Check | Answer when it fails |
@@ -747,12 +748,11 @@ that fails gives the answer:
 | 1 | The `Host` header is `127.0.0.1:<port>` or `localhost:<port>`, for the port of `HORUS_API_PORT` or of `-listen` | 403 |
 | 2 | No `Origin` header, or the origin of horus api itself (`http://127.0.0.1:<port>` or `http://localhost:<port>`) | 403 |
 | 3 | `Authorization: Bearer <token>` with the token of `HORUS_API_TOKEN`. The compare takes the same time for each token. | 401, with `WWW-Authenticate: Bearer` |
-| 4 | Only a request that starts a new session (no `Mcp-Session-Id` header): the 4 dependencies are up | 503, with the readiness report as JSON |
 
 - The checks 1 and 2 stop a web page in a browser: through DNS rebinding, a page of another domain can send a request to 127.0.0.1, but its browser sends the name of that domain in the `Host` header and the origin of the page in the `Origin` header. The Horus UI uses the same check of the `Host` header.
 - Without `HORUS_API_TOKEN` in the stack, `/mcp` refuses each request with 401, and `horus api` writes one log line that says why at its start. Stdio works without the token.
 - `/mcp` removes the header `Authorization` before the tools. horus never writes the token to a log, a URL or a command line.
-- A call in an open session runs the readiness gate of each call, as over stdio.
+- `/mcp` starts a session with no readiness check, also when a dependency is down. A call of a tool that needs the dependency runs the readiness gate of each call, as over stdio.
 - A long call holds its `POST` open: `generate_image` sends a progress message every 5 s until the PNG is on disk. The server has no time limit for an answer.
 - When the agent goes away, its call ends and its job is cancelled, as when a stdio session ends. The agent goes away when it closes the connection of the `POST` of the call, or when it ends the session (`DELETE`).
 - A session has no idle time limit. It ends at its `DELETE`, or when `horus api` stops.
@@ -763,7 +763,7 @@ sequenceDiagram
   participant H as /mcp of horus api
   participant T as The tools (the same as stdio)
   A->>H: POST initialize, Host 127.0.0.1:8190, Authorization: Bearer token
-  H->>H: 1 Host, 2 Origin, 3 token, 4 readiness (a new session)
+  H->>H: 1 Host, 2 Origin, 3 token
   H-->>A: 200, Mcp-Session-Id
   A->>H: POST tools/call generate_image, Mcp-Session-Id
   H->>H: 1 Host, 2 Origin, 3 token
@@ -816,11 +816,10 @@ Terms:
 | `Host` header | `127.0.0.1:<port>` or `localhost:<port>` | `<listed host>:<HORUS_API_LAN_PORT>` |
 | `Origin` header | absent, or the origin of the main listener | absent, or `http://<listed host>:<HORUS_API_LAN_PORT>` |
 | Bearer token | `HORUS_API_TOKEN` | the same `HORUS_API_TOKEN` |
-| Readiness gate of a new session | yes | yes |
+| Readiness check of a new session | no | no |
 
-`/mcp` of the LAN listener runs the 4 checks of `/mcp` in the same order:
-`Host` (403), `Origin` (403), the token (401), then the readiness of a new
-session (503). The tools, the envelope and the results are the same as on
+`/mcp` of the LAN listener runs the 3 checks of `/mcp` in the same order:
+`Host` (403), `Origin` (403) and the token (401). The tools, the envelope and the results are the same as on
 the main listener.
 
 - A client on the home network can send any `Host` header, also `127.0.0.1:8190`. So the LAN listener has no route to the Horus UI: no header can reach the page from the home network. The Horus UI stays on the PC.
@@ -837,7 +836,7 @@ sequenceDiagram
   participant L as LAN listener of horus api (:8191)
   participant T as The tools (the same as stdio)
   M->>L: POST /mcp initialize, Host 192.168.1.20:8191, Authorization: Bearer token
-  L->>L: 1 listed Host, 2 Origin, 3 token, 4 readiness (a new session)
+  L->>L: 1 listed Host, 2 Origin, 3 token
   L-->>M: 200, Mcp-Session-Id
   M->>L: POST /mcp tools/call list_workflows, Mcp-Session-Id
   L->>T: the call

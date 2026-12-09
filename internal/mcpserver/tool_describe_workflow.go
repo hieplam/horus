@@ -75,8 +75,9 @@ func fileStates(ctx context.Context, setup Setup, w *catalog.Workflow, m *Models
 
 func describeWorkflow(setup Setup, m *Models) tool {
 	return tool{
-		name:  "describe_workflow",
-		title: "Describe a workflow",
+		name:    "describe_workflow",
+		ungated: true,
+		title:   "Describe a workflow",
 		description: "Everything a caller needs to use one workflow. Its kind is image or speech. An image workflow shows " +
 			"the allowed sizes and how to write the subject (rules and example subjects with their images). A speech " +
 			"workflow shows the limits of the text, the voices, the default voice, the tags that the model performs and " +

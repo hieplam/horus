@@ -72,6 +72,10 @@ type tool struct {
 	args        []field
 	output      obj
 	body        func(ctx context.Context, c *call) (any, error)
+	// ungated: a down dependency is no error for this tool (list_workflows
+	// and describe_workflow, ADR 0053). The readiness check still runs, and
+	// list_workflows shows its report.
+	ungated bool
 }
 
 // Images is what the tools need from the image service internal/generate.
@@ -139,7 +143,7 @@ func (t tool) handler(ready ReadyFunc) mcp.ToolHandler {
 		var gate *jobdata.Readiness
 		if ready != nil {
 			r := ready(ctx)
-			if !r.Ready {
+			if !r.Ready && !t.ungated {
 				e := notReady(r)
 				logf("INFO", "call %s failed: %s", t.name, e)
 				return failResult(e), nil

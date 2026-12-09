@@ -152,6 +152,31 @@ func notReady(r jobdata.Readiness) *herr.Error {
 			why = append(why, c.Dependency+" ("+c.Detail+")")
 		}
 	}
-	return herr.New("NOT_READY", "horus is not ready, these dependencies are down: "+strings.Join(why, "; "),
+	e := herr.New("NOT_READY", "horus is not ready, these dependencies are down: "+strings.Join(why, "; "),
 		map[string]any{"down": r.Down, "checks": r.Checks})
+	e.NextStep = notReadyNextStep(r.Down)
+	return e
+}
+
+// notReadyNextStep names what the user does for each dependency that is down
+// (ADR 0053): ComfyUI starts with horus start-comfyui on the PC, a container
+// starts with docker compose up -d --wait.
+func notReadyNextStep(down []string) string {
+	var steps []string
+	if slices.Contains(down, jobdata.DependencyComfyUI) {
+		steps = append(steps, "ComfyUI is down: ask the user to run horus start-comfyui on the PC")
+	}
+	var boxes []string
+	for _, d := range down {
+		if d != jobdata.DependencyComfyUI {
+			boxes = append(boxes, d)
+		}
+	}
+	if len(boxes) > 0 {
+		steps = append(steps, strings.Join(boxes, " and ")+" is down: ask the user to run docker compose up -d --wait in the horus clone")
+	}
+	if len(steps) == 0 {
+		return "A dependency of horus is down (details.down). Tell the user. The user starts it, then the caller calls again."
+	}
+	return strings.Join(steps, ". ") + ". Then call again in the same session."
 }

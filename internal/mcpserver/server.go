@@ -5,7 +5,7 @@
 // Tools (one file each, tool_<name>.go):
 //
 //	list_workflows      the workflows on this machine, their kind (image or speech), and if each one is installed
-//	describe_workflow   one workflow in full: sizes and the subject, or the text and the voices; the license
+//	describe_workflow   one workflow in full: sizes and the subject, or the text, the voices and the details of each voice; the license
 //	install_workflow    download and verify the model files of a workflow
 //	uninstall_workflow  delete the model files of a workflow
 //	generate_image      make one image with an image workflow; waits until the PNG is on disk
@@ -41,7 +41,7 @@ const serverInstructions = `horus makes images and speech on this machine with l
 2. Call describe_workflow for that workflow once.
    An image workflow: read subject.rules and subject.examples. horus adds no style: it sends your subject
    to the model exactly as written. You own the look, the palette, the light and the composition, so write them in the subject.
-   A speech workflow: read text.rules, voices and tags. horus sends your text as written and adds no words.
+   A speech workflow: read text.rules, voices, voice_details and tags. horus sends your text as written and adds no words.
 3. For an image, call generate_image. It waits until the PNG is on disk (often 3 to 8 minutes, longer on a cold start)
    and returns its absolute path. Open the file and check it against what you asked. When that path is not on your
    machine, download the PNG from download_url with the header Authorization: Bearer <your HORUS_API_TOKEN>, then open it.

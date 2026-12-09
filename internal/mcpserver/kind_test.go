@@ -74,7 +74,7 @@ func TestKindSpeechDescribeShowsTheSpeechFields(t *testing.T) {
 	if r["kind"] != "speech" || r["default_voice"] != "alpha" {
 		t.Errorf("kind %v, default_voice %v", r["kind"], r["default_voice"])
 	}
-	for k, n := range map[string]int{"voices": 2, "tags": 2, "formats": 2} {
+	for k, n := range map[string]int{"voices": 2, "voice_details": 2, "tags": 2, "formats": 2} {
 		if l, _ := r[k].([]any); len(l) != n {
 			t.Errorf("%s: %v, want %d items", k, r[k], n)
 		}
@@ -97,7 +97,7 @@ func TestKindImageDescribeHasNoSpeechFields(t *testing.T) {
 	if r["kind"] != "image" {
 		t.Errorf("kind %v", r["kind"])
 	}
-	for _, k := range []string{"text", "voices", "default_voice", "tags", "formats", "word_times"} {
+	for _, k := range []string{"text", "voices", "voice_details", "default_voice", "tags", "formats", "word_times"} {
 		if _, ok := r[k]; ok {
 			t.Errorf("an image workflow shows %s", k)
 		}

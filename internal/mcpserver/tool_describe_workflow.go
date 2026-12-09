@@ -24,6 +24,7 @@ type DescribeResult struct {
 	// The fields of a speech workflow. An image workflow has none of them.
 	Text           *catalog.Object `json:"text,omitempty"`
 	Voices         json.RawMessage `json:"voices,omitempty"`
+	VoiceDetails   json.RawMessage `json:"voice_details,omitempty"`
 	DefaultVoice   json.RawMessage `json:"default_voice,omitempty"`
 	Tags           json.RawMessage `json:"tags,omitempty"`
 	Formats        json.RawMessage `json:"formats,omitempty"`
@@ -45,7 +46,7 @@ func describeResult(d catalog.Detail, state string, files []InstallFile) Describ
 		License: d.License, InstallState: state, Files: files,
 	}
 	if sp := d.Speech; sp != nil {
-		r.Text, r.Voices, r.DefaultVoice, r.Tags, r.Formats = sp.Text, sp.Voices, sp.DefaultVoice, sp.Tags, sp.Formats
+		r.Text, r.Voices, r.VoiceDetails, r.DefaultVoice, r.Tags, r.Formats = sp.Text, sp.Voices, sp.VoiceDetails, sp.DefaultVoice, sp.Tags, sp.Formats
 		r.WordTimes = sp.WordTimes
 	}
 	return r
@@ -82,7 +83,7 @@ func describeWorkflow(setup Setup, m *Models) tool {
 		title:   "Describe a workflow",
 		description: "Everything a caller needs to use one workflow. Its kind is image or speech. An image workflow shows " +
 			"the allowed sizes and how to write the subject (rules and example subjects with their images). A speech " +
-			"workflow shows the limits of the text, the voices, the default voice, the tags that the model performs and " +
+			"workflow shows the limits of the text, the voices, the details of each voice, the default voice, the tags that the model performs and " +
 			"the formats. Both show the license and the install state of each model file. The workflow has no style of " +
 			"its own. Read subject.rules before the first generate_image with an image workflow.",
 		annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: ptr(false)},
@@ -101,6 +102,11 @@ func describeWorkflow(setup Setup, m *Models) tool {
 				f("subject", tDict).null().d("Image workflow: min_chars, max_chars, how_to_write, rules, examples (subject, image path, seed). Speech workflow: null."),
 				f("text", tDict).d("Speech workflow only: min_chars, max_chars and the rules of the text.").factory(),
 				f("voices", tList(tString)).d("Speech workflow only: the voice names that generate_speech accepts.").factory(),
+				f("voice_details", tList(tDict)).d("Speech workflow only: one entry for each voice, to choose a voice without listening. "+
+					"Each entry has name, and the facts that are known: gender (male or female), region (north, central or south: "+
+					"the accent), style (natural, storytelling or news), median_pitch_hz (measured: the median pitch of the voice "+
+					"in Hz, a smaller number is a lower voice) and wrong_word_share (measured: the median wrong_word_share of the "+
+					"voice on the test sentences, a smaller number is a voice that the transcript reads better).").factory(),
 				f("default_voice", tString).d("Speech workflow only: the voice that generate_speech uses when it gets none.").factory(),
 				f("tags", tList(tString)).d("Speech workflow only: the [tag] markers that the model performs. Another [tag] in the text is refused.").factory(),
 				f("formats", tList(tString)).d("Speech workflow only: the audio formats of the result.").factory(),

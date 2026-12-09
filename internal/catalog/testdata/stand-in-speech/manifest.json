@@ -7,6 +7,10 @@
   "not_good_for": ["Real speech"],
   "text": {"min_chars": 2, "max_chars": 500, "how_to_write": "Write the words to speak."},
   "voices": ["alpha", "beta"],
+  "voice_details": [
+    {"name": "alpha", "gender": "male", "region": "north", "style": "natural", "median_pitch_hz": 110, "wrong_word_share": 0.05},
+    {"name": "beta", "gender": "female", "median_pitch_hz": 210}
+  ],
   "default_voice": "alpha",
   "tags": ["[laugh]", "[sigh]"],
   "formats": ["wav", "mp3"],

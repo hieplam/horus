@@ -324,7 +324,7 @@ it starts ComfyUI, and `horus stop-comfyui` reads it.
 | Tool | Does | Changes the PC |
 |---|---|---|
 | `list_workflows` | Lists the workflows: name, `kind` (`image` or `speech`), summary, `good_for`, `not_good_for`, default size, measured time, `install_state`. | No |
-| `describe_workflow(workflow)` | One workflow in full, with its `kind`. An image workflow shows size limits and how to write the subject (rules and examples). A speech workflow shows `text` (limits), `voices`, `default_voice`, `tags`, `formats` and `word_times` (the measured error of the field `words` of `generate_speech`), and no graph. Both show the license and the state of each model file. | No |
+| `describe_workflow(workflow)` | One workflow in full, with its `kind`. An image workflow shows size limits and how to write the subject (rules and examples). A speech workflow shows `text` (limits), `voices`, `voice_details` (the gender, the accent, the style and the measured pitch of each voice), `default_voice`, `tags`, `formats` and `word_times` (the measured error of the field `words` of `generate_speech`), and no graph. Both show the license and the state of each model file. | No |
 | `install_workflow(workflow, accept_license=false, accept_setup=false)` | Downloads and verifies the model files. Without `accept_license=true` it returns `LICENSE_CONFIRMATION_REQUIRED` with the license, the size and the steps of the plan (`details.steps`: one step for each model file to download, with its folder). When the machine needs a setup step (ComfyUI for an image workflow; Python 3.12, FFmpeg or the speech venv for a speech workflow), it first runs the setup plan: without `accept_setup=true` it returns `SETUP_CONFIRMATION_REQUIRED` with the steps. In the stack, the plan holds only model files: in `HORUS_MODELS_DIR` for an image workflow, in the speech models folder for a speech workflow ([the model files in the stack](#the-model-files-in-the-stack)). | Yes: downloads GB, installs ComfyUI, a venv and a system package |
 | `uninstall_workflow(workflow, confirm=false, remove_shared=false)` | Deletes the model files of an image workflow or a speech workflow. Without `confirm=true` it returns `CONFIRMATION_REQUIRED` with the plan. A file that another workflow of the same kind lists is kept unless `remove_shared=true`. In the stack, it deletes only model files: in `HORUS_MODELS_DIR` for an image workflow, in the speech models folder for a speech workflow. | Yes: deletes files |
 | `generate_image(workflow, subject, seed?, width?, height?, idempotency_key?)` | Makes one PNG and waits until it is on disk. horus writes it into its output folder: the caller gives no file path ([ADR 0054](adr/0054-the-caller-gives-no-file-path-and-downloads-the-file.md)). Returns the absolute path, the seed, `job_id`, `backend_job_id`, `queue_seconds` and `download_url`. | Writes one PNG |
@@ -378,7 +378,7 @@ Python, ffmpeg or the loudness ([ADR 0023](adr/0023-a-workflow-has-a-kind-and-ea
 |---|---|
 | `workflow` | A workflow of the kind `speech` from `list_workflows`. |
 | `text` | The text to speak. horus sends it to the speech worker as written: it adds no words and removes no words. Its length must be in `text.min_chars` to `text.max_chars` of `describe_workflow`. A `[tag]` in the text must be one of `tags` of `describe_workflow`, because the speech model reads any other `[tag]` aloud. |
-| `voice` | A name from `voices` of `describe_workflow`. Default: `default_voice`. |
+| `voice` | A name from `voices` of `describe_workflow`. Default: `default_voice`. `voice_details` of `describe_workflow` gives the gender, the accent, the style and the measured pitch of each voice. |
 
 The result has `workflow`, `voice`, `path`, `bytes`, `format`, `audio_seconds`,
 `transcript`, `wrong_word_share`, `words`, `seconds`, `started_worker`, `job_id` and `download_url`. `job_id`
@@ -548,6 +548,7 @@ A manifest of the kind `speech` has no `graph`, no `subject` and no `output`: th
 | `name`, `title`, `summary` | As for an image manifest. `good_for`, `not_good_for` and `timing` are optional. |
 | `text` | The limits of the text: `min_chars`, `max_chars`, and how to write it. |
 | `voices`, `default_voice` | The voice names, not empty. `default_voice` is one of them. |
+| `voice_details` | Optional. One entry for each name of `voices`, so that a caller chooses a voice without listening: `name`, and the facts that are known. `gender` is `male` or `female`. `region` is the accent: `north`, `central` or `south`. `style` is one word of the model card. `median_pitch_hz` is a measured number above 0: a smaller number is a lower voice. `wrong_word_share` is the measured median for the voice. Write only a fact from the model card or from a measurement, never a guess from the name. The server refuses a list that lacks a voice, or has a voice two times. |
 | `tags` | The `[tag]` markers that the model performs. |
 | `formats` | The audio formats of the result. |
 | `word_times` | Optional. How exact the field `words` of `generate_speech` is: how to use the field, and the error that the workflow measured. `describe_workflow` shows it as written, or `null`. |

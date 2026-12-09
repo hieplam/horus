@@ -508,8 +508,10 @@ async def session_checks(connect, sandbox: dict[str, str], tmp: Path, c: Checks,
             if not stack:
                 res = env_of(await s.call_tool("describe_workflow", {"workflow": "stand-in-speech"}))
                 r = res.get("result") or {}
-                c.check("describe_workflow of a speech workflow shows the voices, tags and formats, and no graph",
+                c.check("describe_workflow of a speech workflow shows the voices, the details of each voice, tags and formats, and no graph",
                         res["ok"] and r.get("kind") == "speech" and r.get("voices") == ["alpha", "beta"] and r.get("default_voice") == "alpha"
+                        and [(d.get("name"), d.get("gender"), d.get("median_pitch_hz")) for d in r.get("voice_details") or []]
+                        == [("alpha", "male", 110), ("beta", "female", 210)]
                         and r.get("tags") and r.get("formats") == ["wav", "mp3"] and r.get("text", {}).get("max_chars")
                         and r.get("output") is None and r.get("subject") is None and "graph" not in json.dumps(res), json.dumps(res)[:400])
                 jobs = len(Fake.prompts)

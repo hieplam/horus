@@ -1,5 +1,5 @@
 {
- "instructions": "horus makes images and speech on this machine with local AI models. You do not need to know how.\n1. Call list_workflows. Each workflow has a kind: image or speech. Pick the one whose kind, summary and good_for fit.\n2. Call describe_workflow for that workflow once.\n   An image workflow: read subject.rules and subject.examples. horus adds no style: it sends your subject\n   to the model exactly as written. You own the look, the palette, the light and the composition, so write them in the subject.\n   A speech workflow: read text.rules, voices and tags. horus sends your text as written and adds no words.\n3. For an image, call generate_image. It waits until the PNG is on disk (often 3 to 8 minutes, longer on a cold start)\n   and returns its absolute path. Open the file and check it against what you asked.\n4. For speech, call generate_speech with the text and a voice. It waits until the audio file is on disk (seconds\n   for a sentence) and returns its absolute path and its transcript: the words that horus read back from the file.\n   You cannot listen to the file, so compare the transcript with your text.\nEvery result has ok, result and error. On ok=false, read error.code, error.action_by and error.next_step:\naction_by \"retry\" = call again, \"caller\" = change your arguments, \"human\" = ask the user to do error.next_step.\nNever install or uninstall a workflow without the user's consent: those tools ask for it.",
+ "instructions": "horus makes images and speech on this machine with local AI models. You do not need to know how.\n1. Call list_workflows. Each workflow has a kind: image or speech. Pick the one whose kind, summary and good_for fit.\n2. Call describe_workflow for that workflow once.\n   An image workflow: read subject.rules and subject.examples. horus adds no style: it sends your subject\n   to the model exactly as written. You own the look, the palette, the light and the composition, so write them in the subject.\n   A speech workflow: read text.rules, voices, voice_details and tags. horus sends your text as written and adds no words.\n3. For an image, call generate_image. It waits until the PNG is on disk (often 3 to 8 minutes, longer on a cold start)\n   and returns its absolute path. Open the file and check it against what you asked.\n4. For speech, call generate_speech with the text and a voice. It waits until the audio file is on disk (seconds\n   for a sentence) and returns its absolute path and its transcript: the words that horus read back from the file.\n   You cannot listen to the file, so compare the transcript with your text.\nEvery result has ok, result and error. On ok=false, read error.code, error.action_by and error.next_step:\naction_by \"retry\" = call again, \"caller\" = change your arguments, \"human\" = ask the user to do error.next_step.\nNever install or uninstall a workflow without the user's consent: those tools ask for it.",
  "server": "horus",
  "tools": [
   {
@@ -8,7 +8,7 @@
     "openWorldHint": false,
     "readOnlyHint": true
    },
-   "description": "Everything a caller needs to use one workflow. Its kind is image or speech. An image workflow shows the allowed sizes and how to write the subject (rules and example subjects with their images). A speech workflow shows the limits of the text, the voices, the default voice, the tags that the model performs and the formats. Both show the license and the install state of each model file. The workflow has no style of its own. Read subject.rules before the first generate_image with an image workflow.",
+   "description": "Everything a caller needs to use one workflow. Its kind is image or speech. An image workflow shows the allowed sizes and how to write the subject (rules and example subjects with their images). A speech workflow shows the limits of the text, the voices, the details of each voice, the default voice, the tags that the model performs and the formats. Both show the license and the install state of each model file. The workflow has no style of its own. Read subject.rules before the first generate_image with an image workflow.",
    "inputSchema": {
     "properties": {
      "workflow": {
@@ -163,6 +163,15 @@
          }
         ],
         "title": "Typical Seconds"
+       },
+       "voice_details": {
+        "description": "Speech workflow only: one entry for each voice, to choose a voice without listening. Each entry has name, and the facts that are known: gender (male or female), region (north, central or south: the accent), style (natural, storytelling or news), median_pitch_hz (measured: the median pitch of the voice in Hz, a smaller number is a lower voice) and wrong_word_share (measured: the median wrong_word_share of the voice on the test sentences, a smaller number is a voice that the transcript reads better).",
+        "items": {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        "title": "Voice Details",
+        "type": "array"
        },
        "voices": {
         "description": "Speech workflow only: the voice names that generate_speech accepts.",

@@ -6,7 +6,7 @@
 //	                  is good for. An image manifest also has the output
 //	                  sizes, how to write the subject and which graph inputs
 //	                  horus sets (graph.inputs). A speech manifest has the
-//	                  limits of the text, the voices, the tags and the formats.
+//	                  limits of the text, the voices, the details of each voice, the tags and the formats.
 //	workflow.json     the ComfyUI graph in UI format (an image workflow only).
 //	models.json       the model files, with size and SHA-256.
 //
@@ -24,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -235,6 +236,9 @@ func checkSpeech(name string, m *Object) error {
 	if !known {
 		return fmt.Errorf("manifest.json of %s: default_voice %s is not in voices", name, pyRepr(def))
 	}
+	if err := checkVoiceDetails(m, voices); err != nil {
+		return fmt.Errorf("manifest.json of %s: %w", name, err)
+	}
 	for _, k := range []string{"tags", "formats"} {
 		var list []string
 		if err := m.Decode(k, &list); err != nil {
@@ -379,6 +383,48 @@ func typicalSeconds(m *Object) json.RawMessage {
 	return orNull(typical)
 }
 
+// checkVoiceDetails checks the optional list voice_details of a speech
+// manifest: one entry for each voice, with the facts that a caller chooses a
+// voice by. A caller reads the list in place of listening, so the list must
+// have each voice one time.
+func checkVoiceDetails(m *Object, voices []string) error {
+	if !m.Has("voice_details") {
+		return nil
+	}
+	var details []struct {
+		Name          string   `json:"name"`
+		Gender        *string  `json:"gender"`
+		MedianPitchHz *float64 `json:"median_pitch_hz"`
+	}
+	if err := m.Decode("voice_details", &details); err != nil {
+		return fmt.Errorf("voice_details must be a list of objects, each with the name of a voice")
+	}
+	seen := map[string]bool{}
+	for _, d := range details {
+		switch {
+		case !slices.Contains(voices, d.Name):
+			return fmt.Errorf("voice_details has %s, which is not in voices", pyRepr(d.Name))
+		case seen[d.Name]:
+			return fmt.Errorf("voice_details has %s more than one time", pyRepr(d.Name))
+		case d.Gender != nil && *d.Gender != "male" && *d.Gender != "female":
+			return fmt.Errorf("voice_details of %s: gender %s: allowed are 'male' and 'female'", pyRepr(d.Name), pyRepr(*d.Gender))
+		case d.MedianPitchHz != nil && *d.MedianPitchHz <= 0:
+			return fmt.Errorf("voice_details of %s: median_pitch_hz must be a number above 0", pyRepr(d.Name))
+		}
+		seen[d.Name] = true
+	}
+	var lacks []string
+	for _, v := range voices {
+		if !seen[v] {
+			lacks = append(lacks, v)
+		}
+	}
+	if len(lacks) > 0 {
+		return fmt.Errorf("voice_details lacks: %s", strings.Join(lacks, ", "))
+	}
+	return nil
+}
+
 // Detail is the full view for describe_workflow, with the keys in the order of
 // catalog.detail. It has no ComfyUI details (graph, node names).
 type Detail struct {
@@ -394,8 +440,10 @@ type Detail struct {
 // SpeechView is what describe_workflow shows of a speech workflow, in the order
 // of the manifest keys.
 type SpeechView struct {
-	Text         *Object         `json:"text"`
-	Voices       json.RawMessage `json:"voices"`
+	Text   *Object         `json:"text"`
+	Voices json.RawMessage `json:"voices"`
+	// VoiceDetails is nil when the manifest has no voice_details.
+	VoiceDetails json.RawMessage `json:"voice_details"`
 	DefaultVoice json.RawMessage `json:"default_voice"`
 	Tags         json.RawMessage `json:"tags"`
 	Formats      json.RawMessage `json:"formats"`
@@ -421,8 +469,12 @@ func (d Detail) MarshalJSON() ([]byte, error) {
 	}
 	rows := []kv{{"output", d.Output}, {"subject", d.Subject}}
 	if d.Speech != nil {
-		rows = []kv{{"output", nil}, {"subject", nil}, {"text", d.Speech.Text}, {"voices", d.Speech.Voices},
-			{"default_voice", d.Speech.DefaultVoice}, {"tags", d.Speech.Tags}, {"formats", d.Speech.Formats}, {"word_times", d.Speech.WordTimes}}
+		rows = []kv{{"output", nil}, {"subject", nil}, {"text", d.Speech.Text}, {"voices", d.Speech.Voices}}
+		if d.Speech.VoiceDetails != nil {
+			rows = append(rows, kv{"voice_details", d.Speech.VoiceDetails})
+		}
+		rows = append(rows, kv{"default_voice", d.Speech.DefaultVoice}, kv{"tags", d.Speech.Tags}, kv{"formats", d.Speech.Formats},
+			kv{"word_times", d.Speech.WordTimes})
 	}
 	rows = append(rows, kv{"timing", d.Timing}, kv{"license", d.License})
 	for _, r := range rows {
@@ -450,8 +502,8 @@ func DetailOf(w *Workflow) (Detail, error) {
 			return Detail{}, err
 		}
 		return Detail{Summary: sum, Timing: orNull(m.Raw("timing")), License: lic, Speech: &SpeechView{
-			Text: text, Voices: m.Raw("voices"), DefaultVoice: m.Raw("default_voice"), Tags: m.Raw("tags"), Formats: m.Raw("formats"),
-			WordTimes: orNull(m.Raw("word_times")),
+			Text: text, Voices: m.Raw("voices"), VoiceDetails: m.Raw("voice_details"), DefaultVoice: m.Raw("default_voice"),
+			Tags: m.Raw("tags"), Formats: m.Raw("formats"), WordTimes: orNull(m.Raw("word_times")),
 		}}, nil
 	}
 	sum.Output = orNull(m.Raw("output"))

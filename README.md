@@ -10,6 +10,7 @@ New here? Read Features, then Quick start.
 
 ## Features
 
+
 | Feature | What it does | Detail |
 |---|---|---|
 | Images (`it-illustration`) | Text to image with FLUX 3 Image Klein. Size 1536×1024, PNG. Runs on your GPU. | [workflow](workflows/it-illustration/README.md) |

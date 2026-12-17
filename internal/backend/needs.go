@@ -15,9 +15,11 @@ import (
 type Needs struct {
 	// Package is the system package that the install needs, or nil.
 	// Windows: 7-Zip, because Install unpacks the archive with 7z.exe.
-	// macOS: Python 3.12, because comfy-cli runs in a venv of Python 3.12.
+	// macOS and Linux: Python 3.12, because comfy-cli runs in a venv of
+	// Python 3.12.
 	Package *platform.Package
-	// ComfyCLI is true when Install runs the program comfy (macOS). The
+	// ComfyCLI is true when Install runs the program comfy (macOS and
+	// Linux). The
 	// package is then only needed when comfy is not found.
 	ComfyCLI bool
 }
@@ -47,6 +49,8 @@ func SetupNeeds(goos string) Needs {
 			Args:         []string{"install", "python@3.12"},
 			URL:          "https://www.python.org/downloads/",
 		}}
+	case goos == "linux":
+		return Needs{ComfyCLI: true, Package: platform.SpeechPackagesFor(goos).Python}
 	}
 	return Needs{}
 }

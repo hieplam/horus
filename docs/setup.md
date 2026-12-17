@@ -1,7 +1,7 @@
-# Flow 1: set up a fresh Windows PC or Mac
+# Flow 1: set up a fresh Windows PC, Mac or Linux PC
 
-This page takes a Windows PC with an NVIDIA GPU, or a Mac with Apple Silicon,
-to your first AI image. An AI agent (Claude Code or Codex) makes the image. The
+This page takes a Windows PC with an NVIDIA GPU, a Mac with Apple Silicon, or a
+Linux PC with an AMD or NVIDIA GPU to your first AI image. An AI agent (Claude Code or Codex) makes the image. The
 agent calls one tool server, the horus MCP server. It never sees ComfyUI. Every
 step is a command that is safe to run again.
 
@@ -23,12 +23,8 @@ a step differs, the page shows both systems side by side.
 A developer who changes horus works in a clone of this repo. That path has more
 steps: see [for developers: work in a clone](#for-developers-work-in-a-clone).
 
-**Linux is not supported yet.** `horus` builds and runs on Linux. Three
-commands exit with "not supported on this OS yet" there: `horus
-install-comfyui`, `horus start-comfyui` and `horus stop-comfyui`. So the
-install step of `horus setup <workflow> -yes` also stops there. On Linux you
-install and start ComfyUI by hand (see the ComfyUI README). All other steps are
-the same. Intel Macs are not supported either.
+**On Linux**, read [Linux: what differs](#linux-what-differs) first. All other
+steps are the same as on macOS. Intel Macs are not supported.
 
 ## What is each part
 
@@ -38,7 +34,7 @@ the same. Intel Macs are not supported either.
 | Model files | Large files (`.safetensors`) that hold the learned weights. FLUX 3 Image Klein has three: a diffusion model, a text encoder and a VAE. | ComfyUI cannot make an image without them. They are 11 GB in total. |
 | `horus` | One program. The release has it as one file for each system. It holds the commands and the horus MCP server. | It installs and checks everything in this table. |
 | horus MCP server | `horus mcp`. MCP (Model Context Protocol) is the standard way for an agent to call tools. The tools: `list_workflows`, `describe_workflow`, `install_workflow`, `uninstall_workflow`, `generate_image`, `generate_speech`. | The agent calls it to make an image or speech. For an image, it sends the job to ComfyUI over HTTP and returns the path of the PNG. See [`mcp.md`](mcp.md). |
-| comfy-cli | A command-line tool from the ComfyUI team, the program `comfy`, version 1.25.0. | macOS only: `horus` installs, starts and stops ComfyUI with it. |
+| comfy-cli | A command-line tool from the ComfyUI team, the program `comfy`, version 1.25.0. | macOS and Linux: `horus` installs, starts and stops ComfyUI with it. |
 | Agent | Claude Code or Codex. | You describe the image. The agent calls the horus tools. |
 
 **Why the agent never touches ComfyUI.** The horus MCP server changes only the
@@ -61,6 +57,20 @@ The repo keeps the master copy of each workflow.
 
 The times are 1536x1024 images with 15 steps. The time limit of one image is
 1800 s (`HORUS_GENERATE_TIMEOUT`).
+
+### Linux: what differs
+
+| Item | Linux |
+|---|---|
+| Hardware | An x86-64 PC with an AMD GPU that ROCm 7.2 supports, or an NVIDIA GPU. Tested on Ubuntu 26.04 with a Radeon AI PRO R9700 (32 GB). The NVIDIA path has no real run yet. Speech needs no GPU. |
+| Driver | AMD: the `amdgpu` driver of the Linux kernel. You install no ROCm package, because the PyTorch build holds the ROCm libraries. Your user must be able to write to `/dev/kfd`: `test -w /dev/kfd && echo ok`. If it prints nothing, run `sudo usermod -aG render $USER` and log in again. NVIDIA: the NVIDIA driver (`nvidia-smi`). |
+| How `horus` installs ComfyUI | It runs comfy-cli: `comfy --workspace <dir>/ComfyUI --skip-prompt install --amd --rocm-version 7.2 --version 0.44.0`, or `--nvidia` in place of `--amd --rocm-version 7.2`. horus reads the GPU vendor from `/sys/class/drm`. A PC with both vendors gets `--nvidia`. Without one of them, the install stops and changes nothing. |
+| Default folders | The folders of macOS: `~/horus`, with ComfyUI in `~/horus/ComfyUI`. |
+| Disk | About 17 GB for ComfyUI with ROCm and 11 GB for models. During the install, pip needs about 10 GB more on the disk of the install folder. |
+| Python 3.12 | `uv python install 3.12`, because a distribution has only its own version of Python. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) first. |
+| FFmpeg | `sudo apt-get install -y ffmpeg`. On a distribution without `apt-get`, and when an agent runs the setup (`sudo` needs a terminal to ask for the password), install FFmpeg yourself. |
+| Time of an image | 42 s for the first image after a cold start, 30 s for the next one (R9700, 1536x1024, 15 steps). |
+| The `horus` program | The releases have no Linux program. Build it in a clone: [build horus](#build-horus). |
 
 ### The macOS privacy folders
 
@@ -189,7 +199,7 @@ still has priority: inside a clone, horus uses the `workflows/` and the `.env` o
 
 - `horus` is "not recognized" or "command not found": open a new terminal. The old terminal has the old PATH.
 - `the SHA-256 of the download is not the SHA-256 in checksums.txt`: the download is damaged. The script installed nothing. Run the line again.
-- `this script supports Windows only` or `macOS on Apple silicon only`: you ran the script of the other system, or this machine is not supported (Intel Macs and Linux).
+- `this script supports Windows only` or `macOS on Apple silicon only`: you ran the script of the other system, or the releases have no program for this machine. On Linux, [build horus](#build-horus). Intel Macs are not supported.
 
 ### Install by hand
 
@@ -339,7 +349,8 @@ and no other one.
 **If it fails.**
 
 - `7-Zip was not found` (Windows): approve the package step with `-with-packages`, or install 7-Zip yourself.
-- `comfy install failed` (macOS): read the lines of comfy above the error, then run the command again.
+- `comfy install failed` (macOS and Linux): read the lines of comfy above the error, then run the command again. horus deletes the ComfyUI folder that the failed install made, so the next run starts from zero.
+- `no NVIDIA or AMD GPU was found` (Linux): the driver of the GPU is not loaded, or the PC has no such GPU. A speech workflow still works.
 - `Not enough free space`: the download needs the file size plus 1 GiB. Free space, or use `-text-encoder-dir` or `-models-dir` to choose another drive.
 - `HTTP 401` or `HTTP 403`: see the table in step 1.
 - `Download did not finish`: run the same command again. It resumes the `.part` file.
@@ -347,7 +358,7 @@ and no other one.
 - `Refusing to overwrite`: a file with that name exists and is different. Move it or delete it yourself, then run again.
 - ComfyUI stops at start with `WinError 1114` (Windows): install the Visual C++ Redistributable, then run `horus start-comfyui` again.
 - `Another ComfyUI is already using this database`: ComfyUI 0.44 locks its database in the folder `ComfyUI/user`. Two ComfyUI programs cannot run from one install folder. Stop the first one, or install a second copy in another folder and set `HORUS_COMFYUI_DIR` and `HORUS_COMFYUI_URL` for it.
-- Other start errors: read the log. On Windows it is `horus-comfyui.err.log` in the install folder. On macOS it is `ComfyUI/user/comfyui_8188.log` in the install folder (the number is the port).
+- Other start errors: read the log. On Windows it is `horus-comfyui.err.log` in the install folder. On macOS and Linux it is `ComfyUI/user/comfyui_8188.log` in the install folder (the number is the port).
 
 ### Set up a speech workflow
 
@@ -360,8 +371,8 @@ horus setup vi-speech
 
 This prints the plan and changes nothing. The plan has these steps, in order:
 
-1. A package step for Python 3.12, only when the speech venv must be made and no Python 3.12 is found: `winget install --id Python.Python.3.12` on Windows, `brew install python@3.12` on macOS.
-2. A package step for FFmpeg, only when `ffmpeg` or `ffprobe` is not on the PATH: `winget install --id Gyan.FFmpeg` on Windows, `brew install ffmpeg` on macOS.
+1. A package step for Python 3.12, only when the speech venv must be made and no Python 3.12 is found: `winget install --id Python.Python.3.12` on Windows, `brew install python@3.12` on macOS, `uv python install 3.12` on Linux.
+2. A package step for FFmpeg, only when `ffmpeg` or `ffprobe` is not on the PATH: `winget install --id Gyan.FFmpeg` on Windows, `brew install ffmpeg` on macOS, `sudo apt-get install -y ffmpeg` on Linux.
 3. The speech venv: Python 3.12 makes a Python venv in `<user folder>/speech/venv`, then pip installs `vieneu==3.8.7` and `faster-whisper==1.2.1`.
 4. The model files: horus downloads each one to `<user folder>/speech/models`, and checks its size and SHA-256.
 
@@ -552,7 +563,7 @@ horus uninstall -yes
 |---|---|---|
 | Model files | The model files of each workflow, by the rules of `horus workflow remove` (with `-force`). This includes a file that a person downloaded by hand. The files of a speech workflow are in the speech folder. | A file whose size differs from `models.json`. |
 | ComfyUI | The install folder, with everything in it, when it has the install record `horus-install.json`. horus first stops a ComfyUI that horus started. | A folder without the record (a ComfyUI that you or an older horus installed). A ComfyUI that answers and that horus did not start. |
-| comfy-cli and comfy MCP venv | The venv `~/.venvs/comfy-mcp` (of `horus setup` on macOS, or of `horus install-comfy-mcp`), when it has the install record. | A venv without the record. The plan says how to delete it by hand. |
+| comfy-cli and comfy MCP venv | The venv `~/.venvs/comfy-mcp` (of `horus setup` on macOS and Linux, or of `horus install-comfy-mcp`), when it has the install record. | A venv without the record. The plan says how to delete it by hand. |
 | Speech setup | In the speech folder: the speech venv, when it has the install record of the kind `speech-venv`, and `worker.py`. Then each empty folder of the speech folder, and the speech folder itself when it is empty. Close each agent program that uses horus first: a speech worker that runs holds files of the speech venv. | A speech venv without the record (a venv that you made). |
 | MCP registration | The server `horus` of Claude Code and of Codex, when the client is found and knows the server. | |
 | User folder | `builtin-workflows/` and the state files of horus. | `.env` (your token) and `outputs/` (your images): they are your data. The plan names both paths. |
@@ -914,7 +925,7 @@ On Windows, run this in PowerShell, then open a new terminal:
 [Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path', 'User') + ";$env:USERPROFILE\go\bin", 'User')
 ```
 
-On macOS, add `export PATH="$HOME/go/bin:$PATH"` to your shell profile
+On macOS and Linux, add `export PATH="$HOME/go/bin:$PATH"` to your shell profile
 (`~/.zshrc`), then open a new terminal.
 
 After a `git pull`, run `go install ./cmd/horus` again. The installed program

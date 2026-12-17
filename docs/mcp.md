@@ -100,8 +100,8 @@ On a machine without ComfyUI, `install_workflow` first runs the plan of
 `horus setup` (the spec
 [`2026-11-15-release-install.md`](specs/2026-11-15-release-install.md),
 "Setup through MCP"). The plan can have a system package step (7-Zip with
-`winget` on Windows, Python 3.12 with `brew` on macOS), a comfy-cli step
-(macOS), a ComfyUI step and the model files. The tool asks two consents, in
+`winget` on Windows, Python 3.12 with `brew` on macOS and with `uv` on Linux), a comfy-cli step
+(macOS and Linux), a ComfyUI step and the model files. The tool asks two consents, in
 this order, and changes nothing before both:
 
 ```mermaid
@@ -135,7 +135,7 @@ A speech workflow needs no ComfyUI, so its plan has no ComfyUI step (the spec
 [`2026-11-20-text-to-speech.md`](specs/2026-11-20-text-to-speech.md),
 "Install and uninstall"). Its steps, in order:
 
-1. A package step for Python 3.12, only when the speech venv must be made and no Python 3.12 is found (`winget` on Windows, `brew` on macOS).
+1. A package step for Python 3.12, only when the speech venv must be made and no Python 3.12 is found (`winget` on Windows, `brew` on macOS, `uv` on Linux).
 2. A package step for FFmpeg, only when `ffmpeg` or `ffprobe` is not on the PATH.
 3. The `speech-venv` step: Python 3.12 makes the speech venv in the speech folder, then pip installs the pinned packages `vieneu==3.8.7` and `faster-whisper==1.2.1`.
 4. A `file` step for each missing model file: it goes to `<speech folder>/models/<folder>/<file>`.
@@ -199,7 +199,7 @@ sequenceDiagram
   S->>G: make one image
   G->>C: ask GET /system_stats: are you running?
   opt ComfyUI does not answer and HORUS_AUTOSTART is not 0
-    G->>B: start ComfyUI (Windows and macOS)
+    G->>B: start ComfyUI
     B->>C: start the process and wait until it answers
   end
   G->>C: ask GET /object_info: do you list the model files of this workflow?
@@ -638,7 +638,7 @@ Each setting is an environment variable or a line in `.env`. The environment win
 | `HORUS_ROOT` | the nearest folder at or above the current folder with `workflows/_template/README.md`; none outside a clone | The repo root, where horus reads `workflows/` and `.env`. Set it when the server must use a repo but starts outside it. Only the environment sets it, not `.env`. |
 | `HORUS_HOME` | `<home>/horus` | The user folder: `.env` and `outputs/` without a repo root, and the copy of the built-in workflows. Only the environment sets it, not `.env`. |
 | `HORUS_COMFYUI_URL` | `http://127.0.0.1:8188` | The ComfyUI address. `horus doctor`, `horus start-comfyui` and `horus stop-comfyui` also use it when they get no `-server-url`. |
-| `HORUS_COMFYUI_DIR` | Windows: `%USERPROFILE%\ComfyUI_windows_portable`. macOS: `~/horus`. | The install folder of ComfyUI. ComfyUI itself is in its subfolder `ComfyUI`. |
+| `HORUS_COMFYUI_DIR` | Windows: `%USERPROFILE%\ComfyUI_windows_portable`. macOS and Linux: `~/horus`. | The install folder of ComfyUI. ComfyUI itself is in its subfolder `ComfyUI`. |
 | `HORUS_OUTPUT_DIR` | `.scratch/outputs` in this repo, else `<user folder>/outputs` | Where a PNG or an audio file goes. The caller gives no path. |
 | `HORUS_AUTOSTART` | `1` | `0`: never start ComfyUI; return `BACKEND_UNAVAILABLE`. |
 | `HORUS_GENERATE_TIMEOUT` | `1800` | Seconds before horus cancels a job, or stops the speech worker, and returns `GENERATION_TIMEOUT`. In the stack, they count from the start of the run of the job. |
@@ -1329,7 +1329,7 @@ It checks the tools, the schemas, the envelope, each main error code, the
 caption, cancel on timeout, and install and uninstall on stand-in model files.
 It also starts the server two more times on a machine without ComfyUI: once
 without a package manager, and once with a fake package manager (`winget` on
-Windows, `brew` on macOS) that installs nothing. The PATH of the server then
+Windows, `brew` on macOS, `uv` on Linux) that installs nothing. The PATH of the server then
 holds only the fake programs and the folders of the OS, and the proxy settings
 name a closed port, so no real package manager runs and no download leaves the
 machine. These checks prove the setup consent: no change on disk before

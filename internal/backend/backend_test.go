@@ -25,13 +25,13 @@ func useSettings(t *testing.T, env map[string]string) {
 	t.Cleanup(settings.Reset)
 }
 
-// TestOtherOSAnswersNotSupported: on an OS that is not Windows or macOS,
-// Install, Start and Stop answer "not supported on this OS yet" and touch
-// nothing. Installed still gives the folders. (macOS has the
-// comfy-cli backend: comfycli_test.go.)
+// TestOtherOSAnswersNotSupported: on an OS that is not Windows, macOS or
+// Linux, Install, Start and Stop answer "not supported on this OS yet" and
+// touch nothing. Installed still gives the folders. (macOS and Linux have
+// the comfy-cli backend: comfycli_test.go.)
 func TestOtherOSAnswersNotSupported(t *testing.T) {
 	dir := t.TempDir()
-	for _, goos := range []string{"linux", "freebsd"} {
+	for _, goos := range []string{"freebsd", "openbsd"} {
 		b := newFor(goos, Place{Dir: dir, URL: freeURL(t)}, Archive{})
 		for name, call := range map[string]func(context.Context, io.Writer) error{"Install": b.Install, "Start": b.Start, "Stop": b.Stop} {
 			if err := call(context.Background(), io.Discard); !errors.Is(err, platform.ErrNotSupported) || err.Error() != "not supported on this OS yet" {

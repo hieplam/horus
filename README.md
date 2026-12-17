@@ -2,7 +2,7 @@
 
 horus gives an AI agent (Claude Code or Codex) tools to make images and Vietnamese
 speech with local AI models on your own machine. The machine is a Windows PC with an
-NVIDIA GPU, or a Mac with Apple Silicon. The agent calls the horus MCP server. MCP
+NVIDIA GPU, a Mac with Apple Silicon, or a Linux PC with an AMD or NVIDIA GPU. The agent calls the horus MCP server. MCP
 (Model Context Protocol) is the standard way an agent calls tools. horus sets up the
 models, runs the job and returns the path of the file.
 
@@ -59,6 +59,9 @@ On macOS with Apple Silicon, open Terminal and run:
 ```
 curl -fsSL https://raw.githubusercontent.com/hieplam/horus/main/install.sh | sh
 ```
+
+On Linux, the releases have no program: [build it in a clone](docs/setup.md#build-horus), and read
+[what differs on Linux](docs/setup.md#linux-what-differs).
 
 Open a new terminal, then check the program:
 
@@ -204,9 +207,11 @@ system packages. `-models` and `-mcp` limit the command. The full table is in
 
 - Windows 10 or 11, NVIDIA GPU with 6 GB VRAM or more, 16 GB RAM, about 20 GB free disk.
 - Or macOS on Apple Silicon with 16 GB of memory and about 14 GB free disk.
-  Linux and Intel Macs are not supported.
+  Intel Macs are not supported.
+- Or Linux (x86-64) with an AMD GPU that ROCm 7.2 supports or an NVIDIA GPU, and about 40 GB free disk
+  ([what differs on Linux](docs/setup.md#linux-what-differs)).
 - A free Hugging Face account, to accept the FLUX license (images).
-- Python 3.12 on macOS, for comfy-cli. `horus setup` installs it after you approve it.
+- Python 3.12 on macOS and Linux, for comfy-cli. `horus setup` installs it after you approve it.
 - For speech: Python 3.12 and FFmpeg on both systems (`-with-packages` installs them),
   1.1 GB of disk and no GPU.
 - An AI agent CLI: [Claude Code](https://claude.com/claude-code) or Codex.

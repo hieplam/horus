@@ -84,12 +84,11 @@ func (r *comfyRig) personLaunches(t *testing.T, comfy string) {
 	}
 }
 
-// TestComfyCLIIsTheBackendOfDarwin: New gives the comfy-cli backend on
-// macOS, the portable build on Windows, and the "not supported" backend on
-// Linux. The layout of the comfy-cli workspace is the one of the spec. Since
+// TestComfyCLIIsTheBackendOfDarwinAndLinux: New gives the comfy-cli backend
+// on macOS and Linux, and the portable build on Windows. The layout of the comfy-cli workspace is the one of the spec. Since
 // T2, Start and Stop of the comfy-cli backend no longer answer "not
 // supported".
-func TestComfyCLIIsTheBackendOfDarwin(t *testing.T) {
+func TestComfyCLIIsTheBackendOfDarwinAndLinux(t *testing.T) {
 	dir := t.TempDir()
 	url := freeURL(t)
 	port, _ := portOf(url)
@@ -101,8 +100,8 @@ func TestComfyCLIIsTheBackendOfDarwin(t *testing.T) {
 	if _, ok := newFor("windows", place, Archive{}).(*portable); !ok {
 		t.Error("windows: New does not give the portable backend")
 	}
-	if _, ok := newFor("linux", place, Archive{}).(unsupported); !ok {
-		t.Error("linux: New does not give the backend that answers not supported")
+	if l, ok := newFor("linux", place, Archive{}).(*comfyCLI); !ok || l.Place != place {
+		t.Errorf("linux: New gives %T, want the comfy-cli backend", newFor("linux", place, Archive{}))
 	}
 	if takesArchive("darwin") || takesArchive("linux") || !takesArchive("windows") {
 		t.Error("only the backend of Windows takes the archive")
@@ -151,6 +150,130 @@ func TestComfyCLIInstallRunsTheCommandOfTheSpec(t *testing.T) {
 	}
 	if _, ok := r.c.Installed(); !ok {
 		t.Error("Installed is false after the install")
+	}
+}
+
+// TestInstallFlagsOfEachGPU: macOS has one GPU flag. Linux takes the flag of
+// the GPU vendor: NVIDIA before AMD, because a PC with an NVIDIA card can also
+// have the graphics of an AMD CPU. Linux without one of them has no flag.
+func TestInstallFlagsOfEachGPU(t *testing.T) {
+	amd := []string{"--amd", "--rocm-version", "7.2"}
+	for _, c := range []struct {
+		goos    string
+		vendors []string
+		want    []string
+	}{
+		{"darwin", nil, []string{"--m-series"}},
+		{"linux", []string{"0x1002"}, amd},
+		{"linux", []string{"0x1002", "0x1002"}, amd},
+		{"linux", []string{"0x8086", "0x1002"}, amd},
+		{"linux", []string{"0x10de"}, []string{"--nvidia"}},
+		{"linux", []string{"0x1002", "0x10de"}, []string{"--nvidia"}},
+		{"linux", []string{"0x8086"}, nil},
+		{"linux", nil, nil},
+	} {
+		if got := installFlags(c.goos, c.vendors); !equal(got, c.want) {
+			t.Errorf("%s %v: flags %v, want %v", c.goos, c.vendors, got, c.want)
+		}
+	}
+}
+
+// putGPU makes a card folder of /sys/class/drm with the vendor id.
+func putGPU(t *testing.T, drm, card, vendor string) {
+	t.Helper()
+	dir := filepath.Join(drm, card, "device")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "vendor"), []byte(vendor+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestLinuxInstallUsesTheGPUOfTheMachine: on Linux, Install reads the GPU
+// vendor of the machine and gives comfy its flag.
+func TestLinuxInstallUsesTheGPUOfTheMachine(t *testing.T) {
+	r := newComfyRig(t)
+	r.putComfy(t, r.bin)
+	r.c.goos, r.c.drm = "linux", t.TempDir()
+	putGPU(t, r.c.drm, "card1", "0x1002")
+	if err := r.c.Install(context.Background(), r.out); err != nil {
+		t.Fatalf("Install: %v\n%s", err, r.out)
+	}
+	want := "--workspace " + r.ui + " --skip-prompt install --amd --rocm-version 7.2 --version 0.44.0\nstdin closed\n"
+	if got := r.recorded(); got != want {
+		t.Errorf("the fake comfy got %q, want %q", got, want)
+	}
+}
+
+// TestLinuxInstallRefusesAMachineWithoutAGPU: without an NVIDIA or AMD GPU,
+// Install runs no comfy, makes no folder, and names what is missing.
+func TestLinuxInstallRefusesAMachineWithoutAGPU(t *testing.T) {
+	r := newComfyRig(t)
+	r.putComfy(t, r.bin)
+	r.c.goos, r.c.drm = "linux", t.TempDir()
+	putGPU(t, r.c.drm, "card0", "0x8086")
+	err := r.c.Install(context.Background(), r.out)
+	if err == nil || !strings.Contains(err.Error(), "NVIDIA or AMD GPU") {
+		t.Errorf("Install = %v, want an error that names the GPU", err)
+	}
+	if got := r.recorded(); got != "" {
+		t.Errorf("comfy ran: %q", got)
+	}
+	if _, e := os.Stat(r.dir); e == nil {
+		t.Error("Install made the install folder")
+	}
+}
+
+// TestInstallUnpacksNextToTheInstall: pip unpacks PyTorch (6 GB for ROCm) in
+// TMPDIR. /tmp of Linux can be a small disk in memory, so Install gives comfy a
+// folder in the install folder, and deletes it after the install.
+func TestInstallUnpacksNextToTheInstall(t *testing.T) {
+	for _, mode := range []string{comfyclitest.OK, comfyclitest.Broken} {
+		r := newComfyRig(t)
+		r.putComfy(t, r.bin)
+		r.fake.SetMode(t, mode)
+		r.c.Install(context.Background(), r.out)
+		tmp := r.fake.TempDir()
+		if filepath.Dir(tmp) != r.dir {
+			t.Errorf("mode %s: TMPDIR = %q, want a folder in %s", mode, tmp, r.dir)
+		}
+		if _, err := os.Stat(tmp); tmp != "" && err == nil {
+			t.Errorf("mode %s: %s stays after the install", mode, tmp)
+		}
+	}
+}
+
+// TestAFailedInstallIsNotInstalled: comfy makes main.py before it installs
+// PyTorch. When the install then fails, Install deletes the workspace that it
+// made, so that the next Install does not skip. A workspace that was there
+// before stays.
+func TestAFailedInstallIsNotInstalled(t *testing.T) {
+	r := newComfyRig(t)
+	r.putComfy(t, r.bin)
+	r.fake.SetMode(t, comfyclitest.Broken)
+	if err := r.c.Install(context.Background(), r.out); err == nil {
+		t.Fatal("a failed comfy install gave no error")
+	}
+	if _, ok := r.c.Installed(); ok {
+		t.Error("Installed is true after a failed install")
+	}
+	r.fake.SetMode(t, comfyclitest.OK)
+	if err := r.c.Install(context.Background(), r.out); err != nil || strings.Contains(r.out.String(), "SKIP") {
+		t.Errorf("the second Install: %v\n%s", err, r.out)
+	}
+
+	p := newComfyRig(t)
+	p.putComfy(t, p.bin)
+	p.fake.SetMode(t, comfyclitest.Broken)
+	mine := filepath.Join(p.ui, "models", "mine.safetensors")
+	os.MkdirAll(filepath.Dir(mine), 0o755)
+	os.WriteFile(mine, []byte("x"), 0o644)
+	if err := p.c.Install(context.Background(), p.out); err == nil {
+		t.Fatal("a failed comfy install gave no error")
+	}
+	if !platform.IsFile(mine) {
+		t.Error("a failed install deleted a file of the user")
 	}
 }
 

@@ -38,7 +38,7 @@ record. You do not need to remember it:
 | [0004](0004-direct-rest-and-separate-processes.md) | Call the ComfyUI REST API directly. Run comfy-cli and comfy-mcp only as separate processes | Accepted; the image path is Proposed |
 | [0005](0005-only-download-reads-the-token.md) | Only the download code reads `HF_TOKEN` | Accepted |
 | [0006](0006-design-rules-and-three-layers.md) | Five design rules, three layers, and a test with no allow list | Accepted |
-| [0007](0007-one-backend-interface-two-installs.md) | One Backend interface, the portable build on Windows and comfy-cli on macOS | Accepted |
+| [0007](0007-one-backend-interface-two-installs.md) | One Backend interface, the portable build on Windows and comfy-cli on macOS | Accepted; "Linux is not supported" is superseded by 0057 |
 | [0008](0008-never-stop-a-comfyui-that-a-person-started.md) | Never stop a ComfyUI that a person started | Accepted |
 | [0009](0009-folders-install-user-and-repo-root.md) | The install folder, the user folder and the repo root | Accepted; the rule about a clone in `~/horus` is Proposed |
 | [0010](0010-setup-prints-a-plan-doctor-checks.md) | `horus setup` prints a plan and acts only with `-yes`. `horus doctor` checks | Accepted |
@@ -88,3 +88,4 @@ record. You do not need to remember it:
 | [0054](0054-the-caller-gives-no-file-path-and-downloads-the-file.md) | The caller gives no file path, and downloads the file from `download_url` | Accepted |
 | [0055](0055-generate-speech-returns-the-time-of-each-word-of-the-text.md) | `generate_speech` returns the time of each word of the text | Accepted |
 | [0056](0056-a-script-calls-a-tool-through-a-command-that-is-an-mcp-client.md) | A script calls a horus tool through a command that is an MCP client | Accepted |
+| [0057](0057-linux-uses-comfy-cli-with-the-flag-of-the-gpu.md) | On Linux, install ComfyUI with comfy-cli and the flag of the GPU | Accepted |

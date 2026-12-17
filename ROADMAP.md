@@ -23,9 +23,9 @@ can call when it needs an image.
 
 - **More example workflows.** Each one has a `models.json`, a verified run and
   example images. Candidates: a photo-style workflow and an image-to-image edit.
-- **Linux setup.** `horus` builds and runs on Linux, but
-  `horus install-comfyui`, `horus start-comfyui` and `horus stop-comfyui` answer
-  "not supported on this OS yet" there.
+- **A Linux program in the release.** `horus` sets up and runs on Linux
+  ([what differs](docs/setup.md#linux-what-differs)), but only from a build in a
+  clone: the release and `install.sh` have no Linux program.
 - **Video.** Short text-to-video and image-to-video clips on consumer GPUs.
 
 ## Now: v0.1, horus as an MCP server

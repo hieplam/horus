@@ -135,6 +135,7 @@ On failure it prints `{"ok":false,"error":...}` to stderr and exits with code 1.
 - Measured: 217 s to 284 s per picture at 1536x1024 and 15 steps. One run took 470 s. The cause of that run is not verified. A job that ran just before it had been cancelled.
 - A GPU with more VRAM and a CUDA 13 driver is faster. Not tested.
 - macOS: tested on an Apple M4 with 16 GB of unified memory (macOS 26.5.1), ComfyUI 0.44.0 on MPS through comfy-cli 1.25.0. The same int8 model files work. Measured: 434 s for a cold picture at 1536x1024 and 15 steps (the model load included). See [macOS run](#macos-run-2026-11-12).
+- Linux: tested on a Radeon AI PRO R9700 (32 GB of VRAM, Ubuntu 26.04), ComfyUI 0.44.0 on ROCm 7.2 through comfy-cli 1.25.0. The same int8 model files work, and all of them stay in VRAM. Measured: 42 s for a cold picture at 1536x1024 and 15 steps, 30 s for the next one. See [Linux run](#linux-run-2026-12-17).
 
 ## Evidence
 
@@ -163,6 +164,20 @@ then `generate_image` 4 times, and wrote each subject itself. Another agent's jo
 `validate_workflow` on `workflow.json`: `valid: true`, `converted_node_count: 10`.
 
 The style is the same across the three examples, but the model does not follow the layout exactly. In the read-replicas picture, the sky-blue arrows reach only one of the three small cylinders.
+
+### Linux run (2026-12-17)
+
+Two runs of `horus generate-image` on Ubuntu 26.04 with a Radeon AI PRO R9700,
+1536x1024, 15 steps. The first run had a cold start (`started_backend: true`).
+The subject of both: "A flat vector illustration of a message queue: a row of
+five rounded envelopes moving left to right on a conveyor belt from a blue server
+box to an orange worker robot. Clean shapes, soft pastel colours, light cream
+background, no text."
+
+| Route | Subject | Seed | Seconds of the call | Result |
+|---|---|---|---|---|
+| horus command | Message queue | 1001 | 41.8 (start of ComfyUI and model load included) | Passes, with one gap: three envelopes in place of five. Flat vector, on subject, no text. |
+| horus command | Message queue | 1002 | 30.1 | Passes. Five envelopes, flat vector, on subject, no text. |
 
 ### macOS run (2026-11-12)
 

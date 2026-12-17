@@ -5,11 +5,12 @@
 //
 // Install: skip when ComfyUI is already in the install folder. Else find
 // comfy (the PATH, then the venv of horus install-comfy-mcp) and run
-// `comfy --workspace <dir>/ComfyUI --skip-prompt install --m-series --version 0.44.0`
-// with a closed standard input. --skip-prompt because comfy-cli asks a yes/no
+// `comfy --workspace <dir>/ComfyUI --skip-prompt install <GPU flags> --version 0.44.0`
+// with a closed standard input. The GPU flags (installFlags) pick the PyTorch
+// build: --m-series on macOS, and on Linux the flag of the GPU vendor. --skip-prompt because comfy-cli asks a yes/no
 // question before the install, and with a closed stdin that question stops
 // the install with "Aborted.". comfy makes the ComfyUI folder, its Python venv
-// (.venv) and the PyTorch of Apple Silicon (MPS).
+// (.venv) and the PyTorch of the GPU (MPS, ROCm or CUDA).
 //
 // Start: nothing when the server answers. Else run
 // `comfy --workspace <dir>/ComfyUI --json launch --background -- --listen
@@ -25,7 +26,7 @@
 // workspace, and `comfy stop` stops that one, also when a person started it.
 // So Stop runs `comfy --workspace <dir>/ComfyUI stop` only when the state file
 // names the same address and its process still runs. A state file whose
-// process is gone (ComfyUI ended, the Mac restarted) runs no stop: Stop
+// process is gone (ComfyUI ended, the machine restarted) runs no stop: Stop
 // deletes it and says that ComfyUI was not running any more.
 package backend
 
@@ -38,6 +39,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -51,6 +53,51 @@ const comfyCLIVersion = "1.25.0"
 // comfyCLI is ComfyUI in the comfy-cli workspace <dir>/ComfyUI.
 type comfyCLI struct {
 	Place
+	goos string // the OS of the install: "linux", else macOS
+	drm  string // the folder of the graphics cards of Linux (drmFolder)
+}
+
+// drmFolder has one folder card<n> for each graphics card of Linux. The file
+// card<n>/device/vendor holds the PCI vendor id of the card.
+const drmFolder = "/sys/class/drm"
+
+// The PCI vendor ids of the GPUs that installFlags knows.
+const (
+	vendorNVIDIA = "0x10de"
+	vendorAMD    = "0x1002"
+)
+
+// rocmVersion is the ROCm of the PyTorch build for an AMD GPU. The build holds
+// the ROCm libraries, so the machine needs only the amdgpu driver of Linux.
+const rocmVersion = "7.2"
+
+// installFlags gives the flags of comfy install that pick the PyTorch build
+// of the OS goos, for a machine with GPUs of the vendors. nil: ComfyUI has no
+// PyTorch build for a GPU of this machine. NVIDIA goes before AMD, because a
+// PC with an NVIDIA card can also have the graphics of an AMD CPU. It is a
+// pure function.
+func installFlags(goos string, vendors []string) []string {
+	switch {
+	case goos != "linux":
+		return []string{"--m-series"}
+	case slices.Contains(vendors, vendorNVIDIA):
+		return []string{"--nvidia"}
+	case slices.Contains(vendors, vendorAMD):
+		return []string{"--amd", "--rocm-version", rocmVersion}
+	}
+	return nil
+}
+
+// gpuVendors reads the PCI vendor ids of the graphics cards in the folder drm.
+func gpuVendors(drm string) []string {
+	files, _ := filepath.Glob(filepath.Join(drm, "card*", "device", "vendor"))
+	var ids []string
+	for _, f := range files {
+		if b, err := os.ReadFile(f); err == nil {
+			ids = append(ids, strings.TrimSpace(string(b)))
+		}
+	}
+	return ids
 }
 
 // layout gives the folders and files of the workspace. comfy writes the log
@@ -74,7 +121,7 @@ func comfyLog(ui, port string) string { return filepath.Join(ui, "user", "comfyu
 func (c *comfyCLI) Folder() string { return comfyUIDir(c.absDir()) }
 
 // Install installs ComfyUI with comfy. It returns nil after a skip.
-func (c *comfyCLI) Install(ctx context.Context, out io.Writer) error {
+func (c *comfyCLI) Install(ctx context.Context, out io.Writer) (failed error) {
 	dir, err := filepath.Abs(c.dir())
 	if err != nil {
 		return err
@@ -83,6 +130,10 @@ func (c *comfyCLI) Install(ctx context.Context, out io.Writer) error {
 		saySkip(out, dir)
 		return nil
 	}
+	gpu := installFlags(c.goos, gpuVendors(c.drm))
+	if gpu == nil {
+		return fmt.Errorf("no NVIDIA or AMD GPU was found in %s. ComfyUI needs one to make images on Linux. Check the driver of the GPU.", c.drm)
+	}
 	comfy, err := findComfy()
 	if err != nil {
 		return err
@@ -90,10 +141,26 @@ func (c *comfyCLI) Install(ctx context.Context, out io.Writer) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
+	// pip unpacks PyTorch in TMPDIR: 6 GB for ROCm. /tmp of Linux can be a small
+	// disk in memory, so the files go on the disk of the install.
+	tmp, err := os.MkdirTemp(dir, "comfy-install-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	// comfy makes main.py before it installs PyTorch. A workspace that this
+	// install made and did not finish must not count as installed.
+	if _, err := os.Stat(comfyUIDir(dir)); errors.Is(err, os.ErrNotExist) {
+		defer func() {
+			if failed != nil {
+				os.RemoveAll(comfyUIDir(dir))
+			}
+		}()
+	}
 	pin := strings.TrimPrefix(version, "v")
 	fmt.Fprintf(out, "Installing ComfyUI %s with comfy-cli in %s (a few minutes) ...\n", version, dir)
-	code, err := platform.Programs{}.Run(ctx, platform.Command{Path: comfy, Env: comfyEnv(comfy),
-		Args:   []string{"--workspace", comfyUIDir(dir), "--skip-prompt", "install", "--m-series", "--version", pin},
+	code, err := platform.Programs{}.Run(ctx, platform.Command{Path: comfy, Env: append(comfyEnv(comfy), "TMPDIR="+tmp),
+		Args:   slices.Concat([]string{"--workspace", comfyUIDir(dir), "--skip-prompt", "install"}, gpu, []string{"--version", pin}),
 		Stdout: out, Stderr: out})
 	if err != nil {
 		return fmt.Errorf("cannot run %s: %w", comfy, err)
@@ -105,7 +172,7 @@ func (c *comfyCLI) Install(ctx context.Context, out io.Writer) error {
 		return fmt.Errorf("comfy install ended, but %s is not a file.", filepath.Join(comfyUIDir(dir), "main.py"))
 	}
 	// The install record goes into the workspace that comfy made, not into
-	// the install folder: on macOS the install folder is the user folder of
+	// the install folder: the default install folder is the user folder of
 	// horus, with .env and outputs/.
 	if err := platform.WriteInstallRecord(comfyUIDir(dir), platform.RecordComfyUI); err != nil {
 		return fmt.Errorf("ComfyUI is installed in %s, but the install record was not written: %w", comfyUIDir(dir), err)

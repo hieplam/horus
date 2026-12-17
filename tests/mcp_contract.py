@@ -890,7 +890,8 @@ async def speech_worker_checks(server_cmd: list[str], base_env: dict[str, str], 
 # The system package that the install of ComfyUI needs (spec docs/specs/2026-11-15-release-install.md,
 # "The setup plan"): its name, its package manager, the arguments of the manager and its program.
 PACKAGE = (("7-Zip", "winget", ["install", "--id", "7zip.7zip", "-e", "--accept-source-agreements", "--accept-package-agreements"], "7z")
-           if os.name == "nt" else ("Python 3.12", "brew", ["install", "python@3.12"], "python3.12"))
+           if os.name == "nt" else ("Python 3.12", "uv", ["python", "install", "3.12"], "python3.12")
+           if sys.platform == "linux" else ("Python 3.12", "brew", ["install", "python@3.12"], "python3.12"))
 
 
 def fake_program(bindir: Path, name: str, record: Path) -> Path:
@@ -997,12 +998,16 @@ async def setup_checks(server_cmd: list[str], base_env: dict[str, str], tmp: Pat
 SPEECH_PACKAGES = ((("Python 3.12", ["install", "--id", "Python.Python.3.12", "-e", "--accept-source-agreements", "--accept-package-agreements"]),
                     ("FFmpeg", ["install", "--id", "Gyan.FFmpeg", "-e", "--accept-source-agreements", "--accept-package-agreements"]))
                    if os.name == "nt" else
+                   (("Python 3.12", ["python", "install", "3.12"]), ("FFmpeg", ["apt-get", "install", "-y", "ffmpeg"]))
+                   if sys.platform == "linux" else
                    (("Python 3.12", ["install", "python@3.12"]), ("FFmpeg", ["install", "ffmpeg"])))
+# The package manager of each speech package.
+SPEECH_MANAGERS = ("winget", "winget") if os.name == "nt" else ("uv", "sudo") if sys.platform == "linux" else ("brew", "brew")
 SPEECH_PINS = ["vieneu==3.8.7", "faster-whisper==1.2.1"]
 
 
 def fake_package_manager(bindir: Path, name: str, record: Path, src: Path, local: Path) -> None:
-    """A fake winget or brew: it appends its arguments to record, then puts a copy of src (the fake speech worker,
+    """A fake winget, brew, uv or sudo (for apt-get): it appends its arguments to record, then puts a copy of src (the fake speech worker,
     which is also a fake Python) where the real one puts each program: Python 3.12, or ffmpeg and ffprobe."""
     bindir.mkdir(parents=True, exist_ok=True)
     if os.name == "nt":
@@ -1018,7 +1023,7 @@ def fake_package_manager(bindir: Path, name: str, record: Path, src: Path, local
         path.write_text("#!/bin/sh\n"
                         f"printf '%s\\n' \"$*\" >> '{record}'\n"
                         'case "$*" in\n'
-                        f"  *python@3.12*) cp '{src}' '{bindir}/python3.12' ;;\n"
+                        f"  *python@3.12*|'python install 3.12') cp '{src}' '{bindir}/python3.12' ;;\n"
                         f"  *ffmpeg*) cp '{src}' '{bindir}/ffmpeg'; cp '{src}' '{bindir}/ffprobe' ;;\n"
                         "esac\nexit 0\n", encoding="utf-8")
         path.chmod(0o755)
@@ -1043,9 +1048,10 @@ async def speech_setup_checks(server_cmd: list[str], base_env: dict[str, str], s
         {"role": "speech", "repo_path": "voice.bin", "folder": "tts", "url": "http://127.0.0.1:9/voice.bin",
          "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}]}, indent=1), encoding="utf-8")
     bindir, record, worker = bare / "bin", bare / "package-manager.args", bare / "speech-worker.record"
-    manager = "winget" if os.name == "nt" else "brew"
-    fake_package_manager(bindir, manager, record, Path(sandbox["speech_dir"]) / "venv" / (
-        "Scripts/python.exe" if os.name == "nt" else "bin/python"), local)
+    manager = SPEECH_MANAGERS[0]
+    for m in sorted(set(SPEECH_MANAGERS)):
+        fake_package_manager(bindir, m, record, Path(sandbox["speech_dir"]) / "venv" / (
+            "Scripts/python.exe" if os.name == "nt" else "bin/python"), local)
     system = [str(Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32")] if os.name == "nt" else ["/usr/bin", "/bin"]
     env = {**base_env, "HORUS_WORKFLOWS_DIR": str(flows), "HORUS_SPEECH_DIR": str(speech), "HORUS_ROOT": str(bare),
            "HORUS_HOME": str(home / "horus"), "HORUS_OUTPUT_DIR": str(bare / "out"), "HORUS_COMFYUI_DIR": str(bare / "no-comfyui"),
@@ -1070,7 +1076,7 @@ async def speech_setup_checks(server_cmd: list[str], base_env: dict[str, str], s
                         "details.steps in order: Python 3.12, FFmpeg, the speech venv, the model file; no ComfyUI step",
                         e.get("code") == "SETUP_CONFIRMATION_REQUIRED" and e.get("action_by") == "human"
                         and [(st.get("kind"), st.get("name")) for st in steps] == want
-                        and all(Path(commands[i][0]).stem == manager and commands[i][1:] == SPEECH_PACKAGES[i][1] for i in (0, 1))
+                        and all(Path(commands[i][0]).stem == SPEECH_MANAGERS[i] and commands[i][1:] == SPEECH_PACKAGES[i][1] for i in (0, 1))
                         and len(commands) == 4 and commands[2][-2:] == SPEECH_PINS and steps[2].get("dir") == str(venv)
                         and steps[3].get("dir") == str(model.parent), json.dumps(res)[:600], key="speech-setup:plan")
 

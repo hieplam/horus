@@ -5,8 +5,8 @@
 // New gives the backend of this OS:
 //
 //   - Windows: the official Windows portable build (portable.go).
-//   - macOS: the comfy-cli backend (comfycli.go). It runs the program comfy
-//     of Comfy Org as a separate process.
+//   - macOS and Linux: the comfy-cli backend (comfycli.go). It runs the
+//     program comfy of Comfy Org as a separate process.
 //   - every other OS: a backend whose Install, Start and Stop answer
 //     platform.ErrNotSupported. Its Installed still works.
 //
@@ -102,8 +102,8 @@ func newFor(goos string, p Place, a Archive) Backend {
 	switch {
 	case takesArchive(goos):
 		return &portable{Place: p, Archive: a}
-	case goos == "darwin":
-		return &comfyCLI{Place: p}
+	case goos == "darwin", goos == "linux":
+		return &comfyCLI{Place: p, goos: goos, drm: drmFolder}
 	}
 	return unsupported{&portable{Place: p}}
 }

@@ -9,7 +9,8 @@ import (
 )
 
 // TestSpeechPackagesOfEachOS: winget on Windows with the folders of the
-// current user, Homebrew on macOS, and no package on another OS.
+// current user, Homebrew on macOS, uv (Python) and apt-get (FFmpeg) on Linux,
+// and no package on another OS.
 func TestSpeechPackagesOfEachOS(t *testing.T) {
 	env := map[string]string{"LOCALAPPDATA": `D:\Data\Local`, "ProgramFiles": `D:\Programs`}
 	win := speechPackages("windows", func(k string) string { return env[k] })
@@ -27,8 +28,21 @@ func TestSpeechPackagesOfEachOS(t *testing.T) {
 		mac.FFmpeg == nil || strings.Join(mac.FFmpeg.Args, " ") != "install ffmpeg" || !mac.FFmpeg.InManagerDir {
 		t.Errorf("macOS: %+v %+v", mac.Python, mac.FFmpeg)
 	}
-	if other := speechPackages("linux", func(string) string { return "" }); other.Python != nil || other.FFmpeg != nil {
-		t.Errorf("Linux: %+v", other)
+	home := map[string]string{"HOME": "/home/you"}
+	lin := speechPackages("linux", func(k string) string { return home[k] })
+	if py := lin.Python; py == nil || py.Program != "python3.12" || py.Manager != "uv" || strings.Join(py.Args, " ") != "python install 3.12" ||
+		!slices.Equal(py.Dirs, []string{filepath.Join("/home/you", ".local", "bin")}) || py.URL == "" {
+		t.Errorf("Linux Python: %+v", lin.Python)
+	}
+	if ff := lin.FFmpeg; ff == nil || ff.Program != "ffmpeg" || ff.Manager != "sudo" || strings.Join(ff.Args, " ") != "apt-get install -y ffmpeg" || ff.URL == "" {
+		t.Errorf("Linux FFmpeg: %+v", lin.FFmpeg)
+	}
+	home["XDG_BIN_HOME"] = "/data/bin"
+	if py := speechPackages("linux", func(k string) string { return home[k] }).Python; !slices.Equal(py.Dirs, []string{"/data/bin", filepath.Join("/home/you", ".local", "bin")}) {
+		t.Errorf("Linux Python with XDG_BIN_HOME: %v", py.Dirs)
+	}
+	if other := speechPackages("freebsd", func(string) string { return "" }); other.Python != nil || other.FFmpeg != nil {
+		t.Errorf("another OS: %+v", other)
 	}
 }
 

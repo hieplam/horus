@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.2](https://github.com/hieplam/horus/compare/v0.2.1...v0.2.2) (2026-12-19)
+
+
+### Features
+
+* **backend:** set up and run horus on Linux ([#354](https://github.com/hieplam/horus/issues/354)) ([7b41923](https://github.com/hieplam/horus/commit/7b41923a9c4ddba671c13240e930f5daafcfc8b6))
+
 ## [0.2.1](https://github.com/hieplam/horus/compare/v0.2.0...v0.2.1) (2026-12-09)
 
 

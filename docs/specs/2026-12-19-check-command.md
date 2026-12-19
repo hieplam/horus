@@ -6,6 +6,17 @@ Date: 2026-12-19 (the ratification). The task:
 This work fits in one pull request, and the owner ratified goal rows for it, so
 it has this short spec and a goal suite.
 
+> **Record of a finished phase.** Both goal rows passed on 2026-12-19, on
+> Linux, on the branch of the pull request that closes issue #356:
+> `Goal rows pass: 2 of 2`. The fast tier took 8 s. The journey tier took
+> 157 s in its first run on the machine, with the build of the two images, and
+> 67 s after that. The count of the tests of `cmd/horus` that skip went from
+> 10 to 0. The first run of the journey tier found two defects of tests, which
+> pull requests #360 and #361 fixed before this one: `TestStackSpeechOnPostgres`
+> failed on Linux (issue #358), and three tests of `internal/comfy` failed now
+> and then (issue #359). The part of the row `G2` for holygrail, saber and
+> agent-plugins is proved in those repositories, not here.
+
 ## What this work delivers
 
 Before this work, an agent that changed horus ran four commands by hand

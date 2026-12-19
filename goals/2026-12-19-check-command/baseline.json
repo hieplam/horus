@@ -1,0 +1,9 @@
+{
+  "G3": {
+    "command": "scripts/check.sh skips",
+    "unit": "tests of cmd/horus that skip in the journey tier",
+    "better": "lower",
+    "before": 10,
+    "runs": 1
+  }
+}

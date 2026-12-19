@@ -241,8 +241,8 @@ flowchart LR
 5. Start `claude` in the folder. Approve the servers `comfy-mcp` and `horus`.
 6. Type `/mcp`. Both servers must show as connected.
 
-Before a pull request, run `python scripts/lint-public.py`, `gofmt -l .` and
-`go test ./...`. More: [setup for developers](docs/setup.md#for-developers-work-in-a-clone)
+Before a pull request, run `scripts/check.sh fast`: its last line must be
+`CHECK PASS fast <n>s`. More: [setup for developers](docs/setup.md#for-developers-work-in-a-clone)
 and [`docs/style-to-workflow.md`](docs/style-to-workflow.md).
 
 ## Docs

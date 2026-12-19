@@ -1,0 +1,3 @@
+goals/*/baseline.json
+scripts/pr-verify.py
+scripts/check.sh

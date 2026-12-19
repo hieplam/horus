@@ -30,58 +30,36 @@ jobs:
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: "0"
         run: go build -o bin/ ./cmd/horus
+      # On Linux, the fast tier of the check command runs these three steps, with gofmt and lint-public.
       - run: go vet ./...
+        if: matrix.goos != 'linux'
       - name: Each goal suite compiles (no goal row runs)
+        if: matrix.goos != 'linux'
         run: go vet -tags goal ./goals/...
       - run: go test ./...
-      - name: gofmt prints nothing
+        if: matrix.goos != 'linux'
+      - name: The fast tier of the check command (lint-public, gofmt, go vet with each goal suite, go test)
         if: matrix.goos == 'linux'
-        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
-      - name: lint-public finds nothing
-        if: matrix.goos == 'linux'
-        run: python3 scripts/lint-public.py
+        run: bash scripts/check.sh fast
       - name: No change to a frozen goal suite
         if: matrix.goos == 'linux' && github.event_name == 'pull_request'
         run: python3 scripts/frozen-suites.py --base HEAD^1
 
   postgres:
-    # internal/postgres, the contract suites of internal/brokertest and horus worker on a real Postgres (ADR 0026, ADR 0033, ADR 0037).
-    # The tests skip without HORUS_TEST_DATABASE_URL, so the last step fails when a test skipped.
-    # The service container is only for this job: it trusts each connection, so no password is in this file.
+    # The Postgres part of the journey tier (scripts/check.sh): each Go test on a real Postgres 18.6
+    # (ADR 0026, ADR 0033, ADR 0037, ADR 0058). The script starts its own Postgres container, with a new
+    # password that is only in the environment of the script. It fails when a test skipped that
+    # allowSkips of .claude/check.json does not name, and when a test of its must-pass list did not pass
+    # (both brokers, both job stores, horus worker and the stack tests of cmd/horus).
     name: postgres
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:18.6
-        env:
-          POSTGRES_HOST_AUTH_METHOD: trust
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 2s
-          --health-timeout 5s
-          --health-retries 30
-    env:
-      HORUS_TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: The Postgres adapter and the contract suites on Postgres 18.6
-        shell: bash
-        run: go test -count=1 -v ./internal/postgres/... ./internal/brokertest/... | tee postgres.log
-      - name: horus worker on Postgres 18.6 (the tests TestWorker* of cmd/horus)
-        shell: bash
-        run: go test -count=1 -v -run '^TestWorker' ./cmd/horus | tee -a postgres.log
-      - name: No test skipped, and both brokers, both job stores and the worker passed
-        shell: bash
-        run: |
-          if grep -E -- '--- SKIP' postgres.log; then echo "a test skipped"; exit 1; fi
-          for t in TestMemoryBroker TestPostgresBroker TestMemoryStore TestPostgresStore TestWorkerOnPostgres TestWorkerTakesTheLockAgain TestWorkerRunsASpeechJobBesideAnImageJob; do
-            grep -E -- "^--- PASS: $t " postgres.log || { echo "$t did not pass"; exit 1; }
-          done
+      - name: The Postgres part of the journey tier
+        run: bash scripts/check.sh journey postgres
 
   contract:
     # A goal suite can read the jobs whose name starts with "contract" and has the system name.
@@ -108,20 +86,14 @@ jobs:
           grep -q "contract: 69 of 69 passed" contract.log
 
   stack-contract:
-    # tests/mcp_contract.py over stdio into the stack horus_test (docker exec -i horus_test-api horus mcp), then over
-    # HTTP to /mcp of horus-api, with the fake ComfyUI of the test on the runner. The job builds the image, starts the
-    # 3 containers, runs the two runs and stops the stack. docs/mcp.md ("Test the server") tells how the job reaches the fake.
+    # The stack contract part of the journey tier: scripts/stack-contract.sh runs tests/mcp_contract.py over stdio
+    # into the stack horus_test (docker exec -i horus_test-api horus mcp), then over HTTP to /mcp of horus-api, with
+    # the fake ComfyUI of the test on the runner. The script builds the images, starts the 3 containers, runs the two
+    # runs, prints the logs of the stack after a failure, and stops the stack. docs/mcp.md ("The contract test on the
+    # stack") tells how the stack reaches the fake.
     name: stack-contract
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      HORUS_STACK: horus_test
-      HORUS_API_PORT: "18190"
-      # The fake ComfyUI listens on 0.0.0.0:18188 of the runner. A container reaches it at host.docker.internal
-      # (extra_hosts: host-gateway in compose.yaml). A fake on 127.0.0.1 only is not reachable from a container on Linux.
-      HORUS_COMFYUI_URL: http://host.docker.internal:18188
-      # The checks of the time limit need a short limit.
-      HORUS_GENERATE_TIMEOUT: "12"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -131,53 +103,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r tests/requirements.txt
-      - run: go build -o bin/ ./cmd/horus
-      - name: Build the image and start the 3 containers
-        shell: bash
-        run: |
-          shared="$RUNNER_TEMP/shared"
-          mkdir -p "$shared" "$RUNNER_TEMP/models" "$RUNNER_TEMP/workflows"
-          # The container user (uid 10001) writes the PNG files into this folder of the runner user, and deletes model
-          # files in the models folder of the test. The contract test writes its stand-in model files and its two
-          # workflows into the two empty test folders: the stack mounts them as HORUS_MODELS_DIR (horus stack-mounts)
-          # and HORUS_WORKFLOWS_DIR (tests/stack-sandbox.yaml).
-          chmod 777 "$shared" "$RUNNER_TEMP/models"
-          echo "HORUS_TEST_WORKFLOWS_DIR=$RUNNER_TEMP/workflows" >> "$GITHUB_ENV"
-          export HORUS_TEST_WORKFLOWS_DIR="$RUNNER_TEMP/workflows"
-          # A new password for each run: it goes only into the environment of the job.
-          pw="$(openssl rand -hex 16)"
-          echo "::add-mask::$pw"
-          echo "HORUS_DB_PASSWORD=$pw" >> "$GITHUB_ENV"
-          export HORUS_DB_PASSWORD="$pw"
-          # A new bearer token of /mcp for each run, the same way.
-          tok="$(openssl rand -hex 32)"
-          echo "::add-mask::$tok"
-          echo "HORUS_API_TOKEN=$tok" >> "$GITHUB_ENV"
-          export HORUS_API_TOKEN="$tok"
-          HORUS_SHARED_DIRS="$shared=/shared/ci" HORUS_MODELS_DIR="$RUNNER_TEMP/models" bin/horus stack-mounts -o "$RUNNER_TEMP/override.yaml"
-          docker compose -p horus_test -f compose.yaml -f "$RUNNER_TEMP/override.yaml" -f tests/stack-sandbox.yaml up -d --build
-      - name: Contract test over stdio into the stack
-        shell: bash
-        run: |
-          # The test starts its fake ComfyUI, and waits until horus ready exits 0 (the 4 dependencies are up).
-          python tests/mcp_contract.py --stack horus_test --port 18188 --listen 0.0.0.0 --shared-dir "$RUNNER_TEMP/shared" \
-            --models-dir "$RUNNER_TEMP/models" --workflows-dir "$RUNNER_TEMP/workflows" | tee stack-contract.log
-          grep -q "contract: 38 of 38 passed" stack-contract.log
-      - name: Contract test over HTTP to /mcp of the stack
-        shell: bash
-        run: |
-          # The same checks over Streamable HTTP, with the token of HORUS_API_TOKEN in the environment of the test.
-          python tests/mcp_contract.py --stack horus_test --http http://127.0.0.1:18190/mcp --port 18188 --listen 0.0.0.0 --shared-dir "$RUNNER_TEMP/shared" \
-            --models-dir "$RUNNER_TEMP/models" --workflows-dir "$RUNNER_TEMP/workflows" | tee stack-contract-http.log
-          grep -q "contract: 38 of 38 passed" stack-contract-http.log
-      - name: The logs of the stack
-        if: failure()
-        shell: bash
-        run: docker compose -p horus_test -f compose.yaml -f "$RUNNER_TEMP/override.yaml" -f tests/stack-sandbox.yaml logs --no-color --tail 80
-      - name: Stop the stack
-        if: always()
-        shell: bash
-        run: docker compose -p horus_test -f compose.yaml -f "$RUNNER_TEMP/override.yaml" -f tests/stack-sandbox.yaml down -v --remove-orphans
+      - name: The stack contract part of the journey tier
+        run: bash scripts/check.sh journey stack-contract
 
   workflow-parity:
     # tests/workflow_parity.py: horus workflow against the golden files recorded from the old script.

@@ -1,0 +1,7 @@
+{
+  "fast": "scripts/check.sh fast",
+  "journey": "scripts/check.sh journey",
+  "allowSkips": [
+    "TestRealWorker"
+  ]
+}

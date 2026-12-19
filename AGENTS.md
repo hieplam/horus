@@ -42,6 +42,7 @@ kinds of work:
 | Change the speech worker (`internal/speechworker/worker.py`) | The docstring of `worker.py` gives the protocol. The Go tests use a fake worker, so also run `tests/speech/worker_real.py` with the real models, on the PC and in the container `horus-worker` (its ffmpeg is another version): its docstring gives both commands ([ADR 0022](docs/adr/0022-speech-runs-in-a-python-speech-worker.md)) |
 | The flags of a `horus` command | `horus <command> -h` |
 | Why horus does something in a specific way, or the history of a rule | The decision records: [`docs/adr/README.md`](docs/adr/README.md). Do not undo a decision without a new record. |
+| Check a change before a pull request | `scripts/check.sh fast`, and `scripts/check.sh journey` for a change of code ([Before a pull request](#before-a-pull-request)) |
 | Start feature work, or record a decision, a plan or a proof | [Feature work](#feature-work-one-place-for-each-record) below |
 | Write or run the oracle of a goal row of a spec | [Goal suites](#goal-suites) below |
 | The speech workflow `vi-speech`: its voices, text limits and tags | [`workflows/vi-speech/README.md`](workflows/vi-speech/README.md), then [`docs/specs/2026-11-20-text-to-speech.md`](docs/specs/2026-11-20-text-to-speech.md) |
@@ -112,6 +113,8 @@ compose.yaml, docker/, .dockerignore    the stack: horus-db, horus-worker and ho
 release-please-config.json        the release tool; .github/workflows/release.yml builds and uploads the 3 release assets
 AGENTS.md                         this file
 .claude/settings.json, .claude/hooks/    the Claude Code hooks: one refuses an edit of a frozen goal suite, one checks docs/adr after each Write or Edit
+.claude/check.json                the two check commands for tools (fast and journey), and allowSkips: the tests that may skip in the journey tier
+.claude/protected-paths           one glob for each line: the oracle files that a tool must not let an agent change
 .mcp.json                         the two MCP servers of an agent in a clone: comfy-mcp and horus
 ROADMAP.md                        what comes next
 docs/                             setup, style-to-workflow, concepts, running, models, mcp
@@ -140,7 +143,7 @@ internal/catalog/, graph/, herr/, httpguard/, jobdata/, settings/, platform/, ve
 internal/speechsetup/             base: where the speech setup is (the speech folder: venv/, models/, worker.py) and which parts a speech workflow needs
 internal/archtest/                the test of the design rules
 internal/brokertest/              the contract suite of a broker and the store contract of a job store (each one passes its suite), the in-memory broker and the in-memory job store of the tests
-scripts/                          lint-public.py (a Python check before a pull request: private data, dead links, the ADR folder), frozen-suites.py (refuses a change to a frozen goal suite), pr-verify.py (fails a pull request whose body has no Verify section with Red, Green and Stub check), ratified-goals.py (fails a pull request that changes the ratified goal of a merged spec), build-release.sh (builds the 3 release assets)
+scripts/                          check.sh (the check command: the fast tier and the journey tier), stack-contract.sh (the contract test on a test stack; the journey tier runs it), lint-public.py (a Python check before a pull request: private data, dead links, the ADR folder), frozen-suites.py (refuses a change to a frozen goal suite), pr-verify.py (fails a pull request whose body has no Verify section with Red, Green and Stub check), ratified-goals.py (fails a pull request that changes the ratified goal of a merged spec), build-release.sh (builds the 3 release assets)
 tests/                            mcp_contract.py (the contract test of the MCP server, fake ComfyUI, no GPU), stack-sandbox.yaml (the workflows folder of a test stack), peak_load.py (the peak tool: many agents at once), workflow_parity.py, requirements.txt
 tests/speech/                     the tests with the real speech models (not in CI): baseline.py, voices.py (measures each voice for voice_details of the manifest), worker_real.py (it runs only with HORUS_SPEECH_REAL=1), real_run.py and sentences.json (the real run of the goal suite), word_times.py (it measures the error of the field words of generate_speech)
 workflows/embed.go                the go:embed line: the program holds each workflow folder (add a new folder there)
@@ -150,13 +153,29 @@ workflows/_template/README.md     template for a new workflow README
 prompts/<family>/<name>.md        one saved prompt each, with its result
 ```
 
-Before you open a pull request, run `python scripts/lint-public.py`. It must
-exit 0. This repo is public. Also run `gofmt -l .` (it must print nothing) and
-`go test ./...`. A change to `cmd/horus/`, `internal/` or a `manifest.json` also
+## Before a pull request
+
+horus has one check command with two tiers ([ADR 0058](docs/adr/0058-one-check-command-with-a-fast-tier-and-a-journey-tier.md)).
+Exit code 0 means pass. The last line is `CHECK PASS <tier> <n>s` or
+`CHECK FAIL <tier> <step>: <first failing line>`.
+
+| Tier | Command | What it runs | It needs |
+|---|---|---|---|
+| fast | `scripts/check.sh fast` | `scripts/lint-public.py` (this repo is public), `gofmt -l .`, `go vet` (also each goal suite) and `go test ./...` | Go and Python 3 |
+| journey | `scripts/check.sh journey` | A throwaway Postgres 18.6 container, each Go test with `HORUS_TEST_DATABASE_URL` ([the Postgres tests](docs/mcp.md#the-postgres-tests)), then `scripts/stack-contract.sh`: the contract test on a test stack, over stdio and over HTTP | Also Docker with compose. It builds the two images of the stack, so the first run takes minutes |
+
+- **Each pull request:** run `scripts/check.sh fast`.
+- **A change to `cmd/horus/`, `internal/`, `compose.yaml`, `docker/`, `tests/` or `scripts/`:** also run `scripts/check.sh journey`.
+- **A skipped test is not a pass.** Each tier prints `SKIP <name>: <reason>`
+  for a skipped test. In the journey tier a skip fails the tier, unless
+  `allowSkips` of `.claude/check.json` names the test. That list is only for
+  a test that needs the GPU machine or a paid service.
+- **Do not change `scripts/check.sh`, `scripts/pr-verify.py` or a
+  `baseline.json` to make a check pass.** `.claude/protected-paths` names
+  them. Propose the change to the owner with the measurement.
+
+A change to `cmd/horus/`, `internal/` or a `manifest.json` also
 needs `tests/mcp_contract.py` to end with all checks passed. A change to
-`internal/postgres`, `internal/brokertest`, `internal/jobs` or `internal/worker` also needs
-`go test ./internal/postgres/... ./internal/brokertest/... ./cmd/horus` with
-`HORUS_TEST_DATABASE_URL` set ([how](docs/mcp.md#the-postgres-tests)). A change to
 `compose.yaml`, `docker/` or the readiness also needs
 `go test -tags goal -count=1 -run "TestStackStartsTogether|TestReadyWhenFourUp" -v ./goals/2026-11-19-job-queue`
 with Docker Desktop running ([how](docs/mcp.md#the-stack-and-its-readiness)). The test tools need

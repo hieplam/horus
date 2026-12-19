@@ -129,7 +129,7 @@ var (
 			planted: "func Recipe(r Request) (Fingerprint, error) {\n\tif true {\n\t\treturn Fingerprint{}, nil\n\t}\n"},
 		// A queue that makes a new key for each call.
 		{name: "a queue that makes a new key for each call", file: submitFile,
-			today: "\tj.ID = id\n", planted: "\tj.ID = id\n\tj.IdempotencyKey = \"k1:\" + id\n", half: "first half"},
+			today: "\tj.ID = id\n", planted: "\tj.ID = id\n\tj.IdempotencyKey = \"k1:\" + sha256Hex([]byte(id))\n", half: "first half"},
 		// A recipe that gives the key of the first call to each call.
 		{name: "a recipe that returns the first key for each call", file: recipeFile,
 			today:   "\t\tf.Key = \"k1:\" + sha256Hex([]byte(r.Tool+\"\\n\"+r.CallerKey))\n",

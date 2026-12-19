@@ -5,6 +5,14 @@ Date: 2026-12-19 (the ratification). The task:
 one pull request, and the owner ratified a goal row for it, so it has this
 short spec and a goal suite.
 
+> **Record of a finished phase.** The goal row passed on 2026-12-19, on Linux,
+> on the branch of the pull request that closes issue #357:
+> `Goal rows pass: 1 of 1`. The property test takes less than 0.1 s. The fast
+> tier took 8 s with it. The part of the row `G6` for holygrail and saber is
+> proved in those repositories, not here. The test proves one key for two calls
+> with the same `idempotency_key`. It does not prove one job: the dedupe is
+> off ([ADR 0027](../adr/0027-the-idempotency-key-and-the-idempotent-consumer.md)).
+
 ## What this work delivers
 
 Before this work, the tests of the idempotency key were fixed vectors:

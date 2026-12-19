@@ -1446,11 +1446,15 @@ The run on the stack leaves out the checks that need the sandbox of the host:
 | The 2 style-neutral checks of each shipped workflow | They read the workflow files of the repo, not an answer of the server. The host run has them. |
 | `BACKEND_UNAVAILABLE` when ComfyUI is down | The stack has no autostart. The same step checks `NOT_READY` with `details.down` that names `comfyui`. |
 
-The CI job `stack-contract` builds the image, starts the stack `horus_test`,
+`scripts/stack-contract.sh` builds the two images, starts the stack `horus_test`,
 runs this test over stdio and then over HTTP, and stops the stack. It runs
 with `--listen 0.0.0.0`, and it makes the shared folder and the models folder
 writable for the container user (uid 10001). It makes a new random `HORUS_API_TOKEN` for each
-run. The goal rows `same-contract` and `worker-lost` of
+run. It refuses to start when the stack `horus_test` already has containers.
+Without a Python that has the packages of `tests/requirements.txt`, it makes
+the venv `.scratch/check-venv`. `scripts/check.sh journey` runs the script
+after the Postgres tests, and the CI job `stack-contract` runs it with
+`scripts/check.sh journey stack-contract`. The goal rows `same-contract` and `worker-lost` of
 `go test -tags goal -v ./goals/2026-11-19-job-queue` start the stack themselves.
 `worker-lost` sends SIGKILL to the worker process while a job runs: a container
 with `--pid=host` runs `kill -9` on the host process id of the worker. Docker
@@ -1509,10 +1513,20 @@ Postgres. These tests read its URL from `HORUS_TEST_DATABASE_URL`:
 - `TestWorkerTakesTheLockAgain` of `cmd/horus`: the test ends the session of the worker lock, then each session of the worker, with `pg_terminate_backend`. A session must hold the worker lock again in 10 s or less.
 - `TestWorkerRunsASpeechJobBesideAnImageJob` of `cmd/horus`: an image job holds the image slot in the fake ComfyUI, and two speech jobs still succeed in the speech slot, with the adapter `internal/speechworker` and the fake speech worker program. The speech worker starts one time.
 - `TestHorusUI` of `cmd/horus`: [the Horus UI](#the-horus-ui) with its two fixtures, against SQL counts.
+- `TestRunningStep`, `TestReadinessOnPostgres`, `TestAPIServesMCP`, `TestAPIServesLAN`, `TestAPIServesFiles` and `TestStackSpeechOnPostgres` of `cmd/horus`: the stack through the wiring of `cmd/horus`, on a new database.
 
 Without the variable, they skip, and the goal rows `broker-contract` and
 `ui-matches-mockup` fail.
-Start a test Postgres in Docker one time, with a password that you choose and
+
+`scripts/check.sh journey` runs all of them with one command. It starts a new
+Postgres 18.6 container on a free port of `127.0.0.1`, sets the variable,
+runs `go test -count=1 -v ./...` and removes the container. A test that
+skips fails the run, unless `allowSkips` of `.claude/check.json` names it.
+`scripts/check.sh journey postgres` runs only this part, without the
+[contract test on the stack](#the-contract-test-on-the-stack). The CI job
+`postgres` runs that command.
+
+To run one test again and again, start a test Postgres in Docker one time, with a password that you choose and
 a free port:
 
 ```

@@ -89,3 +89,4 @@ record. You do not need to remember it:
 | [0055](0055-generate-speech-returns-the-time-of-each-word-of-the-text.md) | `generate_speech` returns the time of each word of the text | Accepted |
 | [0056](0056-a-script-calls-a-tool-through-a-command-that-is-an-mcp-client.md) | A script calls a horus tool through a command that is an MCP client | Accepted |
 | [0057](0057-linux-uses-comfy-cli-with-the-flag-of-the-gpu.md) | On Linux, install ComfyUI with comfy-cli and the flag of the GPU | Accepted |
+| [0058](0058-one-check-command-with-a-fast-tier-and-a-journey-tier.md) | One check command with a fast tier and a journey tier, and a skip fails the journey tier | Accepted |

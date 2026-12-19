@@ -60,7 +60,9 @@ func TestStackSpeechOnPostgres(t *testing.T) {
 	if env["ok"] != true || !strings.HasPrefix(fmt.Sprint(r["path"]), host+`\stand-in-speech\`) || r["transcript"] != text || r["format"] != "wav" || r["started_worker"] != true {
 		t.Fatalf("generate_speech in the stack: %v\nthe log of the worker:\n%s", env, log.String())
 	}
-	data, err := os.ReadFile(filepath.Join(container, "stand-in-speech", filepath.Base(fmt.Sprint(r["path"]))))
+	// The host path has the form of Windows on each system, so its file name is the part after the last backslash.
+	hostPath := fmt.Sprint(r["path"])
+	data, err := os.ReadFile(filepath.Join(container, "stand-in-speech", hostPath[strings.LastIndex(hostPath, `\`)+1:]))
 	if err != nil || len(data) < 4 || string(data[:4]) != "RIFF" || r["bytes"] != float64(len(data)) {
 		t.Fatalf("the audio file at the container path: %d bytes, %v; the result says %v", len(data), err, r["bytes"])
 	}

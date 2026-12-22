@@ -13,12 +13,16 @@ after audio_seconds. Then it measures the error at each place where one sentence
 - A cut in a sentence is a start of the next sentence that is before the start of the pause: a cut of the audio at
   that time removes the end of the sentence before.
 
+A word that starts in a pause has silence before its sound. The script counts these words in the whole file, for each
+value of the field aligned: the start of the word is in a pause that ffmpeg finds, or at the start of the pause with the
+end of the word after it. EDGE is the tolerance: horus and ffmpeg do not find the same edge of a pause to the millisecond.
+
     python tests/speech/word_times.py --horus <horus program> [--out <folder>] [--voices "Hải Đăng,Mai Anh"]
 
 It uses the real speech folder of the user (HORUS_SPEECH_DIR, default <user folder>/speech) and no stack. ffmpeg must
 be on the PATH. Needs the Python package mcp of tests/requirements.txt. The last line is, for example:
 
-    word_times: 20 files, 0 contract failures, 68 places, start error median 30 ms (worst 120 ms), end error median 40 ms (worst 200 ms), 0 cuts in a sentence
+    word_times: 20 files, 0 contract failures, 68 places, start error median 30 ms (worst 120 ms), end error median 40 ms (worst 200 ms), 0 cuts in a sentence, starts in a pause: 0 of 120 words with aligned false, 2 of 924 with aligned true
 """
 from __future__ import annotations
 
@@ -42,6 +46,7 @@ HERE = Path(__file__).resolve().parent
 WORKFLOW = "vi-speech"
 VOICES = "Hải Đăng,Mai Anh,Quang Sơn,Ngọc Huyền"
 LIMIT = 3600.0  # seconds
+EDGE = 0.02  # seconds
 
 
 def words_of(text: str) -> list[str]:
@@ -89,12 +94,19 @@ def places(text: str, r: dict, pauses: list[tuple[float, float]]) -> list[dict]:
     return out
 
 
+def starts_in_pause(words: list[dict], pauses: list[tuple[float, float]]) -> list[dict]:
+    """The words whose start is in a pause: there is silence between the start and the sound of the word."""
+    return [w for w in words
+            if any(a - EDGE <= w["start"] < b - EDGE and w["end"] > a + EDGE for a, b in pauses)]
+
+
 async def run(args: argparse.Namespace, out: Path) -> int:
     fixed = [s["text"] for s in json.loads((HERE / "sentences.json").read_text(encoding="utf-8"))["sentences"]]
     texts = [" ".join((fixed * 2)[i:i + 3]) for i in range(len(fixed))]
     env = {**os.environ, "HORUS_OUTPUT_DIR": str(out / "horus")}
     env.pop("HORUS_DATABASE_URL", None)
     files, broken, found = 0, 0, []
+    silent, count = {True: 0, False: 0}, {True: 0, False: 0}  # by the field aligned: the starts in a pause, all words
     params = StdioServerParameters(command=str(Path(args.horus).resolve()), args=["mcp"], env=env)
     async with stdio_client(params, errlog=sys.stderr) as (read, write):
         async with ClientSession(read, write) as session:
@@ -110,8 +122,14 @@ async def run(args: argparse.Namespace, out: Path) -> int:
                     files += 1
                     bad = contract(text, r)
                     broken += bool(bad)
-                    here = places(text, r, pauses_of(Path(r["path"]))) if not bad else []
+                    pauses = pauses_of(Path(r["path"]))
+                    here = places(text, r, pauses) if not bad else []
                     found += here
+                    early = starts_in_pause(r["words"], pauses)
+                    for w in r["words"]:
+                        count[w["aligned"]] += 1
+                    for w in early:
+                        silent[w["aligned"]] += 1
                     aligned = sum(w["aligned"] for w in r["words"])
                     print(f"{voice} text {n + 1}: audio {r['audio_seconds']} s, {len(r['words'])} words, {aligned} aligned, "
                           f"wrong_word_share {r['wrong_word_share']}, call {r['seconds']} s"
@@ -119,7 +137,9 @@ async def run(args: argparse.Namespace, out: Path) -> int:
                           + "".join(f"\n  before {p['next']!r} at {p['start']}: " + (
                               f"pause {p['pause'][0]:.3f} to {p['pause'][1]:.3f}, start error {p['start_error'] * 1000:+.0f} ms, "
                               f"end error {p['end_error'] * 1000:+.0f} ms" + (", CUT IN THE SENTENCE" if p["cut_in_sentence"] else "")
-                              if "pause" in p else "no pause") + ("" if p["aligned"] else " (aligned false)") for p in here))
+                              if "pause" in p else "no pause") + ("" if p["aligned"] else " (aligned false)") for p in here)
+                          + "".join(f"\n  {w['word']!r} starts in a pause: {w['start']} to {w['end']}"
+                                    + ("" if w["aligned"] else " (aligned false)") for w in early))
                     (out / f"{voice}-{n + 1}.json").write_text(json.dumps({"text": text, "result": r, "places": here},
                                                                           ensure_ascii=False, indent=1), encoding="utf-8")
     with_pause = [p for p in found if "pause" in p]
@@ -133,7 +153,9 @@ async def run(args: argparse.Namespace, out: Path) -> int:
 
     cuts = sum(p["cut_in_sentence"] for p in with_pause)
     print(f"word_times: {files} files, {broken} contract failures, {len(found)} places, {len(found) - len(with_pause)} without a pause, "
-          f"{ms('start_error')}, {ms('end_error')}, {cuts} cuts in a sentence")
+          f"{ms('start_error')}, {ms('end_error')}, {cuts} cuts in a sentence, "
+          f"starts in a pause: {silent[False]} of {count[False]} words with aligned false, "
+          f"{silent[True]} of {count[True]} with aligned true")
     return 1 if broken else 0
 
 

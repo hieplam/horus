@@ -1,6 +1,6 @@
 # 0055. `generate_speech` returns the time of each word of the text
 
-- **Status:** Accepted
+- **Status:** Accepted; how the words with `aligned: false` share a time that has a pause is changed by 0059
 - **Date:** 2026-12-09
 - **Deciders:** the owner asked for the field for a caller that builds a video. The agent of the pull request chose the method
 

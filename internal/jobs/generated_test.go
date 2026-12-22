@@ -101,74 +101,94 @@ func separators(r *rand.Rand, p string, style PathStyle) string {
 	return string(b)
 }
 
-// genAbsolute gives an absolute host path of the style: out_path is an
-// absolute path (the check of mcpserver refuses another path).
-func genAbsolute(r *rand.Rand, style PathStyle) string {
-	return separators(r, genRoot(r, style)+genRest(r), style)
+// genBelow gives an absolute host path of the style below the folder dir:
+// dir, a separator and 0 to 5 parts.
+func genBelow(r *rand.Rand, style PathStyle, dir string) string {
+	return separators(r, strings.TrimRight(dir, `/\`)+"/"+genRest(r), style)
 }
 
 var genStyles = []PathStyle{PathWindows, PathMacOS, PathLinux}
 
-// TestGeneratedCleanPath gives the two laws of CleanPath for an absolute
-// path of each style.
+// isDrive tells if the Windows path p starts with a drive letter.
+func isDrive(p string) bool { return len(p) >= 2 && p[1] == ':' }
+
+// respell gives a second spelling of the absolute host path p that names the
+// same file: after a separator a part that changes nothing (one more
+// separator, a "." part, a name and ".."), and on Windows the other
+// separator. The case stays.
+func respell(r *rand.Rand, p string, style PathStyle) string {
+	var b strings.Builder
+	for i := 0; i < len(p); i++ {
+		b.WriteByte(p[i])
+		// The start \\server\share\ of a Windows path is its volume, not a
+		// list of parts: it ends at the 4th separator.
+		volume := style == PathWindows && !isDrive(p) && strings.Count(strings.ReplaceAll(p[:i+1], `\`, "/"), "/") < 4
+		if (p[i] == '/' || style == PathWindows && p[i] == '\\') && !volume {
+			b.WriteString(pick(r, "", "", "/", "./", "zz/../"))
+		}
+	}
+	return separators(r, b.String(), style)
+}
+
+// TestGeneratedCleanPath gives the laws of the clean of a host path, through
+// ToContainer, for each style.
 //
-// Law 1: a clean path is clean. CleanPath of a cleaned path gives the same
-// text, so two calls with one file give one fingerprint.
+// Law 1: a clean path is clean. ToContainer of the host path that ToContainer
+// gave gives the same two paths.
 //
-// Law 2: the spelling does not count. A second spelling of the same path
-// (more separators, a "." part, a name and "..", and on Windows the other
-// separator, and on Windows and macOS the other case) gives the same clean
-// path.
+// Law 2: the spelling does not count. A second spelling of the same path (see
+// respell) gets the same answer: the same two paths, or a refusal for both.
+// On Windows and macOS the case can also differ: the two answers are then the
+// same but for the case.
 //
 // Law 3: a ".." part at the root stays at the root. On Windows the root is
 // the drive or the share \\server\share, so no ".." part leaves the share.
 func TestGeneratedCleanPath(t *testing.T) {
 	generated(t, func(r *rand.Rand) string {
 		style := pick(r, genStyles...)
-		p := genAbsolute(r, style)
-		once, err := CleanPath(p, style)
-		if err != nil {
-			return fmt.Sprintf("CleanPath(%q, %s): %v", p, style, err)
-		}
-		twice, err := CleanPath(once, style)
-		if err != nil || twice != once {
-			return fmt.Sprintf("CleanPath(%q, %s) = %q, and CleanPath of that = %q (%v): a clean path is not clean", p, style, once, twice, err)
-		}
+		s := genPaths(r, style)
+		d := pick(r, s.Dirs...)
+		p := genBelow(r, style, d.Host)
+		c, host, ok := s.ToContainer(p)
+		what := fmt.Sprintf("the shared folders %+v (%s): ToContainer(%q) = %q %q %v", s.Dirs, style, p, c, host, ok)
 
-		// A second spelling: after each separator of p, put a part that
-		// changes nothing.
-		var b strings.Builder
-		for i := 0; i < len(p); i++ {
-			b.WriteByte(p[i])
-			// The start \\server\share\ of a Windows path is its volume, not
-			// a list of parts: it ends at the 4th separator.
-			volume := style == PathWindows && !isDrive(p) && strings.Count(strings.ReplaceAll(p[:i+1], `\`, "/"), "/") < 4
-			if (p[i] == '/' || style == PathWindows && p[i] == '\\') && !volume {
-				b.WriteString(pick(r, "", "", "/", "./", "zz/../"))
+		if ok {
+			if c2, host2, ok := s.ToContainer(host); !ok || c2 != c || host2 != host {
+				return fmt.Sprintf("%s\nToContainer(%q) = %q %q %v: a clean path is not clean", what, host, c2, host2, ok)
 			}
 		}
-		other := b.String()
-		if style != PathLinux && r.Intn(2) == 0 {
+
+		other := respell(r, p, style)
+		same := func(a, b string) bool { return a == b }
+		if s.fold() && r.Intn(2) == 0 {
 			other = pick(r, strings.ToUpper, strings.ToLower)(other)
+			same = strings.EqualFold
 		}
-		other = separators(r, other, style)
-		got, err := CleanPath(other, style)
-		if err != nil || got != once {
-			return fmt.Sprintf("CleanPath(%q, %s) = %q\nCleanPath(%q, %s) = %q (%v)\nthe two spellings name one path", p, style, once, other, style, got, err)
+		c2, host2, ok2 := s.ToContainer(other)
+		if ok2 != ok || !same(c2, c) || !same(host2, host) {
+			return fmt.Sprintf("%s\nToContainer(%q) = %q %q %v\nthe two spellings name one path", what, other, c2, host2, ok2)
 		}
 
-		root, rest := genRoot(r, style), genName(r)
-		in, _ := CleanPath(separators(r, root+rest, style), style)
+		// genPaths starts each host folder with a root of genRoot: the drive
+		// (3 bytes), the share or "/".
+		slash := strings.ReplaceAll(d.Host, `\`, "/")
+		root := slash[:1]
+		switch {
+		case style == PathWindows && isDrive(slash):
+			root = slash[:3]
+		case style == PathWindows:
+			parts := strings.SplitN(slash, "/", 5) // "", "", server, share, rest
+			root = strings.Join(parts[:4], "/") + "/"
+		}
+		rest := strings.TrimRight(slash[len(root):], "/") + "/" + genName(r)
+		in, inHost, ok := s.ToContainer(separators(r, root+rest, style))
 		up := separators(r, root+pick(r, "../", "../../", "a/../../")+rest, style)
-		if got, err := CleanPath(up, style); err != nil || got != in {
-			return fmt.Sprintf("CleanPath(%q, %s) = %q (%v), want %q: a \"..\" part at the root %q stays at the root", up, style, got, err, in, root)
+		if got, gotHost, gotOK := s.ToContainer(up); !ok || !gotOK || got != in || gotHost != inHost {
+			return fmt.Sprintf("the shared folders %+v (%s): ToContainer(%q) = %q %q %v, want %q %q: a \"..\" part at the root %q stays at the root", s.Dirs, style, up, got, gotHost, gotOK, in, inHost, root)
 		}
 		return ""
 	})
 }
-
-// isDrive tells if the Windows path p starts with a drive letter.
-func isDrive(p string) bool { return len(p) >= 2 && p[1] == ':' }
 
 // genPaths gives 1 to 3 shared folders of the style. No host folder is in
 // another one, and each container folder is its own folder.
@@ -190,8 +210,8 @@ func genPaths(r *rand.Rand, style PathStyle) Paths {
 // TestGeneratedPathsRoundTrip gives the laws of ToContainer and ToHost for a
 // host path in a shared folder, in each style.
 //
-// Law 1: the container path stays in the container folder of the shared
-// folder. A ".." part in the host path never leaves that folder.
+// Law 1: the container path is the container folder of the shared folder,
+// then the names after the shared folder, in the case that the caller wrote.
 //
 // Law 2: there and back. ToHost of the container path gives the host path
 // that ToContainer cleaned. On Windows and macOS the case of the shared
@@ -201,16 +221,18 @@ func genPaths(r *rand.Rand, style PathStyle) Paths {
 // Law 3: the host path of ToHost goes to the same container path again.
 //
 // Law 4: a host path has the form of the host. A host path of a Windows PC
-// has "\" between its parts and no "/".
+// has "\" between its parts and no "/", and its drive letter is a capital.
 func TestGeneratedPathsRoundTrip(t *testing.T) {
 	generated(t, func(r *rand.Rand) string {
 		style := pick(r, genStyles...)
 		s := genPaths(r, style)
 		d := pick(r, s.Dirs...)
-		p := strings.TrimRight(d.Host, `/\`) + "/" + genName(r)
+		folder, name := strings.TrimRight(d.Host, `/\`), genName(r)
 		if s.fold() && r.Intn(2) == 0 {
-			p = pick(r, strings.ToUpper, strings.ToLower)(p)
+			write := pick(r, strings.ToUpper, strings.ToLower)
+			folder, name = write(folder), write(name)
 		}
+		p := folder + "/" + name
 		p = separators(r, p, style)
 		what := fmt.Sprintf("the shared folders %+v (%s), the host path %q", s.Dirs, style, p)
 
@@ -218,8 +240,8 @@ func TestGeneratedPathsRoundTrip(t *testing.T) {
 		if !ok {
 			return what + ": ToContainer says that the path is not in a shared folder"
 		}
-		if !strings.HasPrefix(c, d.Container+"/") {
-			return fmt.Sprintf("%s: the container path %q is not in %q", what, c, d.Container)
+		if want := d.Container + "/" + name; c != want {
+			return fmt.Sprintf("%s: the container path is %q, want %q", what, c, want)
 		}
 		back, ok := s.ToHost(c)
 		if !ok {
@@ -230,6 +252,9 @@ func TestGeneratedPathsRoundTrip(t *testing.T) {
 		}
 		if style == PathWindows && strings.Contains(host+back, "/") {
 			return fmt.Sprintf("%s: the host paths %q and %q of a Windows PC have a \"/\"", what, host, back)
+		}
+		if style == PathWindows && isDrive(host) && host[:1] != strings.ToUpper(host[:1]) {
+			return fmt.Sprintf("%s: the drive letter of the host path %q is not a capital", what, host)
 		}
 		c2, _, ok := s.ToContainer(back)
 		if !ok || c2 != c {
@@ -408,7 +433,6 @@ func genRequest(r *rand.Rand) Request {
 		Subject:       strings.Join(genText(r), " "),
 		DefaultWidth:  1024,
 		DefaultHeight: 768,
-		Overwrite:     r.Intn(2) == 0,
 	}
 	if r.Intn(2) == 0 {
 		seed := pick(r, uint64(0), 1, 42, 1<<53+1, 1<<64-1)
@@ -422,10 +446,6 @@ func genRequest(r *rand.Rand) Request {
 		h := pick(r, int64(512), 768, 2048)
 		q.Height = &h
 	}
-	if r.Intn(2) == 0 {
-		q.PathStyle = pick(r, genStyles...)
-		q.OutPath = genAbsolute(r, q.PathStyle)
-	}
 	if r.Intn(3) == 0 {
 		q.CallerKey = pick(r, "k", "key-2")
 	}
@@ -433,26 +453,29 @@ func genRequest(r *rand.Rand) Request {
 }
 
 // TestGeneratedRecipe gives the laws of Recipe for a request of
-// generate_image.
+// generate_image. TestIdempotencyKeyKeepsTheContract proves the key of a
+// request with an idempotency_key: it starts with "k1:", it does not change
+// with the other arguments, and another key of the caller gives another one.
+// These laws do not say that again.
 //
 // Law 1: the same request in another spelling gives the same fingerprint
 // and the same key. Another spelling: more white space between the words of
-// the subject, the default size as numbers, and another spelling of
-// out_path.
+// the subject, and the default size as numbers.
 //
 // Law 2: a request with one argument that differs gives another
 // fingerprint. So horus never gives the image of one request to a call with
 // another request.
 //
-// Law 3: the key. With an idempotency_key of the caller, the key starts
-// with "k1:" and does not change with the other arguments. Else, with a
-// seed, the key is "f1:" and the fingerprint. Else the request has no key.
+// Law 3: the idempotency_key of the caller is not a part of the fingerprint.
+//
+// Law 4: with no idempotency_key, the key of a request with a seed is "f1:"
+// and the fingerprint, and a request with no seed has no key.
 func TestGeneratedRecipe(t *testing.T) {
 	generated(t, func(r *rand.Rand) string {
 		q := genRequest(r)
 		f, err := Recipe(q)
 		if err != nil {
-			return fmt.Sprintf("Recipe(%s): %v", show(q), err)
+			return fmt.Sprintf("Recipe(%s): %v", showRecipe(q), err)
 		}
 
 		// Law 1.
@@ -464,21 +487,15 @@ func TestGeneratedRecipe(t *testing.T) {
 		if q.Height == nil && r.Intn(2) == 0 {
 			same.Height = &same.DefaultHeight
 		}
-		if q.OutPath != "" {
-			same.OutPath = separators(r, strings.ReplaceAll(q.OutPath, `\`, "/"), q.PathStyle)
-			if q.PathStyle != PathLinux && r.Intn(2) == 0 {
-				same.OutPath = strings.ToUpper(same.OutPath)
-			}
-		}
 		g, err := Recipe(same)
 		if err != nil || g != f {
-			return fmt.Sprintf("one request in two spellings gives two results:\n%s\n-> %+v\n%s\n-> %+v (%v)", show(q), f, show(same), g, err)
+			return fmt.Sprintf("one request in two spellings gives two results:\n%s\n-> %+v\n%s\n-> %+v (%v)", showRecipe(q), f, showRecipe(same), g, err)
 		}
 
 		// Law 2.
 		other := q
 		var changed string
-		switch r.Intn(8) {
+		switch r.Intn(6) {
 		case 0:
 			changed, other.Workflow = "workflow", q.Workflow+"-2"
 		case 1:
@@ -500,51 +517,41 @@ func TestGeneratedRecipe(t *testing.T) {
 			changed = "height"
 			h := 640 + int64(r.Intn(100))
 			other.Height = &h
-		case 6:
-			changed, other.Overwrite = "overwrite", !q.Overwrite
-		case 7:
-			changed = "out_path (one more name)"
-			if q.OutPath == "" {
-				other.PathStyle = pick(r, genStyles...)
-				other.OutPath = genRoot(r, other.PathStyle) + "o.png"
-			} else {
-				other.OutPath = q.OutPath + "/more"
-			}
 		}
 		h, err := Recipe(other)
 		if err != nil {
-			return fmt.Sprintf("Recipe(%s): %v", show(other), err)
+			return fmt.Sprintf("Recipe(%s): %v", showRecipe(other), err)
 		}
 		if h.Hash == f.Hash || h.Text == f.Text {
-			return fmt.Sprintf("two requests that differ in %s give one fingerprint %s:\n%s\n%s", changed, f.Text, show(q), show(other))
+			return fmt.Sprintf("two requests that differ in %s give one fingerprint %s:\n%s\n%s", changed, f.Text, showRecipe(q), showRecipe(other))
 		}
 
 		// Law 3.
+		keyed := q
+		keyed.CallerKey += "x"
+		if k, err := Recipe(keyed); err != nil || k.Hash != f.Hash || k.Text != f.Text {
+			return fmt.Sprintf("another idempotency_key changes the fingerprint %s to %s (%v):\n%s\n%s", f.Text, k.Text, err, showRecipe(q), showRecipe(keyed))
+		}
+
+		// Law 4.
 		switch {
 		case q.CallerKey != "":
-			if !strings.HasPrefix(f.Key, "k1:") || h.Key != f.Key {
-				return fmt.Sprintf("the caller gave the key %q: want one key that starts with k1: for both requests, got %q and %q\n%s\n%s", q.CallerKey, f.Key, h.Key, show(q), show(other))
-			}
-			keyed := q
-			keyed.CallerKey += "x"
-			if k, _ := Recipe(keyed); k.Key == f.Key || k.Hash != f.Hash {
-				return fmt.Sprintf("another key of the caller: want another key and the same fingerprint, got the key %q (before %q)\n%s", k.Key, f.Key, show(q))
-			}
 		case q.Seed != nil:
 			if f.Key != "f1:"+f.Hash {
-				return fmt.Sprintf("a request with a seed and no key of the caller: want the key f1: and the fingerprint, got %q\n%s", f.Key, show(q))
+				return fmt.Sprintf("a request with a seed and no key of the caller: want the key f1: and the fingerprint, got %q\n%s", f.Key, showRecipe(q))
 			}
 		default:
 			if f.Key != "" {
-				return fmt.Sprintf("a request with no seed and no key of the caller asks for a new image: want no key, got %q\n%s", f.Key, show(q))
+				return fmt.Sprintf("a request with no seed and no key of the caller asks for a new image: want no key, got %q\n%s", f.Key, showRecipe(q))
 			}
 		}
 		return ""
 	})
 }
 
-// show prints a request with the values of its pointers.
-func show(q Request) string {
+// showRecipe prints a request with its workflow revision and the values of
+// its pointers.
+func showRecipe(q Request) string {
 	num := func(p *int64) string {
 		if p == nil {
 			return "none"
@@ -555,6 +562,6 @@ func show(q Request) string {
 	if q.Seed != nil {
 		seed = strconv.FormatUint(*q.Seed, 10)
 	}
-	return fmt.Sprintf("{workflow %q rev %q subject %q seed %s width %s height %s out_path %q (%s) overwrite %v key %q}",
-		q.Workflow, q.WorkflowRev, q.Subject, seed, num(q.Width), num(q.Height), q.OutPath, q.PathStyle, q.Overwrite, q.CallerKey)
+	return fmt.Sprintf("{workflow %q rev %q subject %q seed %s width %s height %s key %q}",
+		q.Workflow, q.WorkflowRev, q.Subject, seed, num(q.Width), num(q.Height), q.CallerKey)
 }

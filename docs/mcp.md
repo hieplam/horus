@@ -425,8 +425,11 @@ for a right file and for a wrong file.
 - `aligned` is `true` when the transcript has the word at that place. The
   times are then those that the speech recognition model gave. `aligned` is
   `false` when the transcript has another word or no word there. horus then
-  calculates the times from the heard words around the place. The entry stays
-  in the list.
+  calculates the times from the heard words around the place and from the
+  pauses of the file: the word starts and ends in sound, not in a pause of
+  0.12 s or longer. A word with no sound at its place has `start` equal to
+  `end`. The entry stays in the list
+  ([ADR 0059](adr/0059-a-pause-is-between-two-words-of-the-text.md)).
 - `word_times` of `describe_workflow` gives the measured error of the times.
 
 `started_worker` is `true` when the call had to start the speech worker first:

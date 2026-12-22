@@ -86,7 +86,8 @@ record. You do not need to remember it:
 | [0052](0052-only-the-owner-changes-a-ratified-goal.md) | Only the owner changes a ratified goal, and the last pull request starts with a result table | Accepted |
 | [0053](0053-a-session-starts-when-a-dependency-is-down.md) | Start a session when a dependency is down, and refuse only the calls that need it | Accepted |
 | [0054](0054-the-caller-gives-no-file-path-and-downloads-the-file.md) | The caller gives no file path, and downloads the file from `download_url` | Accepted |
-| [0055](0055-generate-speech-returns-the-time-of-each-word-of-the-text.md) | `generate_speech` returns the time of each word of the text | Accepted |
+| [0055](0055-generate-speech-returns-the-time-of-each-word-of-the-text.md) | `generate_speech` returns the time of each word of the text | Accepted; how the words with `aligned: false` share a time that has a pause is changed by 0059 |
 | [0056](0056-a-script-calls-a-tool-through-a-command-that-is-an-mcp-client.md) | A script calls a horus tool through a command that is an MCP client | Accepted |
 | [0057](0057-linux-uses-comfy-cli-with-the-flag-of-the-gpu.md) | On Linux, install ComfyUI with comfy-cli and the flag of the GPU | Accepted |
 | [0058](0058-one-check-command-with-a-fast-tier-and-a-journey-tier.md) | One check command with a fast tier and a journey tier, and a skip fails the journey tier | Accepted |
+| [0059](0059-a-pause-is-between-two-words-of-the-text.md) | A pause is between two words of the text, at a sentence end when there is one | Accepted |

@@ -59,7 +59,8 @@ start of the audio file. A `[tag]` has no entry. The speech recognition model
 gives the times of the words of the transcript, and horus gives each word of
 the text the times of the heard word at its place. An entry with
 `aligned: false` is a word that the transcript does not have at its place:
-horus calculates its times from the heard words around it. To cut the audio
+horus calculates its times from the heard words around it and from the pauses
+of the file, so it starts and ends in sound. To cut the audio
 between two sentences, cut at the `start` of the first word of the next
 sentence. `word_times` of `describe_workflow` gives these rules and the
 measured error.
@@ -162,19 +163,21 @@ AMD Ryzen 7 4800H, CPU only, Windows 11. The details are in the section
 | Memory at the peak, a text of 3,999 characters | 5,255 MB |
 | Share of wrong words, 240 files of the 5 test sentences | 0 in 133 files, 0.294 at worst. The limit of the real run is 0.344. |
 
-The error of `words`, measured on 2026-12-09 with
-[`tests/speech/word_times.py`](../../tests/speech/word_times.py) on the same
-PC: 20 files of 3 sentences in 4 voices (1,044 words). The measured places are
-the 52 places where one sentence ends and the next sentence starts. The
-reference of a place is the pause that ffmpeg finds there.
+The error of `words`, measured on 2026-12-22 with
+[`tests/speech/word_times.py`](../../tests/speech/word_times.py) on another
+PC (AMD Ryzen 7 9700X, CPU only, Linux): 20 files of 3 sentences in 4 voices
+(1,044 words). The measured places are the 52 places where one sentence ends
+and the next sentence starts. The reference of a place is the pause that ffmpeg
+finds there. 2 of the 52 places have no pause, so they have no error.
 
 | Fact | Value |
 |---|---|
-| Start of the first word of a sentence, against the end of the pause before it | median 4 ms, 9 of 10 places within 234 ms, worst 511 ms |
-| End of the last word of a sentence, against the start of the pause after it | median 62 ms, 9 of 10 places within 211 ms, worst 1,057 ms |
-| Starts that are before the end of the sentence before | 0 of 52 |
-| Words with `aligned: true` | 924 of 1,044 (0.885) |
-| Time of one call, 3 sentences (11 to 14 s of audio) | 25 to 36 s |
+| Start of the first word of a sentence, against the end of the pause before it | median 6 ms, 9 of 10 places within 189 ms, worst 1,121 ms |
+| End of the last word of a sentence, against the start of the pause after it | median 50 ms, 9 of 10 places within 108 ms, worst 213 ms |
+| Starts that are before the end of the sentence before | 0 of 50 |
+| Words that start in a pause | 0 of 1,044 |
+| Words with `aligned: true` | 898 of 1,044 (0.86) |
+| Time of one call, 3 sentences (7 to 17 s of audio) | 3 to 7 s |
 
 The largest errors are at a `[tag]`: the sound of the tag is between the
 pause and the word. No reference exists for a word in the middle of a

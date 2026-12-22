@@ -2,7 +2,9 @@ package speak
 
 import (
 	"math"
+	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -39,11 +41,12 @@ type Word struct {
 //
 // A word that the transcript has at the same place gets the times of its
 // heard word. The other words of the text share the time of the heard words
-// at their place, by their count of letters. With no heard word there, they
-// share the time between the words around them.
+// at their place, or the time between the words around them when no heard word
+// is there. They share only the sound of that time (the function place), so
+// such a word starts and ends in sound.
 func WordTimes(text string, heard []Heard, pauses []Pause, audioSeconds float64) []Word {
 	limit := math.Floor(audioSeconds*1000+1e-6) / 1000
-	spelled := spellings(text)
+	spelled, ends := spellings(text)
 	out := make([]Word, len(spelled))
 	if len(out) == 0 {
 		return out
@@ -76,7 +79,7 @@ func WordTimes(text string, heard []Heard, pauses []Pause, audioSeconds float64)
 		if between := toks[first:last]; len(between) > 0 {
 			from, to = between[0].Start, between[len(between)-1].End
 		}
-		share(out[i:end], spelled[i:end], from, math.Max(from, to))
+		place(out[i:end], spelled[i:end], ends[i:end], from, math.Max(from, to), pauses)
 		i = end
 	}
 	last := 0.0
@@ -90,19 +93,113 @@ func WordTimes(text string, heard []Heard, pauses []Pause, audioSeconds float64)
 }
 
 // spellings gives the words of a text as the text writes them: the words of
-// the function words before the lower case.
-func spellings(text string) []string {
-	return strings.FieldsFunc(normal(text), notInWord)
+// the function words before the lower case. ends tells for each word if a
+// sentence ends after it: a sentence mark and then white space, or the end of
+// the text. The point in "3.5" ends no sentence.
+func spellings(text string) (spelled []string, ends []bool) {
+	rest := strings.TrimLeftFunc(normal(text), notInWord)
+	for rest != "" {
+		word := rest
+		if i := strings.IndexFunc(rest, notInWord); i >= 0 {
+			word = rest[:i]
+		}
+		rest = rest[len(word):]
+		next := strings.TrimLeftFunc(rest, notInWord)
+		gap := rest[:len(rest)-len(next)]
+		spelled = append(spelled, word)
+		ends = append(ends, next == "" || strings.ContainsAny(gap, ".!?…") && strings.ContainsFunc(gap, unicode.IsSpace))
+		rest = next
+	}
+	return spelled, ends
+}
+
+// place gives the words the sound of the time from to to: the time without its
+// pauses (ADR 0059). A pause is between two words, so the longest pause of the
+// time divides the words in two parts, and each part has its own side of the
+// pause. The pause is where a sentence ends (ends), else between any two
+// words. When more than one place is possible, it is the place that is
+// nearest to the pause by the count of letters. One word cannot be divided:
+// it is in its longer part, as in outOfPauses. Words with only silence have
+// no time: they are at the start of the silence when a sentence ends after
+// them, else at its end.
+func place(out []Word, spelled []string, ends []bool, from, to float64, pauses []Pause) {
+	var longest Pause
+	for _, p := range pauses {
+		p = Pause{math.Max(p.Start, from), math.Min(p.End, to)}
+		if p.End-p.Start > longest.End-longest.Start {
+			longest = p
+		}
+	}
+	if longest == (Pause{}) {
+		share(out, spelled, from, to)
+		return
+	}
+	before, after := sound(from, longest.Start, pauses), sound(longest.End, to, pauses)
+	k := 0 // the count of the words before the pause
+	switch {
+	case longest.Start <= from && longest.End >= to:
+		for i := range ends {
+			if ends[i] {
+				k = i + 1
+			}
+		}
+	case longest.Start <= from:
+	case longest.End >= to:
+		k = len(out)
+	case len(out) == 1:
+		if before > after {
+			k = 1
+		}
+	default:
+		k = split(spelled, ends, before/(before+after))
+	}
+	if k > 0 {
+		place(out[:k], spelled[:k], ends[:k], from, longest.Start, pauses)
+	}
+	if k < len(out) {
+		place(out[k:], spelled[k:], ends[k:], longest.End, to, pauses)
+	}
+}
+
+// sound gives the seconds of the time from to to that are in no pause.
+func sound(from, to float64, pauses []Pause) float64 {
+	s := to - from
+	for _, p := range pauses {
+		s -= math.Max(0, math.Min(p.End, to)-math.Max(p.Start, from))
+	}
+	return s
+}
+
+// split gives the count of the words, from 1 to all but one, that are before
+// a pause at the part at (0 to 1) of the sound of the words.
+func split(spelled []string, ends []bool, at float64) int {
+	total := letters(spelled)
+	best, k := math.Inf(1), 1
+	sentence := slices.Contains(ends[:len(ends)-1], true)
+	for i := 1; i < len(spelled); i++ {
+		if sentence && !ends[i-1] {
+			continue
+		}
+		if d := math.Abs(float64(letters(spelled[:i]))/float64(total) - at); d < best {
+			best, k = d, i
+		}
+	}
+	return k
+}
+
+// letters counts the letters and digits of words.
+func letters(spelled []string) int {
+	n := 0
+	for _, w := range spelled {
+		n += utf8.RuneCountInString(w)
+	}
+	return n
 }
 
 // share gives the words the time from to to, each word a part by its count of
 // letters.
 func share(out []Word, spelled []string, from, to float64) {
-	total := 0
-	for _, w := range spelled {
-		total += utf8.RuneCountInString(w)
-	}
-	done := 0
+	total, done := letters(spelled), 0
 	for i, w := range spelled {
 		start := from + (to-from)*float64(done)/float64(total)
 		done += utf8.RuneCountInString(w)

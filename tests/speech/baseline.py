@@ -50,7 +50,7 @@ def tool(name: str) -> str:
 
 def lufs(path: Path) -> float | None:
     """The integrated loudness of an audio file, or None when ffmpeg cannot measure it."""
-    r = subprocess.run([tool("ffmpeg"), "-nostats", "-i", str(path), "-af", "ebur128=framelog=quiet", "-f", "null", "-"],
+    r = subprocess.run([tool("ffmpeg"), "-nostats", "-i", str(path), "-af", "ebur128=framelog=verbose", "-f", "null", "-"],
                        capture_output=True, text=True, encoding="utf-8", errors="replace")
     hits = re.findall(r"I:\s+(-?[\d.]+) LUFS", r.stderr)
     return float(hits[-1]) if hits else None
@@ -128,7 +128,7 @@ def peak_memory_mb() -> float:
 
 
 def load_vieneu(models: Path):
-    """Load VieNeu from the local folders. The class of vieneu 3.8.4 passes `onnx_dir` to its engine but not
+    """Load VieNeu from the local folders. The class of vieneu 3.8.7 passes `onnx_dir` to its engine but not
     `codec_dir`, so this adds `codec_dir` to the call of the engine."""
     from vieneu import Vieneu
     from vieneu._v3_turbo_engine import onnx_runtime_lite

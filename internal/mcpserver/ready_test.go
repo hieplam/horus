@@ -145,3 +145,26 @@ func TestNotReadyGate(t *testing.T) {
 		t.Errorf("a call after ComfyUI is up again: %v, %d runs", env, len(images.requests()))
 	}
 }
+
+// TestNotReadyNextStep: the next_step of NOT_READY names the action for each
+// dependency that is down (ADR 0053).
+func TestNotReadyNextStep(t *testing.T) {
+	for _, c := range []struct {
+		down []string
+		want []string
+	}{
+		{[]string{jobdata.DependencyComfyUI}, []string{"horus start-comfyui"}},
+		{[]string{jobdata.DependencyDB, jobdata.DependencyWorker}, []string{"docker compose up -d --wait", "horus-db and horus-worker"}},
+		{[]string{jobdata.DependencyDB, jobdata.DependencyComfyUI}, []string{"horus start-comfyui", "docker compose up -d --wait"}},
+	} {
+		got := notReadyNextStep(c.down)
+		for _, w := range c.want {
+			if !strings.Contains(got, w) {
+				t.Errorf("down %v: next_step %q has no %q", c.down, got, w)
+			}
+		}
+		if len(c.down) == 1 && strings.Contains(got, "docker compose") {
+			t.Errorf("down %v: next_step %q names a container", c.down, got)
+		}
+	}
+}

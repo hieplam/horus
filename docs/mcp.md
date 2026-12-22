@@ -100,8 +100,8 @@ On a machine without ComfyUI, `install_workflow` first runs the plan of
 `horus setup` (the spec
 [`2026-11-15-release-install.md`](specs/2026-11-15-release-install.md),
 "Setup through MCP"). The plan can have a system package step (7-Zip with
-`winget` on Windows, Python 3.12 with `brew` on macOS), a comfy-cli step
-(macOS), a ComfyUI step and the model files. The tool asks two consents, in
+`winget` on Windows, Python 3.12 with `brew` on macOS and with `uv` on Linux), a comfy-cli step
+(macOS and Linux), a ComfyUI step and the model files. The tool asks two consents, in
 this order, and changes nothing before both:
 
 ```mermaid
@@ -135,9 +135,9 @@ A speech workflow needs no ComfyUI, so its plan has no ComfyUI step (the spec
 [`2026-11-20-text-to-speech.md`](specs/2026-11-20-text-to-speech.md),
 "Install and uninstall"). Its steps, in order:
 
-1. A package step for Python 3.12, only when the speech venv must be made and no Python 3.12 is found (`winget` on Windows, `brew` on macOS).
+1. A package step for Python 3.12, only when the speech venv must be made and no Python 3.12 is found (`winget` on Windows, `brew` on macOS, `uv` on Linux).
 2. A package step for FFmpeg, only when `ffmpeg` or `ffprobe` is not on the PATH.
-3. The `speech-venv` step: Python 3.12 makes the speech venv in the speech folder, then pip installs the pinned packages `vieneu==3.8.4` and `faster-whisper==1.2.1`.
+3. The `speech-venv` step: Python 3.12 makes the speech venv in the speech folder, then pip installs the pinned packages `vieneu==3.8.7` and `faster-whisper==1.2.1`.
 4. A `file` step for each missing model file: it goes to `<speech folder>/models/<folder>/<file>`.
 
 The same two consents come first, and the tool changes nothing before both:
@@ -165,7 +165,7 @@ sequenceDiagram
   P->>M: install FFmpeg (only when ffmpeg or ffprobe is missing)
   Note over P: P puts the folder of FFmpeg first on the PATH of horus mcp.
   P->>V: Python 3.12 -m venv, then write horus-install.json
-  P->>V: pip install vieneu==3.8.4 faster-whisper==1.2.1
+  P->>V: pip install vieneu==3.8.7 faster-whisper==1.2.1
   P->>V: write horus-install.json again, with the packages
   P->>H: download each missing model file into the speech folder
   P->>P: check each part: the speech venv, ffmpeg, ffprobe, each model file
@@ -199,7 +199,7 @@ sequenceDiagram
   S->>G: make one image
   G->>C: ask GET /system_stats: are you running?
   opt ComfyUI does not answer and HORUS_AUTOSTART is not 0
-    G->>B: start ComfyUI (Windows and macOS)
+    G->>B: start ComfyUI
     B->>C: start the process and wait until it answers
   end
   G->>C: ask GET /object_info: do you list the model files of this workflow?
@@ -256,7 +256,7 @@ sequenceDiagram
   participant F as Output folder
   A->>S: call generate_speech with a text and a voice
   S->>K: make one speech file
-  K->>K: check the text, the [tag] markers, the voice and out_path against manifest.json
+  K->>K: check the text, the [tag] markers and the voice against manifest.json
   K->>D: are the Python of the speech venv, ffmpeg, ffprobe and each model file there?
   alt a part is missing
     K-->>S: WORKFLOW_NOT_INSTALLED, details.missing names the parts
@@ -267,7 +267,7 @@ sequenceDiagram
       W->>D: load the speech model and the speech recognition model one time
       W-->>K: the first line: ready
     end
-    K->>W: one JSON line: speak the text with the voice into out_path
+    K->>W: one JSON line: speak the text with the voice into the path of the plan
     S-->>A: send a progress message every 10 s
     W->>F: write the audio file at -18 LUFS (ffmpeg)
     W->>W: read the file back with the speech recognition model: the transcript
@@ -324,11 +324,11 @@ it starts ComfyUI, and `horus stop-comfyui` reads it.
 | Tool | Does | Changes the PC |
 |---|---|---|
 | `list_workflows` | Lists the workflows: name, `kind` (`image` or `speech`), summary, `good_for`, `not_good_for`, default size, measured time, `install_state`. | No |
-| `describe_workflow(workflow)` | One workflow in full, with its `kind`. An image workflow shows size limits and how to write the subject (rules and examples). A speech workflow shows `text` (limits), `voices`, `default_voice`, `tags` and `formats`, and no graph. Both show the license and the state of each model file. | No |
+| `describe_workflow(workflow)` | One workflow in full, with its `kind`. An image workflow shows size limits and how to write the subject (rules and examples). A speech workflow shows `text` (limits), `voices`, `voice_details` (the gender, the accent, the style and the measured pitch of each voice), `default_voice`, `tags`, `formats` and `word_times` (the measured error of the field `words` of `generate_speech`), and no graph. Both show the license and the state of each model file. | No |
 | `install_workflow(workflow, accept_license=false, accept_setup=false)` | Downloads and verifies the model files. Without `accept_license=true` it returns `LICENSE_CONFIRMATION_REQUIRED` with the license, the size and the steps of the plan (`details.steps`: one step for each model file to download, with its folder). When the machine needs a setup step (ComfyUI for an image workflow; Python 3.12, FFmpeg or the speech venv for a speech workflow), it first runs the setup plan: without `accept_setup=true` it returns `SETUP_CONFIRMATION_REQUIRED` with the steps. In the stack, the plan holds only model files: in `HORUS_MODELS_DIR` for an image workflow, in the speech models folder for a speech workflow ([the model files in the stack](#the-model-files-in-the-stack)). | Yes: downloads GB, installs ComfyUI, a venv and a system package |
 | `uninstall_workflow(workflow, confirm=false, remove_shared=false)` | Deletes the model files of an image workflow or a speech workflow. Without `confirm=true` it returns `CONFIRMATION_REQUIRED` with the plan. A file that another workflow of the same kind lists is kept unless `remove_shared=true`. In the stack, it deletes only model files: in `HORUS_MODELS_DIR` for an image workflow, in the speech models folder for a speech workflow. | Yes: deletes files |
-| `generate_image(workflow, subject, out_path?, seed?, width?, height?, overwrite=false, idempotency_key?)` | Makes one PNG and waits until it is on disk. Returns the absolute path, the seed, `job_id`, `backend_job_id`, `queue_seconds` and `download_url`. | Writes one PNG |
-| `generate_speech(workflow, text, voice?, out_path?, overwrite=false)` | Makes one audio file and waits until it is on disk. Returns the absolute path, the transcript, `job_id` in the stack, and `download_url`. | Writes one audio file |
+| `generate_image(workflow, subject, seed?, width?, height?, idempotency_key?)` | Makes one PNG and waits until it is on disk. horus writes it into its output folder: the caller gives no file path ([ADR 0054](adr/0054-the-caller-gives-no-file-path-and-downloads-the-file.md)). Returns the absolute path, the seed, `job_id`, `backend_job_id`, `queue_seconds` and `download_url`. | Writes one PNG |
+| `generate_speech(workflow, text, voice?)` | Makes one audio file and waits until it is on disk. horus writes it into its output folder. Returns the absolute path, the transcript, `job_id` in the stack, and `download_url`. | Writes one audio file |
 
 The install state (`install_state`: `installed`, `partially_installed` or `not_installed`) counts the parts that the workflow needs. An image workflow has its model files in the model folders of ComfyUI. A speech workflow has its parts in the speech folder (ADR 0032): the speech venv, each model file of `models.json` at `<speech folder>/models/<folder>/<file>` with its size, and the programs `ffmpeg` and `ffprobe` on the PATH. `install_state` is `installed` only when `generate_speech` finds each part. `describe_workflow` shows each model file as `present`, `missing` or `wrong_size`.
 
@@ -340,11 +340,14 @@ composition and design system. A workflow never adds a style. The server
 refuses a `manifest.json` that has `theme` or `caption`, and
 `tests/mcp_contract.py` checks that the caption equals the subject.
 
-`out_path` must be absolute and end with `.png`. Without it, the PNG goes to
-`HORUS_OUTPUT_DIR` (default `.scratch/outputs/<workflow>/` in this repo, or
-`<user folder>/outputs/<workflow>/` without a repo). The
-server never replaces a file unless `overwrite=true`. In the stack, `out_path`
-must be in a shared folder: see [`generate_image` in the stack](#generate_image-in-the-stack).
+The caller gives no file path. horus writes the PNG into `HORUS_OUTPUT_DIR`
+(default `.scratch/outputs/<workflow>/` in this repo, or
+`<user folder>/outputs/<workflow>/` without a repo). A name that is taken gets
+a random part, so no call replaces a file. A call with `out_path` or
+`overwrite` gets `INVALID_ARGUMENT` that names the argument
+([ADR 0054](adr/0054-the-caller-gives-no-file-path-and-downloads-the-file.md)).
+In the stack, the file goes to the first shared folder: see
+[`generate_image` in the stack](#generate_image-in-the-stack).
 
 The result of `generate_image` has `workflow`, `path`, `bytes`, `width`,
 `height`, `seed`, `seconds`, `backend_seconds`, `started_backend`, `job_id`,
@@ -355,14 +358,16 @@ ComfyUI. On this machine without the stack, `job_id` is that id too, and
 optional key of the request: in the stack, horus keeps it with the job. Each
 call makes a new image, also with the same key.
 
-`path` is a path of the machine of horus. `download_url` is the URL of the PNG
-for a call over HTTP: `http://<Host header of the call>/files/<job_id>`, on the
-main listener and on [the LAN listener](#the-lan-listener). Over stdio and on
-this machine without the stack, `download_url` is `null`, and `path` is on the
-machine of the agent. An agent whose machine does not have `path` (an agent on
-another device) sends `GET download_url` with the header
-`Authorization: Bearer <HORUS_API_TOKEN>`, and writes the answer to a file of
-its own disk ([the download route](#the-download-route)).
+`path` is a path of the machine of horus. In the stack, `download_url` is the
+URL of the PNG. Over HTTP it is `http://<Host header of the call>/files/<job_id>`,
+on the main listener and on [the LAN listener](#the-lan-listener). Over stdio it
+is `http://127.0.0.1:<HORUS_API_PORT>/files/<job_id>`: the stdio session runs in
+the container of `horus api`, and the stack publishes that port on 127.0.0.1 of
+the PC. On the direct path (this machine without the stack), `download_url` is
+`null`, and `path` is on the disk of the agent. An agent whose machine does not
+have `path` (an agent on another device) sends `GET download_url` with the header
+`Authorization: Bearer <HORUS_API_TOKEN>`, and writes the answer to a file of its
+own disk ([the download route](#the-download-route)).
 
 ### `generate_speech`
 
@@ -373,19 +378,17 @@ Python, ffmpeg or the loudness ([ADR 0023](adr/0023-a-workflow-has-a-kind-and-ea
 |---|---|
 | `workflow` | A workflow of the kind `speech` from `list_workflows`. |
 | `text` | The text to speak. horus sends it to the speech worker as written: it adds no words and removes no words. Its length must be in `text.min_chars` to `text.max_chars` of `describe_workflow`. A `[tag]` in the text must be one of `tags` of `describe_workflow`, because the speech model reads any other `[tag]` aloud. |
-| `voice` | A name from `voices` of `describe_workflow`. Default: `default_voice`. |
-| `out_path` | An absolute path that ends with `.wav` or `.mp3`. The end gives the format. Default: a new `.wav` file in `HORUS_OUTPUT_DIR/<workflow>/`. In the stack, a host path in a shared folder ([`generate_speech` in the stack](#generate_speech-in-the-stack)). |
-| `overwrite` | Replace `out_path` when it exists. Default: `false`. |
+| `voice` | A name from `voices` of `describe_workflow`. Default: `default_voice`. `voice_details` of `describe_workflow` gives the gender, the accent, the style and the measured pitch of each voice. |
 
 The result has `workflow`, `voice`, `path`, `bytes`, `format`, `audio_seconds`,
-`transcript`, `wrong_word_share`, `seconds`, `started_worker`, `job_id` and `download_url`. `job_id`
+`transcript`, `wrong_word_share`, `words`, `seconds`, `started_worker`, `job_id` and `download_url`. `job_id`
 is the horus job id of the speech job in the stack. On this machine without
 the stack, `job_id` is `null`. `download_url` is the URL of the audio file for
 a call over HTTP, as for a PNG: `http://<Host header of the call>/files/<job_id>`.
-Over stdio and on this machine without the stack, it is `null`, and `path` is
-on the machine of the agent. An agent on another device sends `GET download_url`
-with the header `Authorization: Bearer <HORUS_API_TOKEN>`
-([the download route](#the-download-route)). `.wav` is 48 kHz, 16-bit, mono.
+In the stack, over stdio it is `http://127.0.0.1:<HORUS_API_PORT>/files/<job_id>`,
+as for a PNG. On the direct path it is `null`, and `path` is on the disk of the
+agent. An agent on another device sends `GET download_url` with the header
+`Authorization: Bearer <HORUS_API_TOKEN>` ([the download route](#the-download-route)). `.wav` is 48 kHz, 16-bit, mono.
 `.mp3` is 44.1 kHz, 128 kbps, mono. The loudness of each file is -18 LUFS
 (Loudness Units relative to Full Scale), and the caller cannot change it.
 
@@ -402,6 +405,30 @@ right: the speech recognition model can write a word with another tone or
 another letter that sounds almost the same. `text.rules` of
 `describe_workflow` gives the `wrong_word_share` that the workflow measured
 for a right file and for a wrong file.
+`words` is the time of each word of the text in the audio file
+([ADR 0055](adr/0055-generate-speech-returns-the-time-of-each-word-of-the-text.md)):
+
+```json
+"words": [
+  {"word": "Xin", "start": 0, "end": 0.26, "aligned": true},
+  {"word": "chào", "start": 0.26, "end": 0.52, "aligned": true}
+]
+```
+
+- The list has one entry for each word of the text, in the order of the text.
+  The words are those that `wrong_word_share` counts, so a `[tag]` has no
+  entry. A caller finds the entry of a word of its text by the index.
+- `word` is the word as the text writes it. `start` and `end` are seconds
+  from the start of the audio file.
+- The times never go back: each `start` is at or after the `end` before it,
+  and the last `end` is at most `audio_seconds`.
+- `aligned` is `true` when the transcript has the word at that place. The
+  times are then those that the speech recognition model gave. `aligned` is
+  `false` when the transcript has another word or no word there. horus then
+  calculates the times from the heard words around the place. The entry stays
+  in the list.
+- `word_times` of `describe_workflow` gives the measured error of the times.
+
 `started_worker` is `true` when the call had to start the speech worker first:
 the first call of a `horus mcp` process also loads the models (5 to 20 s).
 
@@ -416,6 +443,76 @@ speech folder (`HORUS_SPEECH_DIR`, default `<user folder>/speech`,
 
 A part that is not there gives `WORKFLOW_NOT_INSTALLED`, and `details.missing`
 names each missing part.
+
+## The tool commands
+
+A script has no MCP client. It runs one of 4 commands of the horus program,
+and each command calls the MCP tool with the same name
+([ADR 0056](adr/0056-a-script-calls-a-tool-through-a-command-that-is-an-mcp-client.md)).
+
+| Command | Tool | Flags of the arguments |
+|---|---|---|
+| `horus list-workflows` | `list_workflows` | none |
+| `horus describe-workflow <workflow>` | `describe_workflow` | the name as the first argument, or `-workflow <name>` |
+| `horus generate-image` | `generate_image` | `-workflow <name>`, `-subject <text>` or `-subject-file <file>`, `-seed <n>`, `-width <n>`, `-height <n>`, `-idempotency-key <key>` |
+| `horus generate-speech` | `generate_speech` | `-workflow <name>`, `-text <text>` or `-text-file <file>`, `-voice <name>` |
+
+**The output.** The standard output is one JSON document on one line:
+[the envelope](#the-envelope) of the tool, with the same fields as the tool
+gives to an agent. Progress and the log of the server go to the standard
+error. A command asks nothing on the terminal.
+
+| Exit code | Meaning | Standard output |
+|---|---|---|
+| 0 | `ok` is `true` | the envelope with `result` |
+| 1 | `ok` is `false` | the envelope with `error.code`, `error.action_by` and `error.next_step` |
+| 2 | a flag that does not parse, or a flag that is missing | empty; the reason is on the standard error |
+
+**The text.** Give `text` and `subject` in a UTF-8 file (`-text-file`,
+`-subject-file`), because a Windows command line can lose the characters of
+a Vietnamese text. `-` in the place of the file is the standard input. The
+command removes a UTF-8 byte order mark at the start of the file and the line
+ends at the end of the file. It sends each other character as written.
+
+**The route.** A route flag names the horus MCP server that runs the tool:
+
+| Route flag | The server | Use it when |
+|---|---|---|
+| none | The tools in the process of the command: the direct path. With `HORUS_DATABASE_URL` (in a container of the stack) it is the job queue. | horus runs on this machine without the stack |
+| `-docker` | `docker exec -i <stack>-api horus mcp`. `-stack <name>` names another stack (default: `HORUS_STACK`, then `horus`). | horus runs in the stack on this machine |
+| `-http` | `http://127.0.0.1:<HORUS_API_PORT>/mcp`, with the bearer token of `HORUS_API_TOKEN` from the environment or `.env`. `-url <url>` names `/mcp` of another device. | horus runs in the stack on another device of the home network |
+
+When the server of the route does not answer (Docker is not running, the
+container is not there, `/mcp` refuses the token), the command prints an
+envelope with the code `NOT_READY`, and `details.down` names the container
+or the URL. Its exit code is 1.
+
+**The file.** `result.path` is the file on the machine of horus. With no
+route flag and with `-docker`, the script runs on that machine, so it reads
+`result.path`: in the stack this is the host path of a shared folder. With
+`-http -url` on another device, the script downloads the file from
+`result.download_url` ([the download route](#the-download-route)). The
+commands have no flag for an output path
+([ADR 0054](adr/0054-the-caller-gives-no-file-path-and-downloads-the-file.md)):
+a script copies the file after the call.
+
+**Many calls.** With no route flag, each run of `horus generate-speech`
+starts a speech worker and loads the models (5 to 20 s). In the stack, horus
+worker keeps the speech worker between the calls. A script with many calls
+uses `-docker`.
+
+An example in the stack, from Git Bash on Windows:
+
+```
+$ horus generate-speech -docker -workflow vi-speech -voice "Hải Đăng" -text-file text.txt
+{"ok":true,"result":{"workflow":"vi-speech","voice":"Hải Đăng","path":"D:\\horus-shared\\vi-speech\\20261209T103133Z-a8d42c39.wav","bytes":284238,"format":"wav","audio_seconds":2.96,"transcript":"Xin chào các bạn, hôm nay chúng ta nói về hẳn đợi tình nhắn.","wrong_word_share":0.143,"seconds":28.3,"started_worker":false,"job_id":"01a25a5b-c633-7f57-bdc1-34785ac8b61f","download_url":"http://127.0.0.1:8190/files/01a25a5b-c633-7f57-bdc1-34785ac8b61f"},"error":null}
+$ echo $?
+0
+$ horus generate-speech -docker -workflow vi-speech -voice Nobody -text-file text.txt
+{"ok":false,"result":null,"error":{"code":"INVALID_ARGUMENT","message":"voice 'Nobody' is not a voice of workflow 'vi-speech'","retryable":false,"action_by":"caller","next_step":"Fix the argument named in details.field, then call again.","details":{"field":"voice","got":"Nobody","known":["Adam bựa","..."]}}}
+$ echo $?
+1
+```
 
 ## The envelope
 
@@ -454,7 +551,6 @@ The single source is the Go package `internal/herr`. It has 25 codes. `horus err
 | `LICENSE_CONFIRMATION_REQUIRED` | no | human | Show the license and the download size to the user. When the user agrees, call `install_workflow` again with `accept_license=true`. |
 | `SETUP_CONFIRMATION_REQUIRED` | no | human | Show each step in `details.steps` to the user. When the user agrees, call `install_workflow` again with `accept_setup=true`. |
 | `CONFIRMATION_REQUIRED` | no | human | Show the plan in `details.files` to the user. When the user agrees, call again with `confirm=true`. |
-| `OUTPUT_EXISTS` | no | caller | Pass another `out_path`, or pass `overwrite=true`. |
 | `BACKEND_UNAVAILABLE` | yes | human | ComfyUI does not answer and horus could not start it. The user runs `horus start-comfyui`, then the caller calls again. |
 | `BACKEND_NOT_INSTALLED` | no | human | The caller calls `install_workflow`, which shows the setup steps and asks the user for consent. Or the user runs `horus setup <workflow> -yes`. |
 | `BACKEND_RESTART_REQUIRED` | yes | human | ComfyUI must restart to see new model files. The user restarts it, then the caller calls again. |
@@ -469,7 +565,7 @@ The single source is the Go package `internal/herr`. It has 25 codes. `horus err
 | `GENERATION_FAILED` | yes | retry | Call again with the same arguments. If it fails twice, report `details.backend_message` to the user. Some causes are not retryable; then `retryable` is `false` and `next_step` says why. For speech, the speech worker stopped or answered with an error: report `details.worker_message`. The next call starts a new speech worker. |
 | `GENERATION_TIMEOUT` | yes | retry | The job ran longer than `HORUS_GENERATE_TIMEOUT` (default 1800 s). horus removed it from the ComfyUI queue, or stopped the speech worker. Call again later. In the stack, `details.phase` is `running` (the run took too long) or `queued` (the job waited longer than `HORUS_QUEUE_TIMEOUT` and never started). |
 | `CANCELLED` | yes | retry | Someone cancelled the job in ComfyUI. Call again if the image is still needed. |
-| `NOT_READY` | yes | human | horus runs in the stack, and a dependency of horus is down: `details.down` names it, and `details.checks` gives each of the 4 checks. Tell the user. The user starts it, then the caller calls again. See [the stack and its readiness](#the-stack-and-its-readiness). |
+| `NOT_READY` | yes | human | horus runs in the stack, and a dependency of horus is down: `details.down` names it, and `details.checks` gives each of the 4 checks. Tell the user, with `next_step`. The user starts it, then the caller calls again in the same session. See [the stack and its readiness](#the-stack-and-its-readiness). |
 | `QUEUE_FULL` | yes | retry | In the stack: the horus queue holds `HORUS_QUEUE_MAX` jobs, or the estimated start of the job is after its deadline. Call again after `details.retry_after_seconds`. `details.reason` is `count` or `deadline`. |
 | `WORKER_LOST` | yes | retry | In the stack: the worker stopped while it ran the job. Call again. |
 | `INTERNAL` | no | human | A defect in horus or in a workflow. Report `details` to the user. |
@@ -522,8 +618,10 @@ A manifest of the kind `speech` has no `graph`, no `subject` and no `output`: th
 | `name`, `title`, `summary` | As for an image manifest. `good_for`, `not_good_for` and `timing` are optional. |
 | `text` | The limits of the text: `min_chars`, `max_chars`, and how to write it. |
 | `voices`, `default_voice` | The voice names, not empty. `default_voice` is one of them. |
+| `voice_details` | Optional. One entry for each name of `voices`, so that a caller chooses a voice without listening: `name`, and the facts that are known. `gender` is `male` or `female`. `region` is the accent: `north`, `central` or `south`. `style` is one word of the model card. `median_pitch_hz` is a measured number above 0: a smaller number is a lower voice. `wrong_word_share` is the measured median for the voice. Write only a fact from the model card or from a measurement, never a guess from the name. The server refuses a list that lacks a voice, or has a voice two times. |
 | `tags` | The `[tag]` markers that the model performs. |
 | `formats` | The audio formats of the result. |
+| `word_times` | Optional. How exact the field `words` of `generate_speech` is: how to use the field, and the error that the workflow measured. `describe_workflow` shows it as written, or `null`. |
 
 Also add the folder name to the `go:embed` line of
 [`workflows/embed.go`](../workflows/embed.go). The release program holds only
@@ -540,14 +638,14 @@ Each setting is an environment variable or a line in `.env`. The environment win
 | `HORUS_ROOT` | the nearest folder at or above the current folder with `workflows/_template/README.md`; none outside a clone | The repo root, where horus reads `workflows/` and `.env`. Set it when the server must use a repo but starts outside it. Only the environment sets it, not `.env`. |
 | `HORUS_HOME` | `<home>/horus` | The user folder: `.env` and `outputs/` without a repo root, and the copy of the built-in workflows. Only the environment sets it, not `.env`. |
 | `HORUS_COMFYUI_URL` | `http://127.0.0.1:8188` | The ComfyUI address. `horus doctor`, `horus start-comfyui` and `horus stop-comfyui` also use it when they get no `-server-url`. |
-| `HORUS_COMFYUI_DIR` | Windows: `%USERPROFILE%\ComfyUI_windows_portable`. macOS: `~/horus`. | The install folder of ComfyUI. ComfyUI itself is in its subfolder `ComfyUI`. |
-| `HORUS_OUTPUT_DIR` | `.scratch/outputs` in this repo, else `<user folder>/outputs` | Where a PNG or an audio file goes when the call has no `out_path`. |
+| `HORUS_COMFYUI_DIR` | Windows: `%USERPROFILE%\ComfyUI_windows_portable`. macOS and Linux: `~/horus`. | The install folder of ComfyUI. ComfyUI itself is in its subfolder `ComfyUI`. |
+| `HORUS_OUTPUT_DIR` | `.scratch/outputs` in this repo, else `<user folder>/outputs` | Where a PNG or an audio file goes. The caller gives no path. |
 | `HORUS_AUTOSTART` | `1` | `0`: never start ComfyUI; return `BACKEND_UNAVAILABLE`. |
 | `HORUS_GENERATE_TIMEOUT` | `1800` | Seconds before horus cancels a job, or stops the speech worker, and returns `GENERATION_TIMEOUT`. In the stack, they count from the start of the run of the job. |
 | `HORUS_SPEECH_DIR` | `<user folder>/speech` | The speech folder: the speech venv (`venv/`), the model files of the speech workflows (`models/`) and the file of the speech worker (`worker.py`). |
 | `HORUS_WORKFLOWS_DIR` | `workflows` in this repo, else the copy of the built-in workflows | Another workflows folder (tests use it). It replaces the built-in workflows. `horus workflow`, `horus setup` and `horus doctor -workflow` also use it. |
 | `HORUS_LOG_FILE` | none | Also write the server log to this file. Each call logs its tool name and its `progressToken`. |
-| `HORUS_DATABASE_URL` | none | The Postgres database of the job queue: the job store and the broker. [`horus worker`](#the-worker) and `horus api` need it. With it, `horus mcp` runs as in the stack: it serves only when horus is ready. The password can come from `PGPASSWORD`, so the URL needs none. horus never writes the password to a log. |
+| `HORUS_DATABASE_URL` | none | The Postgres database of the job queue: the job store and the broker. [`horus worker`](#the-worker) and `horus api` need it. With it, `horus mcp` runs as in the stack: it writes the readiness report to its standard error at its start. The password can come from `PGPASSWORD`, so the URL needs none. horus never writes the password to a log. |
 | `HORUS_WORKER_CONCURRENCY` | `1` | The image slots of `horus worker`: the count of image jobs (the work queue `jobs.comfyui`) that it runs at the same time. |
 | `HORUS_SPEECH_CONCURRENCY` | `1` | The speech slots of `horus worker`: the count of speech jobs (the work queue `jobs.speech`) that it runs at the same time. Each speech slot has its own speech worker, of about 2 GB of memory. An image job and a speech job run at the same time ([the speech jobs](#the-speech-jobs)). |
 | `HORUS_JOB_RETENTION_DAYS` | `30` | `horus worker` deletes a job and its events this many days after the job ended. |
@@ -634,12 +732,11 @@ The payload of a speech job (`speak.Plan`):
 
 ```json
 {"workflow": "vi-speech", "text": "Xin chào các bạn.", "voice": "Hải Đăng", "format": "wav",
- "path": "/shared/outputs/vi-speech/20261204T101500Z-1a2b3c4d.wav", "overwrite": false}
+ "path": "/shared/outputs/vi-speech/20261204T101500Z-1a2b3c4d.wav"}
 ```
 
 - `text` is the text of the caller as written. `voice` is the voice after the default of the workflow. `format` is `wav` or `mp3`, from the end of `path`.
 - `path` is the absolute container path of the audio file. `speak.Check` fixes the default path, so the run writes the file that the check named.
-- `overwrite` false: a file at `path` at the start of the run gives `OUTPUT_EXISTS`. true: the run replaces the file.
 
 The run of a speech job is `speak.Run` with the plan:
 
@@ -684,8 +781,8 @@ and `docker compose up -d --wait` can end with exit code 1.
 
 - `horus ready` runs the 4 checks and prints one `ok` or `FAIL` line for each. Its exit code is 0 only when all pass. It needs `HORUS_DATABASE_URL`, so run it in the stack: `docker exec horus-api horus ready`. `-only <dependency>` runs one check.
 - `horus api` is the main process of `horus-api`. It serves [`/mcp`](#mcp-over-http-mcp): the tools over HTTP, and [the download route](#the-download-route) `GET /files/<job id>`. With `-lan-listen`, it also serves [the LAN listener](#the-lan-listener): only `/mcp` and the download route, for the home network. It serves `GET /readyz`: the report as JSON, with 200 when horus is ready, else 503. It serves `GET /livez`: 200 while it runs. It serves [the Horus UI](#the-horus-ui) at `/`. It writes the report to its log when the readiness changes (`docker logs horus-api`).
-- `horus mcp` with `HORUS_DATABASE_URL` runs the 4 checks at its start. In the stack, the agent starts it with `docker exec -i horus-api horus mcp`. When a check fails, `horus mcp` writes the report to the standard error and exits 1, so the session does not start.
-- In an open session, each call runs the 4 checks first. A call while a dependency is down gets `NOT_READY`, with the names of the dependencies that are down in `details.down`. When the dependency is up again, the next call runs. horus needs no action.
+- `horus mcp` with `HORUS_DATABASE_URL` runs the 4 checks at its start. In the stack, the agent starts it with `docker exec -i horus-api horus mcp`. When a check fails, `horus mcp` writes the report to the standard error and serves the session anyway ([ADR 0053](adr/0053-a-session-starts-when-a-dependency-is-down.md)). `/mcp` starts a session with no check. `/readyz` keeps its 503.
+- In an open session, each call runs the 4 checks first. `generate_image`, `generate_speech`, `install_workflow` and `uninstall_workflow` get `NOT_READY` while a dependency is down, with the names of the dependencies that are down in `details.down`. The `next_step` names the action for each one: `horus start-comfyui` on the PC for `comfyui`, `docker compose up -d --wait` in the horus clone for a container. `list_workflows` and `describe_workflow` have no gate. `list_workflows` gives `ready` with the 4 checks, and `queue` is `null` while `horus-db` is down. When the dependency is up again, the next call of the same session runs. horus needs no action.
 - On the host without `HORUS_DATABASE_URL`, `horus mcp` makes no readiness check (the direct path).
 - `generate_image` goes through the job queue: see [`generate_image` in the stack](#generate_image-in-the-stack).
 
@@ -707,9 +804,9 @@ sequenceDiagram
   API->>C: GET /system_stats
   API->>API: horus ready: 4 of 4, so horus-api is healthy
   A->>API: docker exec -i horus-api horus mcp
-  API->>API: the 4 checks pass, so the session starts
+  API->>API: the session starts (also when a check fails)
   Note over C: ComfyUI stops
-  A->>API: a call
+  A->>API: generate_image
   API-->>A: NOT_READY, details.down = [comfyui]
   O->>C: start ComfyUI again
   A->>API: the next call
@@ -721,9 +818,10 @@ What an agent sees:
 | State | Over stdio (`docker exec -i horus-api horus mcp`) | Over HTTP (`/mcp`) |
 |---|---|---|
 | Docker is down, or `horus-api` is stopped | `docker exec` fails with `container <id> is not running`. The harness shows horus as failed. | The port does not answer. The harness shows horus as failed. |
-| A new session while a dependency is down | `horus mcp` writes `horus ready: 3 of 4` and a `FAIL <dependency>: <cause>` line, and exits 1. | `/mcp` answers 503 with the report as JSON (the body of `/readyz`). |
-| A call in an open session while a dependency is down | `NOT_READY`, `action_by` human, with `details.down`. | The same. |
-| The dependency is up again | The next session and the next call work. | The same. |
+| A new session while a dependency is down | The session starts. `horus mcp` writes `horus ready: 3 of 4` and a `FAIL <dependency>: <cause>` line to its standard error. | The session starts. `/mcp` runs no readiness check. |
+| `list_workflows` while a dependency is down | `ok`, with `ready` false and the dependency in `ready.down`. `queue` is `null` while `horus-db` is down. | The same. |
+| `generate_image`, `generate_speech`, `install_workflow` or `uninstall_workflow` while a dependency is down | `NOT_READY`, `action_by` human, with `details.down` and a `next_step` for each dependency. | The same. |
+| The dependency is up again | The next call of the same session works. | The same. |
 
 ### MCP over HTTP (`/mcp`)
 
@@ -739,7 +837,7 @@ Terms:
 - **Bearer token:** a secret value that the agent sends in the header `Authorization: Bearer <token>`. For `/mcp`, it is `HORUS_API_TOKEN` of the `.env` of the stack.
 - **Origin header:** the header that a web browser adds to a request of a web page: the scheme, the host and the port of the page. An agent harness sends none.
 
-`/mcp` runs 4 checks in front of the tools, in this order. The first check
+`/mcp` runs 3 checks in front of the tools, in this order. The first check
 that fails gives the answer:
 
 | Order | Check | Answer when it fails |
@@ -747,12 +845,11 @@ that fails gives the answer:
 | 1 | The `Host` header is `127.0.0.1:<port>` or `localhost:<port>`, for the port of `HORUS_API_PORT` or of `-listen` | 403 |
 | 2 | No `Origin` header, or the origin of horus api itself (`http://127.0.0.1:<port>` or `http://localhost:<port>`) | 403 |
 | 3 | `Authorization: Bearer <token>` with the token of `HORUS_API_TOKEN`. The compare takes the same time for each token. | 401, with `WWW-Authenticate: Bearer` |
-| 4 | Only a request that starts a new session (no `Mcp-Session-Id` header): the 4 dependencies are up | 503, with the readiness report as JSON |
 
 - The checks 1 and 2 stop a web page in a browser: through DNS rebinding, a page of another domain can send a request to 127.0.0.1, but its browser sends the name of that domain in the `Host` header and the origin of the page in the `Origin` header. The Horus UI uses the same check of the `Host` header.
 - Without `HORUS_API_TOKEN` in the stack, `/mcp` refuses each request with 401, and `horus api` writes one log line that says why at its start. Stdio works without the token.
 - `/mcp` removes the header `Authorization` before the tools. horus never writes the token to a log, a URL or a command line.
-- A call in an open session runs the readiness gate of each call, as over stdio.
+- `/mcp` starts a session with no readiness check, also when a dependency is down. A call of a tool that needs the dependency runs the readiness gate of each call, as over stdio.
 - A long call holds its `POST` open: `generate_image` sends a progress message every 5 s until the PNG is on disk. The server has no time limit for an answer.
 - When the agent goes away, its call ends and its job is cancelled, as when a stdio session ends. The agent goes away when it closes the connection of the `POST` of the call, or when it ends the session (`DELETE`).
 - A session has no idle time limit. It ends at its `DELETE`, or when `horus api` stops.
@@ -763,7 +860,7 @@ sequenceDiagram
   participant H as /mcp of horus api
   participant T as The tools (the same as stdio)
   A->>H: POST initialize, Host 127.0.0.1:8190, Authorization: Bearer token
-  H->>H: 1 Host, 2 Origin, 3 token, 4 readiness (a new session)
+  H->>H: 1 Host, 2 Origin, 3 token
   H-->>A: 200, Mcp-Session-Id
   A->>H: POST tools/call generate_image, Mcp-Session-Id
   H->>H: 1 Host, 2 Origin, 3 token
@@ -816,11 +913,10 @@ Terms:
 | `Host` header | `127.0.0.1:<port>` or `localhost:<port>` | `<listed host>:<HORUS_API_LAN_PORT>` |
 | `Origin` header | absent, or the origin of the main listener | absent, or `http://<listed host>:<HORUS_API_LAN_PORT>` |
 | Bearer token | `HORUS_API_TOKEN` | the same `HORUS_API_TOKEN` |
-| Readiness gate of a new session | yes | yes |
+| Readiness check of a new session | no | no |
 
-`/mcp` of the LAN listener runs the 4 checks of `/mcp` in the same order:
-`Host` (403), `Origin` (403), the token (401), then the readiness of a new
-session (503). The tools, the envelope and the results are the same as on
+`/mcp` of the LAN listener runs the 3 checks of `/mcp` in the same order:
+`Host` (403), `Origin` (403) and the token (401). The tools, the envelope and the results are the same as on
 the main listener.
 
 - A client on the home network can send any `Host` header, also `127.0.0.1:8190`. So the LAN listener has no route to the Horus UI: no header can reach the page from the home network. The Horus UI stays on the PC.
@@ -837,7 +933,7 @@ sequenceDiagram
   participant L as LAN listener of horus api (:8191)
   participant T as The tools (the same as stdio)
   M->>L: POST /mcp initialize, Host 192.168.1.20:8191, Authorization: Bearer token
-  L->>L: 1 listed Host, 2 Origin, 3 token, 4 readiness (a new session)
+  L->>L: 1 listed Host, 2 Origin, 3 token
   L-->>M: 200, Mcp-Session-Id
   M->>L: POST /mcp tools/call list_workflows, Mcp-Session-Id
   L->>T: the call
@@ -856,7 +952,7 @@ file on its own disk
 The `download_url` of the result names it. `horus api` serves it on the main
 listener and on the LAN listener.
 
-- **The checks of the listener first.** The route runs the checks of `/mcp` of its listener, in the same order: the `Host` header (403), the `Origin` header (403), the bearer token of `HORUS_API_TOKEN` (401, with `WWW-Authenticate: Bearer`). It has no readiness gate.
+- **The checks of the listener first.** The route runs the checks of `/mcp` of its listener, in the same order: the `Host` header (403), the `Origin` header (403), the bearer token of `HORUS_API_TOKEN` (401, with `WWW-Authenticate: Bearer`). With `HORUS_API_TOKEN` empty, the route serves the file with no token, on both listeners: the stack serves only the home network ([ADR 0054](adr/0054-the-caller-gives-no-file-path-and-downloads-the-file.md)). `/mcp` keeps its 401. It has no readiness gate.
 - **A job id, never a path.** The job id must have the form of a horus job id: a UUIDv7 in lower case. Each other value gets 404, and horus reads no file. The route never lists a folder.
 - **The job.** The job must exist, be a job of `generate_image` or `generate_speech`, and be `succeeded`. Else 404, with a text that says which. A job that waits or runs gets 404 until it succeeds. `horus worker` deletes a job after `HORUS_JOB_RETENTION_DAYS`: then its route gets 404.
 - **The path.** horus reads the container path from the result of the job. After the clean of the path, it must be in a shared folder of `HORUS_SHARED_DIRS`. Else 404, and horus reads no file. A file that is not on the disk gets 404. The end of the file name must be `.png`, `.wav` or `.mp3`. A file with another end gets 404, and horus reads no byte of it.
@@ -933,9 +1029,9 @@ sequenceDiagram
   participant S as Job store (horus-db)
   participant W as Worker (horus-worker)
   participant C as ComfyUI (host)
-  A->>P: call generate_image, out_path = a host path
-  P->>P: the 4 checks, the host path to the container path, generate.Check
-  P->>P: the fingerprint and the key (recipe version 1)
+  A->>P: call generate_image, with the subject and the seed (no file path)
+  P->>P: the 4 checks, generate.Check (the PNG goes to the output folder)
+  P->>P: the fingerprint and the key (recipe version 2)
   alt the queue holds HORUS_QUEUE_MAX jobs, or the start is after the deadline
     P-->>A: QUEUE_FULL, details.retry_after_seconds
   end
@@ -953,11 +1049,11 @@ sequenceDiagram
 ```
 
 - **The shared folders.** `HORUS_SHARED_DIRS` holds pairs `<host folder>=<container folder>`, with `;` between two pairs. Each container folder is one folder under `/shared/`. Without the setting, the one pair is the output folder of horus on the host and `/shared/outputs`. `horus stack-mounts`, in the clone, writes `compose.override.yaml` next to `compose.yaml`: one mount of each pair into `horus-api` and `horus-worker`, and the settings `HORUS_SHARED_DIRS`, `HORUS_OUTPUT_DIR` and `HORUS_HOST_OS` of the two containers. `docker compose up -d` reads that file ([ADR 0039](adr/0039-generate-image-in-the-stack-uses-shared-folders-of-host-paths.md)). After a change of `HORUS_SHARED_DIRS`, run `horus stack-mounts` again, then `docker compose up -d`.
-- **The paths.** The API process changes the host path of `out_path` to its container path, and the job row holds the container path. The result gives the host path. Over HTTP, the result also gives `download_url`: an agent on another device downloads the PNG there ([the download route](#the-download-route)). An agent on another device gives no `out_path`, or a host path of a shared folder of the PC. A call without `out_path` writes its PNG into the first shared folder. An `out_path` outside the shared folders gets `INVALID_ARGUMENT`, and `details.shared_dirs` lists the host folders. A stack without a shared folder gets `BACKEND_NOT_INSTALLED`, and `next_step` names `horus stack-mounts`.
+- **The paths.** The PNG goes to the output folder of the stack, which is the first shared folder. The job row holds the container path, and the result gives the host path. Each call gives `download_url` (over HTTP at the Host header of the call, over stdio at `127.0.0.1:<HORUS_API_PORT>`). A stack without a shared folder gets `BACKEND_NOT_INSTALLED`, and `next_step` names `horus stack-mounts`.
 - **The queue.** A call gets `QUEUE_FULL` at once when `HORUS_QUEUE_MAX` jobs wait (image jobs and speech jobs together), or when the estimated start of its job is after the deadline. The place of a job and its estimated start count only the jobs and the slots of its own work queue. A job waits up to `HORUS_QUEUE_TIMEOUT`. A job after its deadline never starts, and its call gets `GENERATION_TIMEOUT` with `details.phase` `queued`. `HORUS_GENERATE_TIMEOUT` counts from the start of the run: then `details.phase` is `running`.
 - **Progress.** While the job waits, the progress text is `waiting in the horus queue, position P of T, start in about M min`. While it runs, the text is the text of the run: `rendering, step 9 of 15, 42 s` with the [step of the sampler node](#the-step-of-a-running-job) that ComfyUI reports, else `rendering, 42 s`. The first message is the place of the job at its insert, also when a free worker starts the job at once. Then the API process sends one message every 5 s.
 - **Cancel.** A cancel of the call, or the end of the session (the agent leaves), cancels the job. A queued job moves to `cancelled` at once and never reaches ComfyUI. The worker stops a running job, and ComfyUI gets the cancel of the job. `horus mcp` writes one `INFO` log line for the cancel (`call <tool> cancelled: the client cancelled the call`). A panic, or an error that is not a cancel, stays an `ERROR` line with `crashed`.
-- **The key.** Each job row holds `request_hash` (the request fingerprint) and `idempotency_key` of recipe version 1 ([ADR 0027](adr/0027-the-idempotency-key-and-the-idempotent-consumer.md)). The dedupe is off: two equal calls make two jobs.
+- **The key.** Each job row holds `request_hash` (the request fingerprint) and `idempotency_key` of recipe version 2 ([ADR 0027](adr/0027-the-idempotency-key-and-the-idempotent-consumer.md), [ADR 0054](adr/0054-the-caller-gives-no-file-path-and-downloads-the-file.md)). The dedupe is off: two equal calls make two jobs. Two calls with the same `idempotency_key` have one key in their two rows, and two different values give two keys: the property test `TestIdempotencyKeyKeepsTheContract` of `internal/jobs` checks it with generated requests.
 - **The agent and the models.** Each job row holds two more fields that the Horus UI shows. `caller` is the title of the MCP client (else its name), then ` · folder ` and the last element of the first root of the client (`roots/list`), for example `Claude Code · folder horus`. The API process asks for the roots one time for each session, at the first `generate_image` or `generate_speech` of the session. How it asks depends on the protocol version of the client ([the two ways](#the-roots-of-the-client)). A client that gives no root, that does not answer `roots/list` in 0.5 s, or that has no capability `roots` on the protocol version 2026-07-28, gives the name only. A client without a name gives an empty `caller`. `resource_key` is the SHA-256 of the sorted SHA-256 values of the model files of the workflow (`models.json`), as 64 hex characters. Two workflows with the same model files have the same key. A workflow without a model file has the SHA-256 of `workflow:<name>`. The worker writes `loaded_resource_key` in its row of `horus.workers` when a job reaches ComfyUI, and at once when the run ends: it is the `resource_key` of that job, the models that ComfyUI holds in memory. It is empty until the first job.
 - **The errors of a job.** The error of a failed job comes to the call with its code, for example `WORKER_LOST`. `details.job_id` is the horus job id, and `details.backend_job_id` is the id of the job in ComfyUI.
 - **`list_workflows`.** In the stack, its result also has `ready` (the 4 dependencies and their state) and `queue` (`waiting`, `running` and `slots`). On this machine without the stack, both are `null`.
@@ -1010,9 +1106,9 @@ sequenceDiagram
   participant W as Worker (horus-worker)
   participant K as Speech worker (in horus-worker)
   participant D as Shared folder (host disk)
-  A->>P: call generate_speech, out_path = a host path
-  P->>P: the 4 checks, the host path to the container path, speak.Check
-  P->>P: the fingerprint of generate_speech (recipe version 1, no key)
+  A->>P: call generate_speech, with the text and the voice (no file path)
+  P->>P: the 4 checks, speak.Check (the audio file goes to the output folder)
+  P->>P: the fingerprint of generate_speech (recipe version 2, no key)
   P->>S: insert the speech job on jobs.speech (queued), publish one message
   loop every 5 s while the job waits or runs
     P->>S: read the job and its place in the queue
@@ -1027,9 +1123,9 @@ sequenceDiagram
   P-->>A: the host path of the audio file, the transcript, job_id, download_url (over HTTP)
 ```
 
-- **The checks.** The API process checks the arguments with the speak service (`speak.Check`): the workflow, the length of the text, the tags, the voice and the end of `out_path`. A bad argument gets `INVALID_ARGUMENT` before any job exists, as on the host. A file at `out_path` gets `OUTPUT_EXISTS` unless `overwrite=true`. In the stack, `message` and `details.path` of that error name the host path of the caller (its `out_path`), never the container path.
-- **The paths.** `out_path` is a host path in a shared folder, as for a PNG. The API process changes it to the container path, and the payload of the job holds the container path. The result gives the host path. An `out_path` outside the shared folders gets `INVALID_ARGUMENT`, and `details.shared_dirs` lists the host folders. A call without `out_path` writes a new `.wav` file in `<workflow>/` of the output folder of the stack, the first shared folder. A stack without a shared folder gets `BACKEND_NOT_INSTALLED`, and `next_step` names `horus stack-mounts`.
-- **The fingerprint.** The job row holds `request_hash`, the SHA-256 of the compact JSON of the fields `v` (1), `tool` (`generate_speech`), `workflow`, `workflow_rev`, `text`, `voice`, `out_path` and `overwrite` ([ADR 0027](adr/0027-the-idempotency-key-and-the-idempotent-consumer.md)). `workflow_rev` is the SHA-256 of `manifest.json` and one 0 byte, because a speech workflow has no `workflow.json`. `text` has each run of white space as one space. `voice` is the voice after the default. `out_path` is the cleaned host path (in lower case on Windows and macOS), or `null` when the call has no `out_path`. `idempotency_key` is empty: `generate_speech` has no `idempotency_key` argument and no seed. The dedupe is off, so two equal calls make two jobs. The test vectors are `TestSpeechRecipeVectors` of `internal/jobs`.
+- **The checks.** The API process checks the arguments with the speak service (`speak.Check`): the workflow, the length of the text, the tags and the voice. A call with `out_path` or `overwrite` gets `INVALID_ARGUMENT` that names it. A bad argument gets `INVALID_ARGUMENT` before any job exists, as on the host.
+- **The paths.** The payload of the job holds the container path of the audio file in the output folder of the stack, the first shared folder. The result gives the host path. A stack without a shared folder gets `BACKEND_NOT_INSTALLED`, and `next_step` names `horus stack-mounts`.
+- **The fingerprint.** The job row holds `request_hash`, the SHA-256 of the compact JSON of the fields `v` (2), `tool` (`generate_speech`), `workflow`, `workflow_rev`, `text` and `voice` ([ADR 0027](adr/0027-the-idempotency-key-and-the-idempotent-consumer.md), [ADR 0054](adr/0054-the-caller-gives-no-file-path-and-downloads-the-file.md)). `workflow_rev` is the SHA-256 of `manifest.json` and one 0 byte, because a speech workflow has no `workflow.json`. `text` has each run of white space as one space. `voice` is the voice after the default. `idempotency_key` is empty: `generate_speech` has no `idempotency_key` argument and no seed. The dedupe is off, so two equal calls make two jobs. The test vectors are `TestSpeechRecipeVectors` of `internal/jobs`.
 - **Progress.** While the job waits, the progress text is `waiting in the horus queue, position P of T, start in about M min`. While it runs, the text is `speaking, 10 s` ([the speech jobs](#the-speech-jobs)).
 - **Cancel.** A cancel of the call, or the end of the session, cancels the job. A queued job moves to `cancelled` at once and never reaches a speech worker. The worker stops a running job, and no audio file of the run stays at `out_path`.
 - **The errors of a job.** The error of a failed job comes to the call with its code, as on the host, and `details.job_id` is the horus job id. Missing speech model files in the stack give `BACKEND_NOT_INSTALLED`, with `install_workflow` in `next_step`.
@@ -1233,7 +1329,7 @@ It checks the tools, the schemas, the envelope, each main error code, the
 caption, cancel on timeout, and install and uninstall on stand-in model files.
 It also starts the server two more times on a machine without ComfyUI: once
 without a package manager, and once with a fake package manager (`winget` on
-Windows, `brew` on macOS) that installs nothing. The PATH of the server then
+Windows, `brew` on macOS, `uv` on Linux) that installs nothing. The PATH of the server then
 holds only the fake programs and the folders of the OS, and the proxy settings
 name a closed port, so no real package manager runs and no download leaves the
 machine. These checks prove the setup consent: no change on disk before
@@ -1266,7 +1362,7 @@ failure of the worker, the test starts the server two more times, with the
 fake worker in the modes `die` and `error`.
 
 It ends with `contract: N of M passed` and exits 0 only when all pass. The total
-M is 42 server checks of the image tools, the kind and the code table, plus 16 speech checks,
+M is 44 server checks of the image tools, the kind and the code table, plus 14 speech checks,
 plus 7 checks of the speech setup, the install and the uninstall, plus 2 for each shipped workflow (69 with the 2 shipped workflows). The second check of a workflow depends on its
 kind: an image workflow has no style words in its graph, and a speech workflow
 has no graph, no subject and no output. `--report <file>` also writes each
@@ -1330,8 +1426,8 @@ and fails the uninstall checks.
 The check of `download_url` depends on the transport. Over HTTP (`--http`),
 `download_url` must be `http://<host of --http>/files/<job_id>`, and a `GET`
 with the token must give the PNG of the call, byte for byte (the same
-SHA-256). Over stdio, `download_url` must be in the result, with the value
-`null`.
+SHA-256). Over stdio, in the stack, `download_url` must be
+`http://127.0.0.1:<HORUS_API_PORT>/files/<job_id>`. On the direct path it is `null`.
 
 The install and uninstall checks are the same on the host and on the stack.
 One of them removes one stand-in model file: `list_workflows` then shows
@@ -1350,11 +1446,15 @@ The run on the stack leaves out the checks that need the sandbox of the host:
 | The 2 style-neutral checks of each shipped workflow | They read the workflow files of the repo, not an answer of the server. The host run has them. |
 | `BACKEND_UNAVAILABLE` when ComfyUI is down | The stack has no autostart. The same step checks `NOT_READY` with `details.down` that names `comfyui`. |
 
-The CI job `stack-contract` builds the image, starts the stack `horus_test`,
+`scripts/stack-contract.sh` builds the two images, starts the stack `horus_test`,
 runs this test over stdio and then over HTTP, and stops the stack. It runs
 with `--listen 0.0.0.0`, and it makes the shared folder and the models folder
 writable for the container user (uid 10001). It makes a new random `HORUS_API_TOKEN` for each
-run. The goal rows `same-contract` and `worker-lost` of
+run. It refuses to start when the stack `horus_test` already has containers.
+Without a Python that has the packages of `tests/requirements.txt`, it makes
+the venv `.scratch/check-venv`. `scripts/check.sh journey` runs the script
+after the Postgres tests, and the CI job `stack-contract` runs it with
+`scripts/check.sh journey stack-contract`. The goal rows `same-contract` and `worker-lost` of
 `go test -tags goal -v ./goals/2026-11-19-job-queue` start the stack themselves.
 `worker-lost` sends SIGKILL to the worker process while a job runs: a container
 with `--pid=host` runs `kill -9` on the host process id of the worker. Docker
@@ -1413,10 +1513,20 @@ Postgres. These tests read its URL from `HORUS_TEST_DATABASE_URL`:
 - `TestWorkerTakesTheLockAgain` of `cmd/horus`: the test ends the session of the worker lock, then each session of the worker, with `pg_terminate_backend`. A session must hold the worker lock again in 10 s or less.
 - `TestWorkerRunsASpeechJobBesideAnImageJob` of `cmd/horus`: an image job holds the image slot in the fake ComfyUI, and two speech jobs still succeed in the speech slot, with the adapter `internal/speechworker` and the fake speech worker program. The speech worker starts one time.
 - `TestHorusUI` of `cmd/horus`: [the Horus UI](#the-horus-ui) with its two fixtures, against SQL counts.
+- `TestRunningStep`, `TestReadinessOnPostgres`, `TestAPIServesMCP`, `TestAPIServesLAN`, `TestAPIServesFiles` and `TestStackSpeechOnPostgres` of `cmd/horus`: the stack through the wiring of `cmd/horus`, on a new database.
 
 Without the variable, they skip, and the goal rows `broker-contract` and
 `ui-matches-mockup` fail.
-Start a test Postgres in Docker one time, with a password that you choose and
+
+`scripts/check.sh journey` runs all of them with one command. It starts a new
+Postgres 18.6 container on a free port of `127.0.0.1`, sets the variable,
+runs `go test -count=1 -v ./...` and removes the container. A test that
+skips fails the run, unless `allowSkips` of `.claude/check.json` names it.
+`scripts/check.sh journey postgres` runs only this part, without the
+[contract test on the stack](#the-contract-test-on-the-stack). The CI job
+`postgres` runs that command.
+
+To run one test again and again, start a test Postgres in Docker one time, with a password that you choose and
 a free port:
 
 ```

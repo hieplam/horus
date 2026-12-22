@@ -45,7 +45,6 @@ var Codes = []Spec{
 		"Show each step in details.steps to the user. When the user agrees, call install_workflow again with accept_setup=true."},
 	{"CONFIRMATION_REQUIRED", false, "human",
 		"Show the plan in details.files to the user. When the user agrees, call again with confirm=true."},
-	{"OUTPUT_EXISTS", false, "caller", "Pass another out_path, or pass overwrite=true."},
 	{"BACKEND_UNAVAILABLE", true, "human",
 		"The local image backend (ComfyUI) does not answer and horus could not start it. Ask the user to run horus start-comfyui, then call again."},
 	{"BACKEND_NOT_INSTALLED", false, "human", "Call install_workflow for this workflow. It shows the setup steps to the user and asks for consent. Or ask the user to run horus setup <workflow> -yes."},

@@ -60,6 +60,7 @@ const (
 	OK     = "1"      // every command works
 	Fail   = "fail"   // every command exits 3
 	NoMain = "nomain" // install makes no main.py
+	Broken = "broken" // install makes main.py, then exits 3 (a pip install that failed)
 	NoPID  = "nopid"  // launch prints an envelope without a process id
 	server = "server" // the stand-in ComfyUI (a process that launch starts)
 )
@@ -140,6 +141,12 @@ func (f *Fake) Recorded() string {
 	return string(b)
 }
 
+// TempDir gives the TMPDIR that the last install got.
+func (f *Fake) TempDir() string {
+	b, _ := os.ReadFile(f.Record + ".tmpdir")
+	return string(b)
+}
+
 // ServerPID gives the process id of the background record, or 0.
 func (f *Fake) ServerPID() int { return backgroundPID(f.Background) }
 
@@ -161,6 +168,13 @@ func run(mode string, args []string) int {
 		if mode != NoMain && workspace != "" {
 			os.MkdirAll(workspace, 0o755)
 			os.WriteFile(filepath.Join(workspace, "main.py"), []byte("# fake\n"), 0o644)
+		}
+		// The folder that pip unpacks into.
+		if tmp := os.Getenv("TMPDIR"); tmp != "" && filepath.IsAbs(tmp) {
+			os.WriteFile(os.Getenv(envRecord)+".tmpdir", []byte(tmp), 0o644)
+		}
+		if mode == Broken {
+			return 3
 		}
 		return 0
 	case "launch":

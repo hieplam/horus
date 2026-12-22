@@ -11,7 +11,8 @@
 //	voices  the voices "Hải Đăng" (the default) and "Mai Anh"
 //	speak   writes 0.5 s of a quiet tone to "out" as a WAV file (48 kHz,
 //	        16-bit, mono, also for the format mp3), and answers with the
-//	        loudness -18.0 and the text as the transcript
+//	        loudness -18.0, the text as the transcript, and each part of the
+//	        text between spaces as a word: the words share the 0.5 s
 //
 // It is also a fake of Python 3.12 for the tests of the setup plan. With the
 // arguments "-m venv <dir>", it makes a stand-in venv: a copy of itself as
@@ -110,8 +111,15 @@ func run() int {
 				out.Encode(map[string]any{"id": id, "ok": false, "error": err.Error()})
 				continue
 			}
+			heard := strings.Fields(req.Text)
+			words := make([]map[string]any, len(heard))
+			for i, w := range heard {
+				words[i] = map[string]any{"word": w, "start": seconds * float64(i) / float64(len(heard)),
+					"end": seconds * float64(i+1) / float64(len(heard))}
+			}
 			out.Encode(map[string]any{"id": id, "ok": true, "path": req.Out, "bytes": n, "format": req.Format,
-				"audio_seconds": seconds, "lufs": -18.0, "transcript": req.Text, "speak_seconds": 0, "read_seconds": 0})
+				"audio_seconds": seconds, "lufs": -18.0, "transcript": req.Text, "words": words, "pauses": [][2]float64{},
+				"speak_seconds": 0, "read_seconds": 0})
 		}
 	}
 	return 0

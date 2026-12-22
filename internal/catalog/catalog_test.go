@@ -268,6 +268,13 @@ func TestKindSpeechDetailHasTheSpeechFieldsAndNoGraph(t *testing.T) {
 	if v, _ := got["voices"].([]any); len(v) != 2 {
 		t.Errorf("voices %v", got["voices"])
 	}
+	details, _ := got["voice_details"].([]any)
+	if len(details) != 2 {
+		t.Fatalf("voice_details %v", got["voice_details"])
+	}
+	if first, _ := details[0].(map[string]any); first["name"] != "alpha" || first["gender"] != "male" || first["median_pitch_hz"] != float64(110) {
+		t.Errorf("voice_details %v", got["voice_details"])
+	}
 	if tags, _ := got["tags"].([]any); len(tags) != 2 {
 		t.Errorf("tags %v", got["tags"])
 	}
@@ -287,6 +294,33 @@ func TestKindSpeechDetailHasTheSpeechFieldsAndNoGraph(t *testing.T) {
 	}
 }
 
+// details gives a list voice_details with one entry for each name.
+func details(names ...string) []any {
+	var out []any
+	for _, n := range names {
+		out = append(out, map[string]any{"name": n})
+	}
+	return out
+}
+
+// A speech manifest can leave voice_details out. Then describe_workflow has no such key.
+func TestKindSpeechWithoutVoiceDetails(t *testing.T) {
+	root := t.TempDir()
+	useWorkflows(t, root)
+	useStandInSpeech(t, root, func(m map[string]any) { delete(m, "voice_details") })
+	w, err := Get("stand-in-speech")
+	if err != nil {
+		t.Fatal(err)
+	}
+	det, err := DetailOf(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := compactText(t, det, w.Dir); strings.Contains(text, "voice_details") {
+		t.Errorf("the detail has voice_details: %s", text)
+	}
+}
+
 func TestKindSpeechManifestChecks(t *testing.T) {
 	cases := []struct {
 		name string
@@ -298,6 +332,16 @@ func TestKindSpeechManifestChecks(t *testing.T) {
 		{"lacks", func(m map[string]any) { delete(m, "voices"); delete(m, "text") }, "lacks: text, voices"},
 		{"unknown-voice", func(m map[string]any) { m["default_voice"] = "gamma" }, "default_voice 'gamma' is not in voices"},
 		{"empty-voices", func(m map[string]any) { m["voices"] = []any{} }, "voices must be a list of voice names, not empty"},
+		{"details-not-a-list", func(m map[string]any) { m["voice_details"] = "deep" }, "voice_details must be a list of objects, each with the name of a voice"},
+		{"details-unknown-voice", func(m map[string]any) { m["voice_details"] = details("alpha", "gamma") }, "voice_details has 'gamma', which is not in voices"},
+		{"details-twice", func(m map[string]any) { m["voice_details"] = details("alpha", "alpha") }, "voice_details has 'alpha' more than one time"},
+		{"details-lack-a-voice", func(m map[string]any) { m["voice_details"] = details("alpha") }, "voice_details lacks: beta"},
+		{"details-gender", func(m map[string]any) {
+			m["voice_details"] = []any{map[string]any{"name": "alpha", "gender": "deep"}, map[string]any{"name": "beta"}}
+		}, "voice_details of 'alpha': gender 'deep': allowed are 'male' and 'female'"},
+		{"details-pitch", func(m map[string]any) {
+			m["voice_details"] = []any{map[string]any{"name": "alpha", "median_pitch_hz": 0}, map[string]any{"name": "beta"}}
+		}, "voice_details of 'alpha': median_pitch_hz must be a number above 0"},
 		{"theme", func(m map[string]any) { m["theme"] = "navy" }, "has theme: a workflow must not add a style"},
 		{"kind", func(m map[string]any) { m["kind"] = "video" }, "has kind 'video': allowed are 'image' and 'speech'"},
 	}

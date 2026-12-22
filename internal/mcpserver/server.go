@@ -5,7 +5,7 @@
 // Tools (one file each, tool_<name>.go):
 //
 //	list_workflows      the workflows on this machine, their kind (image or speech), and if each one is installed
-//	describe_workflow   one workflow in full: sizes and the subject, or the text and the voices; the license
+//	describe_workflow   one workflow in full: sizes and the subject, or the text, the voices and the details of each voice; the license
 //	install_workflow    download and verify the model files of a workflow
 //	uninstall_workflow  delete the model files of a workflow
 //	generate_image      make one image with an image workflow; waits until the PNG is on disk
@@ -41,7 +41,7 @@ const serverInstructions = `horus makes images and speech on this machine with l
 2. Call describe_workflow for that workflow once.
    An image workflow: read subject.rules and subject.examples. horus adds no style: it sends your subject
    to the model exactly as written. You own the look, the palette, the light and the composition, so write them in the subject.
-   A speech workflow: read text.rules, voices and tags. horus sends your text as written and adds no words.
+   A speech workflow: read text.rules, voices, voice_details and tags. horus sends your text as written and adds no words.
 3. For an image, call generate_image. It waits until the PNG is on disk (often 3 to 8 minutes, longer on a cold start)
    and returns its absolute path. Open the file and check it against what you asked. When that path is not on your
    machine, download the PNG from download_url with the header Authorization: Bearer <your HORUS_API_TOKEN>, then open it.
@@ -72,6 +72,10 @@ type tool struct {
 	args        []field
 	output      obj
 	body        func(ctx context.Context, c *call) (any, error)
+	// ungated: a down dependency is no error for this tool (list_workflows
+	// and describe_workflow, ADR 0053). The readiness check still runs, and
+	// list_workflows shows its report.
+	ungated bool
 }
 
 // Images is what the tools need from the image service internal/generate.
@@ -139,12 +143,16 @@ func (t tool) handler(ready ReadyFunc) mcp.ToolHandler {
 		var gate *jobdata.Readiness
 		if ready != nil {
 			r := ready(ctx)
-			if !r.Ready {
+			if !r.Ready && !t.ungated {
 				e := notReady(r)
 				logf("INFO", "call %s failed: %s", t.name, e)
 				return failResult(e), nil
 			}
 			gate = &r
+		}
+		if e := removedArgument(req.Params.Arguments); e != nil {
+			logf("INFO", "call %s failed: %s", t.name, e)
+			return failResult(e), nil
 		}
 		a, problems := parseArgs(req.Params.Arguments, t.args)
 		if len(problems) > 0 {

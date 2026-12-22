@@ -53,7 +53,17 @@ func (f *fakeWorker) Speak(ctx context.Context, t Text) (Speech, error) {
 	if err := os.WriteFile(t.Out, []byte("RIFF"), 0o644); err != nil {
 		return Speech{}, err
 	}
-	return Speech{Path: t.Out, Bytes: 4, Format: t.Format, AudioSeconds: 0.5, Transcript: t.Text, Started: started}, nil
+	return Speech{Path: t.Out, Bytes: 4, Format: t.Format, AudioSeconds: 0.5, Transcript: t.Text, Heard: heardEach(t.Text), Started: started}, nil
+}
+
+// heardEach is what the fake worker hears: each part of the text between
+// spaces is a word, each for 0.1 s.
+func heardEach(text string) []Heard {
+	var heard []Heard
+	for i, w := range strings.Fields(text) {
+		heard = append(heard, Heard{Word: w, Start: 0.1 * float64(i), End: 0.1 * float64(i+1)})
+	}
+	return heard
 }
 
 func (f *fakeWorker) Running() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.running }
@@ -159,6 +169,12 @@ func TestTheTextGoesToTheWorkerAsWritten(t *testing.T) {
 		res.Workflow != "talk" || !res.StartedWorker || res.AudioSeconds != 0.5 {
 		t.Fatalf("result %+v", res)
 	}
+	// One entry for each word of the text, with the times of the heard word
+	// at its place, and no time after the end of the file.
+	if want := WordTimes(text, heardEach(text), nil, 0.5); len(res.Words) == 0 || len(res.Words) != len(words(text)) ||
+		!reflect.DeepEqual(res.Words, want) || !res.Words[0].Aligned || res.Words[len(res.Words)-1].End > 0.5 {
+		t.Fatalf("words %+v, want %+v", res.Words, want)
+	}
 	if len(e.made) != 1 || e.made[0] != e.place {
 		t.Fatalf("the service made the workers %+v, want one at %+v", e.made, e.place)
 	}
@@ -166,19 +182,18 @@ func TestTheTextGoesToTheWorkerAsWritten(t *testing.T) {
 
 func TestTheSecondCallKeepsTheWorker(t *testing.T) {
 	e := newEnv(t)
-	out := filepath.Join(e.root, "mine", "two.mp3")
 	first, err := e.speak(Request{Text: "một"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := e.speak(Request{Text: "hai", Voice: ptr("beta"), OutPath: &out})
+	second, err := e.speak(Request{Text: "hai", Voice: ptr("beta")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(e.made) != 1 || !first.StartedWorker || second.StartedWorker {
 		t.Fatalf("workers made %d, started %v then %v: want 1, true then false", len(e.made), first.StartedWorker, second.StartedWorker)
 	}
-	if second.Path != out || second.Format != "mp3" || second.Voice != "beta" || e.worker.texts[1].Format != "mp3" {
+	if second.Format != "wav" || second.Voice != "beta" || e.worker.texts[1].Format != "wav" || second.Path == first.Path {
 		t.Fatalf("second call %+v, worker got %+v", second, e.worker.texts[1])
 	}
 }
@@ -212,20 +227,12 @@ func TestFailures(t *testing.T) {
 					t.Errorf("known %v", e.Details["known"])
 				}
 			}},
-		{name: "relative out_path", req: Request{Text: "xin chào", OutPath: ptr(filepath.Join("a", "b.wav"))}, code: "INVALID_ARGUMENT", check: field("out_path", "got")},
-		{name: "out_path with another end", req: Request{Text: "xin chào", OutPath: ptr(filepath.Join(os.TempDir(), "b.ogg"))}, code: "INVALID_ARGUMENT", check: field("out_path", "formats")},
 		{name: "an image workflow", req: Request{Workflow: "it-illustration", Text: "xin chào"}, code: "INVALID_ARGUMENT",
 			check: func(t *testing.T, e *herr.Error) {
 				field("workflow", "kind")(t, e)
 				if !strings.Contains(e.NextStep, "generate_image") {
 					t.Errorf("next_step %q does not name generate_image", e.NextStep)
 				}
-			}},
-		{name: "out_path exists", req: Request{Text: "xin chào"}, code: "OUTPUT_EXISTS",
-			prepare: func(e *env, r *Request) {
-				p := filepath.Join(e.root, "exists.wav")
-				os.WriteFile(p, []byte("old"), 0o644)
-				r.OutPath = &p
 			}},
 		{name: "no speech venv", req: Request{Text: "xin chào"}, code: "WORKFLOW_NOT_INSTALLED",
 			prepare: func(e *env, r *Request) { os.Remove(e.place.Python) }, check: missing("speech venv")},
@@ -314,18 +321,25 @@ func worker(message string, stopped bool) func(t *testing.T, e *herr.Error) {
 	}
 }
 
-func TestOverwriteReplacesTheFile(t *testing.T) {
+// TestTheCallNeverReplacesAFile: the caller gives no file path, so each call
+// writes a new file in the output folder.
+func TestTheCallNeverReplacesAFile(t *testing.T) {
 	e := newEnv(t)
-	p := filepath.Join(e.root, "exists.wav")
-	if err := os.WriteFile(p, []byte("old file"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	res, err := e.speak(Request{Text: "xin chào", OutPath: &p, Overwrite: true})
+	a, err := e.speak(Request{Text: "xin chào"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if data, _ := os.ReadFile(p); string(data) != "RIFF" || res.Bytes != 4 {
-		t.Fatalf("file %q, bytes %d", data, res.Bytes)
+	b, err := e.speak(Request{Text: "xin chào"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Path == b.Path {
+		t.Fatalf("two calls gave the same file %s", a.Path)
+	}
+	for _, p := range []string{a.Path, b.Path} {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("no file at %s: %v", p, err)
+		}
 	}
 }
 
@@ -461,7 +475,7 @@ func TestCheckThenRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if plan.Workflow != "talk" || plan.Text != text || plan.Voice != "alpha" || plan.Format != "wav" || plan.Overwrite ||
+	if plan.Workflow != "talk" || plan.Text != text || plan.Voice != "alpha" || plan.Format != "wav" ||
 		filepath.Dir(plan.Path) != filepath.Join(e.root, "out", "talk") || !strings.HasSuffix(plan.Path, ".wav") {
 		t.Fatalf("the plan %+v", plan)
 	}
@@ -476,7 +490,7 @@ func TestCheckThenRun(t *testing.T) {
 	if err := json.Unmarshal(raw, &back); err != nil || back != plan {
 		t.Fatalf("the plan after JSON: %+v, %v; want %+v", back, err, plan)
 	}
-	for _, key := range []string{`"workflow"`, `"text"`, `"voice"`, `"format"`, `"path"`, `"overwrite"`} {
+	for _, key := range []string{`"workflow"`, `"text"`, `"voice"`, `"format"`, `"path"`} {
 		if !strings.Contains(string(raw), key) {
 			t.Errorf("the JSON of the plan %s has no key %s", raw, key)
 		}
@@ -487,30 +501,6 @@ func TestCheckThenRun(t *testing.T) {
 	}
 	if res.Path != plan.Path || res.Transcript != text || res.Voice != "alpha" || !res.StartedWorker || e.worker.texts[0].Out != plan.Path {
 		t.Fatalf("result %+v, the worker got %+v", res, e.worker.texts)
-	}
-}
-
-// TestRunRefusesAFileThatCameAfterTheCheck: a plan without overwrite does
-// not replace a file that a person or another job wrote at its path after the
-// check. The run answers OUTPUT_EXISTS and does not reach the worker.
-func TestRunRefusesAFileThatCameAfterTheCheck(t *testing.T) {
-	e := newEnv(t)
-	out := filepath.Join(e.root, "later.wav")
-	plan, err := e.svc.Check(Request{Workflow: "talk", Text: "xin chào", OutPath: &out})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(out, []byte("a file of later"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	_, err = e.svc.Run(context.Background(), plan, Options{})
-	herrOf(t, err, "OUTPUT_EXISTS")
-	if data, _ := os.ReadFile(out); string(data) != "a file of later" || len(e.worker.texts) != 0 {
-		t.Fatalf("the file %q, %d requests to the worker; want the file kept and no request", data, len(e.worker.texts))
-	}
-	plan.Overwrite = true
-	if _, err := e.svc.Run(context.Background(), plan, Options{}); err != nil {
-		t.Fatalf("the same plan with overwrite: %v", err)
 	}
 }
 

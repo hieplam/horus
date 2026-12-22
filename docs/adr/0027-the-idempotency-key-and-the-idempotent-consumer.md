@@ -1,6 +1,6 @@
 # 0027. The idempotency key of a job, and the idempotent consumer
 
-- **Status:** Accepted
+- **Status:** Accepted; the fields `out_path` and `overwrite` of the fingerprint are superseded by 0054
 - **Date:** 2026-11-20
 - **Deciders:** the owner, in the planning session of epic #180
 

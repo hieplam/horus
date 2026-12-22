@@ -14,7 +14,7 @@ recognition model **Whisper small** (reads the transcript) and the audio codec
 | Part | State |
 |---|---|
 | The folder, `manifest.json` and `models.json` | Done. The program holds the folder. |
-| `list_workflows` and `describe_workflow` show `vi-speech` | Done. The kind is `speech`. `describe_workflow` shows the text limits, the voices, the tags and the formats. |
+| `list_workflows` and `describe_workflow` show `vi-speech` | Done. The kind is `speech`. `describe_workflow` shows the text limits, the voices, the details of each voice, the tags and the formats. |
 | The tool `generate_speech` | Done. |
 | `install_workflow`, `horus setup` and `horus doctor` for this workflow | Done. |
 | A real run through the horus MCP server | Done. See the section "Evidence". |
@@ -23,7 +23,7 @@ recognition model **Whisper small** (reads the transcript) and the audio codec
 
 | File | What it is |
 |---|---|
-| `manifest.json` | The public contract: summary, text limits, the 25 voices, the default voice, the tags, the formats and the measured timing. It has no graph, no subject and no output size. |
+| `manifest.json` | The public contract: summary, text limits, the 25 voices, the details of each voice (`voice_details`), the default voice, the tags, the formats and the measured timing. It has no graph, no subject and no output size. |
 | `models.json` | The 19 model files with repo, revision, license, byte size and SHA-256. The files come from 3 repos. |
 | `examples/` | `plain.mp3` and `tag.mp3`: two example audio files from the real run. |
 | `README.md` | This page. |
@@ -35,7 +35,7 @@ The caller gives a text and a voice name. Nothing else.
 | Item | Value |
 |---|---|
 | Text length | 2 to 4,000 characters. horus sends the text to the model as written. |
-| Voice | One of the 25 names in `manifest.json`. The default is `Hải Đăng`. |
+| Voice | One of the 25 names in `manifest.json`. The default is `Hải Đăng`. `voice_details` gives the gender, the accent, the style and the measured pitch of each voice. |
 | Tags | `[cười]` (laughs), `[thở dài]` (sighs), `[hắng giọng]` (clears the throat). The model reads any other `[tag]` aloud. |
 | Formats | `wav` and `mp3`. |
 
@@ -51,15 +51,87 @@ measured spread, so treat that file as wrong. `text.rules` of
 did: each syllable between spaces is one word (`hàng đợi` is 2
 words), in lower case, without punctuation and without the tags.
 
+## The time of each word
+
+The result of `generate_speech` has `words`: one entry for each word of the
+text, in the order of the text, with `start` and `end` in seconds from the
+start of the audio file. A `[tag]` has no entry. The speech recognition model
+gives the times of the words of the transcript, and horus gives each word of
+the text the times of the heard word at its place. An entry with
+`aligned: false` is a word that the transcript does not have at its place:
+horus calculates its times from the heard words around it. To cut the audio
+between two sentences, cut at the `start` of the first word of the next
+sentence. `word_times` of `describe_workflow` gives these rules and the
+measured error.
+
 ## The voices
 
-The 25 preset voices come from the Python package `vieneu` 3.8.4, file
+The 25 preset voices come from the Python package `vieneu` 3.8.7, file
 `vieneu/assets/voices_v3_turbo.json`. `manifest.json` holds the names exactly as
 that file writes them: `Adam bựa`, `Trúc Ly`, `Thiện Minh`, `Mai Anh`,
 `Hải Đăng`, `Thùy Dung`, `Thiền Tâm Đức`, `Ngọc Huyền`, `Quang Sơn`,
 `Ngọc Trân`, `Minh Đức`, `Phạm Tuyên`, `Thái Sơn`, `Xuân Vĩnh`, `Thanh Bình`,
 `Ngọc Linh`, `Đoan Trang`, `Thục Đoan`, `Minh Triết`, `Mỹ Duyên`, `Quỳnh Anh`,
 `Đức Trí`, `Kim Thanh`, `Adam`, `Quốc Tuấn`.
+
+A caller cannot listen to a voice. So `voice_details` of `manifest.json` has
+one entry for each voice, and `describe_workflow` shows it. A caller chooses a
+voice from these facts:
+
+| Field | Where it comes from |
+|---|---|
+| `gender` (`male`, `female`), `region` (the accent: `north`, `central`, `south`), `style` (`natural`, `storytelling`, `news`) | The voice table of the package, the same file `voices_v3_turbo.json`. The table has no age, so an entry has no age. |
+| `median_pitch_hz` | Measured. The median of the pitch (the fundamental frequency) of all the voiced frames of the 10 files of the voice. A smaller number is a lower voice. |
+| `wrong_word_share` | Measured. The median of the share of wrong words of the 10 files of the voice. |
+
+No fact comes from the name of a voice. `Adam` and `Adam bựa` are two
+different voices.
+
+Measured on 2026-12-09 with [`tests/speech/voices.py`](../../tests/speech/voices.py)
+`--runs 2`: each voice speaks the 5 sentences of
+[`tests/speech/sentences.json`](../../tests/speech/sentences.json) two times
+(250 files). The pitch comes from `librosa.pyin` with a search range of 55 to
+450 Hz. The columns "Pitch of the files" and "Worst share" show the spread: the
+lowest and the highest median pitch of one file, and the largest share of one
+file. Two voices whose pitch differs by less than this spread are equal for a
+caller.
+
+| Voice | Gender | Region | Style | Pitch (Hz) | Pitch of the files (Hz) | Share of wrong words | Worst share |
+|---|---|---|---|---:|---:|---:|---:|
+| `Adam bựa` | male | north | natural | 156 | 147 to 172 | 0.000 | 0.062 |
+| `Trúc Ly` | female | north | natural | 254 | 240 to 274 | 0.000 | 0.235 |
+| `Thiện Minh` | male | north | storytelling | 110 | 100 to 116 | 0.031 | 0.235 |
+| `Mai Anh` | female | north | news | 203 | 195 to 221 | 0.062 | 0.118 |
+| `Hải Đăng` | male | north | natural | 154 | 144 to 166 | 0.000 | 0.176 |
+| `Thùy Dung` | female | south | news | 220 | 215 to 231 | 0.216 | 0.294 |
+| `Thiền Tâm Đức` | male | north | storytelling | 100 | 94 to 110 | 0.051 | 0.118 |
+| `Ngọc Huyền` | female | north | natural | 209 | 195 to 221 | 0.029 | 0.118 |
+| `Quang Sơn` | male | central | natural | 143 | 127 to 168 | 0.375 | 0.588 |
+| `Ngọc Trân` | female | central | natural | 193 | 172 to 202 | 0.281 | 0.588 |
+| `Minh Đức` | male | north | news | 156 | 137 to 170 | 0.000 | 0.118 |
+| `Phạm Tuyên` | male | north | natural | 107 | 98 to 114 | 0.000 | 0.118 |
+| `Thái Sơn` | male | south | storytelling | 126 | 118 to 132 | 0.079 | 0.188 |
+| `Xuân Vĩnh` | male | north | natural | 109 | 100 to 115 | 0.051 | 0.154 |
+| `Thanh Bình` | male | north | storytelling | 170 | 146 to 204 | 0.070 | 0.154 |
+| `Ngọc Linh` | female | north | storytelling | 203 | 195 to 214 | 0.000 | 0.062 |
+| `Đoan Trang` | female | north | natural | 240 | 216 to 254 | 0.020 | 0.080 |
+| `Thục Đoan` | female | south | storytelling | 243 | 233 to 263 | 0.070 | 0.176 |
+| `Minh Triết` | male | south | news | 148 | 138 to 152 | 0.157 | 0.250 |
+| `Mỹ Duyên` | female | south | storytelling | 236 | 223 to 254 | 0.029 | 0.125 |
+| `Quỳnh Anh` | female | north | storytelling | 217 | 208 to 232 | 0.020 | 0.125 |
+| `Đức Trí` | male | south | storytelling | 101 | 88 to 108 | 0.000 | 0.059 |
+| `Kim Thanh` | female | south | storytelling | 224 | 211 to 231 | 0.000 | 0.118 |
+| `Adam` | male | south | natural | 90 | 80 to 101 | 0.020 | 0.176 |
+| `Quốc Tuấn` | male | north | natural | 157 | 140 to 165 | 0.029 | 0.125 |
+
+The speech recognition model reads the two voices of the region `central`
+badly: the median share of `Quang Sơn` (0.375) is above the limit 0.344, and
+`Ngọc Trân` has 0.281. A caller that checks `wrong_word_share` of a result
+gets many refused files with these two voices. This does not prove that their
+audio is wrong: nobody listened to the files.
+
+When the package gets a new version, or a voice changes, run the script again
+and copy the list `voice_details` of its last lines into `manifest.json`.
 
 ## Models
 
@@ -89,6 +161,24 @@ AMD Ryzen 7 4800H, CPU only, Windows 11. The details are in the section
 | Memory at the peak, short text | 1,973 MB |
 | Memory at the peak, a text of 3,999 characters | 5,255 MB |
 | Share of wrong words, 240 files of the 5 test sentences | 0 in 133 files, 0.294 at worst. The limit of the real run is 0.344. |
+
+The error of `words`, measured on 2026-12-09 with
+[`tests/speech/word_times.py`](../../tests/speech/word_times.py) on the same
+PC: 20 files of 3 sentences in 4 voices (1,044 words). The measured places are
+the 52 places where one sentence ends and the next sentence starts. The
+reference of a place is the pause that ffmpeg finds there.
+
+| Fact | Value |
+|---|---|
+| Start of the first word of a sentence, against the end of the pause before it | median 4 ms, 9 of 10 places within 234 ms, worst 511 ms |
+| End of the last word of a sentence, against the start of the pause after it | median 62 ms, 9 of 10 places within 211 ms, worst 1,057 ms |
+| Starts that are before the end of the sentence before | 0 of 52 |
+| Words with `aligned: true` | 924 of 1,044 (0.885) |
+| Time of one call, 3 sentences (11 to 14 s of audio) | 25 to 36 s |
+
+The largest errors are at a `[tag]`: the sound of the tag is between the
+pause and the word. No reference exists for a word in the middle of a
+sentence, so its error is not measured.
 
 ## Evidence
 

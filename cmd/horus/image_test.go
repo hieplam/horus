@@ -185,9 +185,8 @@ func TestGenerateImageTool(t *testing.T) {
 	cs := connect(t, mcpserver.New(newImages(""), nil, nil), &mcp.ClientOptions{ProgressNotificationHandler: func(_ context.Context, r *mcp.ProgressNotificationClientRequest) {
 		got <- fmt.Sprintf("%v %s", r.Params.ProgressToken, r.Params.Message)
 	}})
-	out := filepath.Join(tmp, "images", "a.png")
 	params := &mcp.CallToolParams{Name: "generate_image", Arguments: json.RawMessage(
-		`{"workflow": "it-illustration", "subject": "` + testSubject + `", "out_path": ` + quote(out) + `, "seed": 18446744073709551615}`)}
+		`{"workflow": "it-illustration", "subject": "` + testSubject + `", "seed": 18446744073709551615}`)}
 	params.SetProgressToken("tok-1")
 	res, err := cs.CallTool(context.Background(), params)
 	if err != nil {
@@ -195,7 +194,8 @@ func TestGenerateImageTool(t *testing.T) {
 	}
 	env := envelopeOf(t, res)
 	r, _ := env["result"].(map[string]any)
-	if res.IsError || env["ok"] != true || r["path"] != out || r["job_id"] != "job-1" {
+	out, _ := r["path"].(string)
+	if res.IsError || env["ok"] != true || !strings.HasPrefix(out, filepath.Join(tmp, "out")) || r["job_id"] != "job-1" {
 		t.Fatalf("got %v", env)
 	}
 	text := res.Content[0].(*mcp.TextContent).Text

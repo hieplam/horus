@@ -1,6 +1,6 @@
 # 0039. In the stack, generate_image takes and gives host paths in shared folders, and horus stack-mounts writes the mounts
 
-- **Status:** Accepted
+- **Status:** Accepted; the `out_path` of the caller is superseded by 0054
 - **Date:** 2026-11-20
 - **Deciders:** the agent of task #202, by the standing rules of epic #180
 

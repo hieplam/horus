@@ -174,7 +174,7 @@ func TestSpeechSetupPrintsTheStepsOfTheSpecAndChangesNothing(t *testing.T) {
 			steps := []string{
 				"  1. install the system package Python 3.12 (needs -with-packages): " + r.manager + " " + r.args[0] + "\n",
 				"  2. install the system package FFmpeg (needs -with-packages): " + r.manager + " " + r.args[1] + "\n",
-				"  3. make the speech venv in " + r.place.Venv + ", then run: " + r.place.Python + " -m pip install --disable-pip-version-check vieneu==3.8.4 faster-whisper==1.2.1\n",
+				"  3. make the speech venv in " + r.place.Venv + ", then run: " + r.place.Python + " -m pip install --disable-pip-version-check vieneu==3.8.7 faster-whisper==1.2.1\n",
 				"  4. download speech model.bin (0.00 GB) to " + filepath.Join(r.place.Models, "tts", "model.bin") + "\n",
 			}
 			last := -1
@@ -218,7 +218,7 @@ func TestSpeechSetupYesWithPackagesMakesTheSpeechSetup(t *testing.T) {
 			if got, want := readText(r.record), r.args[0]+"\n"+r.args[1]+"\n"; got != want {
 				t.Errorf("the package manager got %q, want %q", got, want)
 			}
-			if got := readText(r.pip); got != "-m pip install --disable-pip-version-check vieneu==3.8.4 faster-whisper==1.2.1\n" {
+			if got := readText(r.pip); got != "-m pip install --disable-pip-version-check vieneu==3.8.7 faster-whisper==1.2.1\n" {
 				t.Errorf("pip got %q", got)
 			}
 			order := []string{"-- install the system package Python 3.12", "-- install the system package FFmpeg",
@@ -231,7 +231,7 @@ func TestSpeechSetupYesWithPackagesMakesTheSpeechSetup(t *testing.T) {
 				}
 				last = i
 			}
-			if got, ok := platform.InstallRecordPackages(r.place.Venv, platform.RecordSpeechVenv); !ok || strings.Join(got, " ") != "vieneu==3.8.4 faster-whisper==1.2.1" {
+			if got, ok := platform.InstallRecordPackages(r.place.Venv, platform.RecordSpeechVenv); !ok || strings.Join(got, " ") != "vieneu==3.8.7 faster-whisper==1.2.1" {
 				t.Errorf("the install record: %v %v", got, ok)
 			}
 			if *r.requests != 1 {

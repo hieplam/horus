@@ -201,7 +201,16 @@ func (g speechGlue) Speak(ctx context.Context, t speak.Text) (speak.Speech, erro
 	case err != nil:
 		return speak.Speech{}, err
 	}
-	return speak.Speech{Path: sp.Path, Bytes: sp.Bytes, Format: sp.Format, AudioSeconds: sp.AudioSeconds, Transcript: sp.Transcript, Started: sp.Started}, nil
+	heard := make([]speak.Heard, len(sp.Words))
+	for i, w := range sp.Words {
+		heard[i] = speak.Heard{Word: w.Word, Start: w.Start, End: w.End}
+	}
+	pauses := make([]speak.Pause, len(sp.Pauses))
+	for i, p := range sp.Pauses {
+		pauses[i] = speak.Pause{Start: p[0], End: p[1]}
+	}
+	return speak.Speech{Path: sp.Path, Bytes: sp.Bytes, Format: sp.Format, AudioSeconds: sp.AudioSeconds, Transcript: sp.Transcript,
+		Heard: heard, Pauses: pauses, Started: sp.Started}, nil
 }
 
 func (g speechGlue) Running() bool { return g.w.PID() != 0 }

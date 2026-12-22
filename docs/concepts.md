@@ -193,6 +193,15 @@ small difference does not prove a wrong file. The result has
 does not have, and `describe_workflow` gives the share that a right file can
 have.
 
+**Word times.** The start and the end of each word of the text in the audio
+file, in seconds: the field `words` of the result of `generate_speech`. The
+speech model does not give them. The speech recognition model gives the times
+of the words of the transcript, and horus gives each word of the text the
+times of the heard word at its place. A word that the transcript does not
+have at its place gets `aligned: false`, and its times come from the heard
+words around it. A caller uses the times to show a subtitle line, or to cut
+the audio between two sentences.
+
 **Speech worker.** A Python process that holds the speech model and the speech
 recognition model in memory, so each call does not load them again. `horus mcp`
 starts it at the first `generate_speech` call. See
@@ -232,9 +241,9 @@ mcp` (`horus register -docker`). Over HTTP, its harness connects to
 `http://127.0.0.1:8190/mcp` with the bearer token `HORUS_API_TOKEN`
 (`horus register -http`). See [MCP over HTTP](mcp.md#mcp-over-http-mcp).
 
-**If wrong.** When a dependency is down, an agent cannot start a session, and
-a call gets `NOT_READY` with the name of the dependency. When it is up again,
-horus serves again. The Horus UI shows the dependency that is down. Over HTTP,
+**If wrong.** When a dependency is down, an agent still starts a session and
+`list_workflows` names the dependency. A call that needs it gets `NOT_READY`
+with the next step. When it is up again, the same session works. The Horus UI shows the dependency that is down. Over HTTP,
 a request without the right token gets 401.
 
 ## Job queue and shared folder
@@ -246,8 +255,9 @@ gets its place in the queue and its estimated start as progress. See
 [`generate_image` in the stack](mcp.md#generate_image-in-the-stack).
 
 **Shared folder.** A folder of this machine that the stack mounts into its
-containers. An agent of the stack can ask for a PNG only in a shared folder,
-and it gets the path of this machine back. `HORUS_SHARED_DIRS` names the
+containers. horus writes each PNG and audio file into its output folder, which
+is a shared folder, and the result gives the path of this machine and the URL
+of the file (`download_url`). `HORUS_SHARED_DIRS` names the
 shared folders, and `horus stack-mounts` writes their mounts.
 
 **Models folder of the stack.** The folder of this machine with the model
@@ -256,8 +266,8 @@ into `horus-api`. In the stack, `install_workflow` downloads only model files
 into it, and never installs ComfyUI. See
 [the model files in the stack](mcp.md#the-model-files-in-the-stack).
 
-**If wrong.** An `out_path` outside the shared folders gets
-`INVALID_ARGUMENT` with the list of the shared folders. A full queue gives
+**If wrong.** A call with `out_path` gets `INVALID_ARGUMENT` that names
+`out_path`: the caller gives no file path ([ADR 0054](adr/0054-the-caller-gives-no-file-path-and-downloads-the-file.md)). A full queue gives
 `QUEUE_FULL`: call again after `details.retry_after_seconds`. A stack without
 `HORUS_MODELS_DIR` shows each image workflow as `not_installed`, and its
 `install_workflow` gives `BACKEND_NOT_INSTALLED` that names the setting.

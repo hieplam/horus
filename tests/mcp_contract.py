@@ -68,7 +68,7 @@ ERROR_KEYS = {"code", "message", "retryable", "action_by", "next_step", "details
 # of 2 to 500 characters. The fake speech worker answers with the text as the transcript.
 SPEECH = "stand-in-speech"
 SPEECH_TEXT = "Xin chào  [laugh] các bạn, hôm nay chúng ta nói về hàng đợi."
-SPEECH_ARGUMENTS = {"workflow", "text", "voice", "out_path", "overwrite"}
+SPEECH_ARGUMENTS = {"workflow", "text", "voice"}
 # Words that an argument of generate_speech must not have: the caller gives only a text and a voice (goal row speech-hidden).
 SETUP_WORDS = ("engine", "python", "ffmpeg", "ffprobe", "loudness", "lufs", "venv", "vieneu", "whisper")
 
@@ -482,7 +482,7 @@ async def session_checks(connect, sandbox: dict[str, str], tmp: Path, c: Checks,
             props = schema.get("properties", {})
             words = sorted({w for name, p in props.items() for w in SETUP_WORDS
                             if w in f"{name} {p.get('title', '')} {p.get('description', '')}".lower()})
-            c.check("generate_speech takes only workflow, text, voice, out_path and overwrite; no argument names an engine, "
+            c.check("generate_speech takes only workflow, text and voice; no argument names an engine, "
                     "Python, ffmpeg or the loudness", set(props) == SPEECH_ARGUMENTS and not words
                     and set(schema.get("required", [])) == {"workflow", "text"}, f"arguments {sorted(props)}, words {words}",
                     key="speech-hidden")
@@ -508,8 +508,10 @@ async def session_checks(connect, sandbox: dict[str, str], tmp: Path, c: Checks,
             if not stack:
                 res = env_of(await s.call_tool("describe_workflow", {"workflow": "stand-in-speech"}))
                 r = res.get("result") or {}
-                c.check("describe_workflow of a speech workflow shows the voices, tags and formats, and no graph",
+                c.check("describe_workflow of a speech workflow shows the voices, the details of each voice, tags and formats, and no graph",
                         res["ok"] and r.get("kind") == "speech" and r.get("voices") == ["alpha", "beta"] and r.get("default_voice") == "alpha"
+                        and [(d.get("name"), d.get("gender"), d.get("median_pitch_hz")) for d in r.get("voice_details") or []]
+                        == [("alpha", "male", 110), ("beta", "female", 210)]
                         and r.get("tags") and r.get("formats") == ["wav", "mp3"] and r.get("text", {}).get("max_chars")
                         and r.get("output") is None and r.get("subject") is None and "graph" not in json.dumps(res), json.dumps(res)[:400])
                 jobs = len(Fake.prompts)
@@ -546,16 +548,16 @@ async def session_checks(connect, sandbox: dict[str, str], tmp: Path, c: Checks,
             async def on_progress(p, total, message):
                 progress.append(message or "")
 
-            # Each run on the stack writes its own file, so that the stdio run and the HTTP run can share one stack.
-            out = (shared if stack else tmp / "images") / ("queue-http.png" if HTTP_RUN else "queue.png")
+            # The caller gives no path (ADR 0054): horus writes the PNG into its output folder and gives its path.
             res = env_of(await s.call_tool("generate_image", {"workflow": "it-illustration", "subject": SUBJECT,
-                                                             "out_path": str(out), "seed": 7}, progress_callback=on_progress))
+                                                             "seed": 7}, progress_callback=on_progress))
             r = res.get("result") or {}
+            out = Path(r.get("path", ""))
             # backend_job_id is the id of the job in ComfyUI, on the host and in the stack.
             graph = Fake.prompts.get(r.get("backend_job_id", ""), {}).get("graph", {})
             caption = next((n["inputs"]["text"] for n in graph.values() if n["class_type"] == "CLIPTextEncode"), "")
-            c.check("generate_image writes a PNG at out_path and returns its path, seed and backend_job_id",
-                    res["ok"] and Path(r.get("path", "")) == out and out.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n" and r.get("seed") == 7
+            c.check("generate_image writes a PNG and returns its path, seed and backend_job_id",
+                    res["ok"] and out.is_file() and out.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n" and r.get("seed") == 7
                     and r.get("backend_job_id") in Fake.prompts and "queue_seconds" in r,
                     json.dumps(res)[:400])
             # horus is style-neutral: the caller owns the look, the palette and the design system.
@@ -564,13 +566,18 @@ async def session_checks(connect, sandbox: dict[str, str], tmp: Path, c: Checks,
             sampler = next((n["inputs"] for n in graph.values() if n["class_type"] == "KSampler"), {})
             c.check("seed 7 reaches the sampler of the graph", sampler.get("seed") == 7, str(sampler)[:200])
             c.check("generate_image sends progress notifications", len(progress) >= 1, str(progress))
-            # download_url (ADR 0046): over HTTP, the URL of the download route of the job at the Host of the call, and a GET
-            # with the token gives the PNG that horus wrote, byte for byte. Over stdio and on the direct path, null.
+            # download_url (ADR 0046, ADR 0054): over HTTP, the URL of the download route of the job at the Host of the call,
+            # and a GET with the token gives the PNG that horus wrote, byte for byte. Over stdio in the stack, the URL at
+            # 127.0.0.1 of the port of horus api. On the direct path, null.
             if HTTP_RUN:
                 ok, detail = await download_check(r, out)
+            elif stack:
+                want = f"http://127.0.0.1:{os.environ.get('HORUS_API_PORT', '8190')}/files/{r.get('job_id', '')}"
+                ok, detail = res["ok"] and r.get("download_url") == want, json.dumps(res)[:300]
             else:
                 ok, detail = res["ok"] and "download_url" in r and r["download_url"] is None, json.dumps(res)[:300]
-            c.check("download_url: over HTTP the PNG of the call, byte for byte; over stdio null", ok, detail)
+            c.check("download_url: over HTTP the PNG of the call, byte for byte; over stdio in the stack the URL at 127.0.0.1; "
+                    "on the direct path null", ok, detail)
             if stack:
                 # The stack ran the call: the PNG is at the host path of the shared folder, the fake ComfyUI got the job
                 # from the worker (the job row names the worker and the id of the job in the fake), and job_id is a horus
@@ -583,7 +590,8 @@ async def session_checks(connect, sandbox: dict[str, str], tmp: Path, c: Checks,
                         f"row {row} {json.dumps(res)[:300]}")
 
             res = env_of(await s.call_tool("generate_image", {"workflow": "it-illustration", "subject": SUBJECT, "out_path": str(out)}))
-            c.check("existing out_path -> OUTPUT_EXISTS", (res.get("error") or {}).get("code") == "OUTPUT_EXISTS", json.dumps(res)[:300])
+            c.check("out_path -> INVALID_ARGUMENT that names out_path (ADR 0054)",
+                    (res.get("error") or {}).get("code") == "INVALID_ARGUMENT" and "out_path" in json.dumps(res.get("error")), json.dumps(res)[:300])
 
             res = env_of(await s.call_tool("generate_image", {"workflow": "it-illustration", "subject": SUBJECT, "width": 1000}))
             e = res.get("error") or {}
@@ -765,16 +773,25 @@ async def speech_checks(s: ClientSession, sandbox: dict[str, str], tmp: Path, c:
     async def on_progress(p, total, message):
         progress.append(message or "")
 
-    out = tmp / "speech-out" / "one.wav"
-    res = env_of(await s.call_tool("generate_speech", {"workflow": SPEECH, "text": SPEECH_TEXT, "voice": "beta", "out_path": str(out)},
+    res = env_of(await s.call_tool("generate_speech", {"workflow": SPEECH, "text": SPEECH_TEXT, "voice": "beta"},
                                    progress_callback=on_progress))
     r = res.get("result") or {}
+    out = Path(r.get("path", ""))
     data = out.read_bytes() if out.is_file() else b""
-    c.check("generate_speech writes the audio file at out_path and returns the transcript of the worker (the text as written) and wrong_word_share 0",
-            res["ok"] and Path(r.get("path", "")) == out and data[:4] == b"RIFF" and r.get("bytes") == len(data)
+    c.check("generate_speech writes the audio file and returns its path, the transcript of the worker (the text as written) and wrong_word_share 0",
+            res["ok"] and data[:4] == b"RIFF" and r.get("bytes") == len(data)
             and r.get("transcript") == SPEECH_TEXT and r.get("wrong_word_share") == 0 and "wrong_word_share" in r
             and r.get("voice") == "beta" and r.get("format") == "wav"
             and r.get("audio_seconds", 0) > 0 and r.get("started_worker") is True, json.dumps(res)[:400], key="speech-file")
+    # The fake worker hears each part of the text between spaces as a word. The text has 12 words and one [tag].
+    words = r.get("words") or []
+    ends = [t for w in words for t in (w.get("start", -1), w.get("end", -1))]
+    c.check("generate_speech returns words: one entry for each word of the text as written, no entry for the [tag], times that "
+            "never go back and end at most at audio_seconds",
+            [w.get("word") for w in words] == ["Xin", "chào", "các", "bạn", "hôm", "nay", "chúng", "ta", "nói", "về", "hàng", "đợi"][:len(words)]
+            and len(words) == 12 and all(w.get("aligned") is True for w in words)
+            and ends == sorted(ends) and ends[0] >= 0 and ends[-1] <= r.get("audio_seconds", 0) and ends[-1] > ends[0],
+            json.dumps(words, ensure_ascii=False)[:400], key="speech-words")
     c.check("generate_speech sends progress notifications", len(progress) >= 1, str(progress), key="speech-progress")
 
     states = await speech_states(s)
@@ -821,9 +838,9 @@ async def speech_checks(s: ClientSession, sandbox: dict[str, str], tmp: Path, c:
             and details(errs, "known") == [["alpha", "beta"]] and speaks() == before,
             json.dumps(errs)[:400], key="speech-failure:voice", answers=errs)
 
-    errs = await errors({"out_path": "speech-out/relative.wav"}, {"out_path": str(tmp / "speech-out" / "a.ogg")})
-    c.check("out_path not absolute, or not .wav or .mp3 -> INVALID_ARGUMENT field=out_path",
-            refusal(errs, "INVALID_ARGUMENT", "caller") and details(errs, "field") == ["out_path"] * 2 and speaks() == before,
+    errs = await errors({"out_path": str(tmp / "speech-out" / "a.wav")}, {"overwrite": True})
+    c.check("out_path or overwrite -> INVALID_ARGUMENT that names the argument (ADR 0054)",
+            refusal(errs, "INVALID_ARGUMENT", "caller") and details(errs, "field") == ["out_path", "overwrite"] and speaks() == before,
             json.dumps(errs)[:400], key="speech-failure:out-path", answers=errs)
 
     errs = await errors({"workflow": "it-illustration"})
@@ -832,10 +849,6 @@ async def speech_checks(s: ClientSession, sandbox: dict[str, str], tmp: Path, c:
             and "generate_image" in errs[0].get("next_step", "") and speaks() == before,
             json.dumps(errs)[:400], key="speech-failure:kind", answers=errs)
 
-    errs = await errors({"out_path": str(out)})
-    c.check("an existing out_path without overwrite -> OUTPUT_EXISTS",
-            refusal(errs, "OUTPUT_EXISTS", "caller") and details(errs, "path") == [str(out)] and speaks() == before,
-            json.dumps(errs)[:400], key="speech-failure:output-exists", answers=errs)
 
     model = Path(sandbox["speech_model"])
     hidden = model.with_name(model.name + ".away")
@@ -860,14 +873,14 @@ async def speech_worker_checks(server_cmd: list[str], base_env: dict[str, str], 
     errs, left = [], []
     for mode in ("die", "error"):
         params = StdioServerParameters(command=server_cmd[0], args=server_cmd[1:], env={**base_env, "HORUS_FAKE_SPEECH": mode})
-        out = tmp / "speech-out" / f"{mode}.wav"
+        before = sorted((tmp / "out" / SPEECH).glob("*"))
         with open(tmp / f"server-speech-{mode}.stderr.log", "w", encoding="utf-8") as errlog:
             async with stdio_client(params, errlog=errlog) as (read, write):
                 async with ClientSession(read, write) as s:
                     await s.initialize()
-                    res = env_of(await s.call_tool("generate_speech", {"workflow": SPEECH, "text": SPEECH_TEXT, "out_path": str(out)}))
+                    res = env_of(await s.call_tool("generate_speech", {"workflow": SPEECH, "text": SPEECH_TEXT}))
         errs.append(res.get("error") or {})
-        left.append(out.exists())
+        left.append(sorted((tmp / "out" / SPEECH).glob("*")) != before)
     c.check("a speech worker that stops or reports an error -> GENERATION_FAILED, retryable, action_by=retry, with details.worker_message",
             refusal(errs, "GENERATION_FAILED", "retry") and all(e.get("retryable") is True and "generate_speech" in e.get("next_step", "")
                                                                and (e.get("details") or {}).get("worker_message") for e in errs)
@@ -877,7 +890,8 @@ async def speech_worker_checks(server_cmd: list[str], base_env: dict[str, str], 
 # The system package that the install of ComfyUI needs (spec docs/specs/2026-11-15-release-install.md,
 # "The setup plan"): its name, its package manager, the arguments of the manager and its program.
 PACKAGE = (("7-Zip", "winget", ["install", "--id", "7zip.7zip", "-e", "--accept-source-agreements", "--accept-package-agreements"], "7z")
-           if os.name == "nt" else ("Python 3.12", "brew", ["install", "python@3.12"], "python3.12"))
+           if os.name == "nt" else ("Python 3.12", "uv", ["python", "install", "3.12"], "python3.12")
+           if sys.platform == "linux" else ("Python 3.12", "brew", ["install", "python@3.12"], "python3.12"))
 
 
 def fake_program(bindir: Path, name: str, record: Path) -> Path:
@@ -984,12 +998,16 @@ async def setup_checks(server_cmd: list[str], base_env: dict[str, str], tmp: Pat
 SPEECH_PACKAGES = ((("Python 3.12", ["install", "--id", "Python.Python.3.12", "-e", "--accept-source-agreements", "--accept-package-agreements"]),
                     ("FFmpeg", ["install", "--id", "Gyan.FFmpeg", "-e", "--accept-source-agreements", "--accept-package-agreements"]))
                    if os.name == "nt" else
+                   (("Python 3.12", ["python", "install", "3.12"]), ("FFmpeg", ["apt-get", "install", "-y", "ffmpeg"]))
+                   if sys.platform == "linux" else
                    (("Python 3.12", ["install", "python@3.12"]), ("FFmpeg", ["install", "ffmpeg"])))
-SPEECH_PINS = ["vieneu==3.8.4", "faster-whisper==1.2.1"]
+# The package manager of each speech package.
+SPEECH_MANAGERS = ("winget", "winget") if os.name == "nt" else ("uv", "sudo") if sys.platform == "linux" else ("brew", "brew")
+SPEECH_PINS = ["vieneu==3.8.7", "faster-whisper==1.2.1"]
 
 
 def fake_package_manager(bindir: Path, name: str, record: Path, src: Path, local: Path) -> None:
-    """A fake winget or brew: it appends its arguments to record, then puts a copy of src (the fake speech worker,
+    """A fake winget, brew, uv or sudo (for apt-get): it appends its arguments to record, then puts a copy of src (the fake speech worker,
     which is also a fake Python) where the real one puts each program: Python 3.12, or ffmpeg and ffprobe."""
     bindir.mkdir(parents=True, exist_ok=True)
     if os.name == "nt":
@@ -1005,7 +1023,7 @@ def fake_package_manager(bindir: Path, name: str, record: Path, src: Path, local
         path.write_text("#!/bin/sh\n"
                         f"printf '%s\\n' \"$*\" >> '{record}'\n"
                         'case "$*" in\n'
-                        f"  *python@3.12*) cp '{src}' '{bindir}/python3.12' ;;\n"
+                        f"  *python@3.12*|'python install 3.12') cp '{src}' '{bindir}/python3.12' ;;\n"
                         f"  *ffmpeg*) cp '{src}' '{bindir}/ffmpeg'; cp '{src}' '{bindir}/ffprobe' ;;\n"
                         "esac\nexit 0\n", encoding="utf-8")
         path.chmod(0o755)
@@ -1030,9 +1048,10 @@ async def speech_setup_checks(server_cmd: list[str], base_env: dict[str, str], s
         {"role": "speech", "repo_path": "voice.bin", "folder": "tts", "url": "http://127.0.0.1:9/voice.bin",
          "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}]}, indent=1), encoding="utf-8")
     bindir, record, worker = bare / "bin", bare / "package-manager.args", bare / "speech-worker.record"
-    manager = "winget" if os.name == "nt" else "brew"
-    fake_package_manager(bindir, manager, record, Path(sandbox["speech_dir"]) / "venv" / (
-        "Scripts/python.exe" if os.name == "nt" else "bin/python"), local)
+    manager = SPEECH_MANAGERS[0]
+    for m in sorted(set(SPEECH_MANAGERS)):
+        fake_package_manager(bindir, m, record, Path(sandbox["speech_dir"]) / "venv" / (
+            "Scripts/python.exe" if os.name == "nt" else "bin/python"), local)
     system = [str(Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32")] if os.name == "nt" else ["/usr/bin", "/bin"]
     env = {**base_env, "HORUS_WORKFLOWS_DIR": str(flows), "HORUS_SPEECH_DIR": str(speech), "HORUS_ROOT": str(bare),
            "HORUS_HOME": str(home / "horus"), "HORUS_OUTPUT_DIR": str(bare / "out"), "HORUS_COMFYUI_DIR": str(bare / "no-comfyui"),
@@ -1057,7 +1076,7 @@ async def speech_setup_checks(server_cmd: list[str], base_env: dict[str, str], s
                         "details.steps in order: Python 3.12, FFmpeg, the speech venv, the model file; no ComfyUI step",
                         e.get("code") == "SETUP_CONFIRMATION_REQUIRED" and e.get("action_by") == "human"
                         and [(st.get("kind"), st.get("name")) for st in steps] == want
-                        and all(Path(commands[i][0]).stem == manager and commands[i][1:] == SPEECH_PACKAGES[i][1] for i in (0, 1))
+                        and all(Path(commands[i][0]).stem == SPEECH_MANAGERS[i] and commands[i][1:] == SPEECH_PACKAGES[i][1] for i in (0, 1))
                         and len(commands) == 4 and commands[2][-2:] == SPEECH_PINS and steps[2].get("dir") == str(venv)
                         and steps[3].get("dir") == str(model.parent), json.dumps(res)[:600], key="speech-setup:plan")
 
@@ -1092,8 +1111,8 @@ async def speech_setup_checks(server_cmd: list[str], base_env: dict[str, str], s
 
                 model.parent.mkdir(parents=True, exist_ok=True)
                 model.write_bytes(data)  # what the download puts there
-                out = bare / "out" / "after-install.wav"
-                spoken = env_of(await s.call_tool("generate_speech", {"workflow": SPEECH, "text": SPEECH_TEXT, "out_path": str(out)}))
+                spoken = env_of(await s.call_tool("generate_speech", {"workflow": SPEECH, "text": SPEECH_TEXT}))
+                out = Path(str((spoken.get("result") or {}).get("path", "")))
                 listed = env_of(await s.call_tool("list_workflows", {}))
                 states = {w["name"]: w["install_state"] for w in (listed.get("result") or {}).get("workflows", [])}
                 c.check("after install_workflow and the model file, generate_speech writes the audio file, and list_workflows shows "

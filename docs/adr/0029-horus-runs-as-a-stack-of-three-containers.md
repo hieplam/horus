@@ -1,6 +1,6 @@
 # 0029. horus runs as a Docker stack of 3 containers next to the ComfyUI of the host, and serves only when the 4 are up
 
-- **Status:** Accepted
+- **Status:** Accepted; the exit of a new session is superseded by 0053, the `out_path` in a shared folder by 0054
 - **Date:** 2026-11-20
 - **Deciders:** the owner, in the planning session of epic #180
 

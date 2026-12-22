@@ -70,24 +70,24 @@ func TestReadyOnly(t *testing.T) {
 	}
 }
 
-// TestMCPStartsOnlyWhenReady: in the stack, horus mcp starts no session when
-// a dependency is down: it writes the report and exits 1. On the direct path
-// (no readiness) it serves.
-func TestMCPStartsOnlyWhenReady(t *testing.T) {
+// TestMCPStartsWhenNotReady: in the stack, horus mcp serves the session also
+// when a dependency is down (ADR 0053): it writes the report to standard
+// error. On the direct path (no readiness) it serves.
+func TestMCPStartsWhenNotReady(t *testing.T) {
 	var only [][]string
 	served := 0
 	serve := func(context.Context) error { served++; return nil }
 	var errOut bytes.Buffer
-	if code := MCP(context.Background(), nil, &errOut, readiness(&only, jobdata.DependencyDB), serve); code != 1 || served != 0 {
-		t.Fatalf("horus-db down: exit %d, %d sessions", code, served)
+	if code := MCP(context.Background(), nil, &errOut, readiness(&only, jobdata.DependencyDB), serve); code != 0 || served != 1 {
+		t.Fatalf("horus-db down: exit %d, %d sessions, want exit 0 and 1 session", code, served)
 	}
 	if !strings.Contains(errOut.String(), "horus is not ready") || !strings.Contains(errOut.String(), "FAIL horus-db") {
 		t.Errorf("horus-db down: the error output\n%s", errOut.String())
 	}
-	if code := MCP(context.Background(), nil, &errOut, readiness(&only), serve); code != 0 || served != 1 {
+	if code := MCP(context.Background(), nil, &errOut, readiness(&only), serve); code != 0 || served != 2 {
 		t.Errorf("all up: exit %d, %d sessions", code, served)
 	}
-	if code := MCP(context.Background(), nil, &errOut, nil, serve); code != 0 || served != 2 {
+	if code := MCP(context.Background(), nil, &errOut, nil, serve); code != 0 || served != 3 {
 		t.Errorf("the direct path: exit %d, %d sessions", code, served)
 	}
 }

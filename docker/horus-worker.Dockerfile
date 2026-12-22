@@ -35,7 +35,7 @@ COPY --from=build /out/horus /usr/local/bin/horus
 USER horus
 # Keep these versions the same as speechsetup.Packages (a test compares them).
 RUN python -m venv /var/lib/horus/speech/venv \
- && /var/lib/horus/speech/venv/bin/pip install --no-cache-dir "vieneu==3.8.4" "faster-whisper==1.2.1"
+ && /var/lib/horus/speech/venv/bin/pip install --no-cache-dir "vieneu==3.8.7" "faster-whisper==1.2.1"
 WORKDIR /home/horus
 ENV HORUS_AUTOSTART=0 \
     HORUS_SPEECH_DIR=/var/lib/horus/speech

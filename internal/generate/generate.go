@@ -1,7 +1,7 @@
 // Package generate makes one image from one workflow.
 //
 // The steps:
-//  1. Check the arguments against the workflow manifest (subject length, size, out_path).
+//  1. Check the arguments against the workflow manifest (subject length, size and seed).
 //     Check does this step only, and gives a Plan. Run does the steps 2 to 7 for a Plan.
 //     Generate does all the steps. An API process of the job queue checks at once, and
 //     the worker runs the plan later.
@@ -13,7 +13,7 @@
 //     horus adds no style text: the caller owns the look, the palette and the design system.
 //  6. Submit, give the id of the job to Options.Submitted, then wait. Report progress every few seconds,
 //     and at each new step of the sampler node that ComfyUI reports ("rendering, step 9 of 15, 42 s").
-//  7. Save the PNG to out_path.
+//  7. Save the PNG to the plan path (the output folder, or OutPath of horus run-illustration).
 //
 // A timeout or a cancelled call removes the job from the ComfyUI queue, so a
 // later call does not wait behind an orphan job.
@@ -29,6 +29,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -123,13 +124,16 @@ var (
 // Request holds the arguments of generate_image. Seed, Width and Height are
 // nil, an int64 or a *big.Int, as the argument check of the server gives them.
 type Request struct {
-	Workflow  string
-	Subject   string
-	Seed      any
-	Width     any
-	Height    any
-	OutPath   *string
-	Overwrite bool
+	Workflow string
+	Subject  string
+	Seed     any
+	Width    any
+	Height   any
+	// OutPath is the file to write. The tool generate_image never sets it:
+	// the caller gives no file path (ADR 0054). horus run-illustration sets it,
+	// and an existing file at OutPath is replaced. nil: a new file in the
+	// output folder.
+	OutPath *string
 	// Steps overrides the step count of the sampler node for this call. The
 	// tool generate_image never sets it; horus run-illustration does. nil
 	// keeps the value of the workflow.
@@ -271,7 +275,7 @@ func validate(w *catalog.Workflow, r Request) (Plan, error) {
 	c.Seed = sb.Uint64()
 	if r.OutPath == nil || *r.OutPath == "" {
 		stamp := time.Now().UTC().Format("20060102T150405Z")
-		c.Path = filepath.Join(settings.OutputDir(), w.Name, fmt.Sprintf("%s-%d.png", stamp, c.Seed))
+		c.Path = freeName(filepath.Join(settings.OutputDir(), w.Name, fmt.Sprintf("%s-%d.png", stamp, c.Seed)))
 	} else {
 		p := *r.OutPath
 		if !filepath.IsAbs(p) {
@@ -282,10 +286,19 @@ func validate(w *catalog.Workflow, r Request) (Plan, error) {
 		}
 		c.Path = filepath.Clean(p)
 	}
-	if _, err := os.Stat(c.Path); err == nil && !r.Overwrite {
-		return Plan{}, herr.New("OUTPUT_EXISTS", c.Path+" exists", map[string]any{"path": c.Path})
-	}
 	return c, nil
+}
+
+// freeName gives p when no file is at p. Otherwise it adds a random hex part
+// before the suffix, so that a call never replaces a file of an earlier call.
+func freeName(p string) string {
+	if _, err := os.Stat(p); err != nil {
+		return p
+	}
+	ext := filepath.Ext(p)
+	var b [4]byte
+	_, _ = rand.Read(b[:])
+	return strings.TrimSuffix(p, ext) + "-" + hex.EncodeToString(b[:]) + ext
 }
 
 // pySuffix is PurePath.suffix: the last ".x" of the file name, but not a

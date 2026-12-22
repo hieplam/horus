@@ -12,6 +12,17 @@ the folders vieneu/, codec/ and whisper-small/ (workflows/vi-speech/models.json)
 HORUS_SPEECH_MODELS. ffmpeg and ffprobe must be on the PATH. On success the last line is:
 
     worker: 1 file, loudness in -18.5..-17.5, transcript not empty
+
+The image of horus-worker has another ffmpeg version than the PC, so run the test in the container too. Copy the 3
+files to the same folders under /tmp/t of the container (docker cp), then:
+
+    docker exec -e HORUS_SPEECH_REAL=1 horus-worker /var/lib/horus/speech/venv/bin/python \
+        /tmp/t/tests/speech/worker_real.py --models /var/lib/horus/speech/models
+
+The 3 files are internal/speechworker/worker.py, tests/speech/worker_real.py and tests/speech/sentences.json. The
+last line is the same:
+
+    worker: 1 file, loudness in -18.5..-17.5, transcript not empty
 """
 from __future__ import annotations
 
@@ -44,7 +55,7 @@ def probe(path: Path) -> dict:
 
 def lufs(path: Path) -> float | None:
     r = subprocess.run([shutil.which("ffmpeg") or "ffmpeg", "-nostdin", "-nostats", "-i", str(path),
-                        "-af", "ebur128=framelog=quiet", "-f", "null", "-"],
+                        "-af", "ebur128=framelog=verbose", "-f", "null", "-"],
                        capture_output=True, text=True, encoding="utf-8", errors="replace")
     hits = re.findall(r"I:\s+(-?[\d.]+) LUFS", r.stderr)
     return float(hits[-1]) if hits else None

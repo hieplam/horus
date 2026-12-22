@@ -14,9 +14,16 @@ var tagRe = regexp.MustCompile(`\[[^\]]*\]`)
 // words gives the words of a text: no [tag], the form NFC, lower case, and
 // each run of letters and digits is one word.
 func words(text string) []string {
-	text = strings.ToLower(norm.NFC.String(tagRe.ReplaceAllString(text, " ")))
-	return strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) })
+	return strings.FieldsFunc(strings.ToLower(normal(text)), notInWord)
 }
+
+// normal gives a text without each [tag], in the form NFC.
+func normal(text string) string {
+	return norm.NFC.String(tagRe.ReplaceAllString(text, " "))
+}
+
+// notInWord is true for a character that is no letter and no digit.
+func notInWord(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) }
 
 // WrongWordShare is the words of the text that the transcript does not have,
 // divided by the words of the text, rounded to 3 digits. A word that is 2

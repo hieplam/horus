@@ -51,8 +51,9 @@ type SpeechPackages struct {
 
 // SpeechPackagesFor gives the speech packages of the OS goos (a value of
 // runtime.GOOS; "" means this OS). Windows: winget, with the folders where
-// winget puts each program for the current user. macOS: Homebrew. Another
-// OS has none.
+// winget puts each program for the current user. macOS: Homebrew. Linux:
+// uv for Python 3.12, because a distribution has only its own version of
+// Python, and apt-get for FFmpeg. Another OS has none.
 func SpeechPackagesFor(goos string) SpeechPackages {
 	if goos == "" {
 		goos = runtime.GOOS
@@ -96,6 +97,21 @@ func speechPackages(goos string, getenv func(string) string) SpeechPackages {
 				Manager: "brew", Args: []string{"install", "python@3.12"}, URL: "https://www.python.org/downloads/"},
 			FFmpeg: &Package{Name: "FFmpeg", Program: "ffmpeg", InManagerDir: true,
 				Manager: "brew", Args: []string{"install", "ffmpeg"}, URL: "https://ffmpeg.org/download.html"},
+		}
+	case "linux":
+		// uv puts python3.12 in XDG_BIN_HOME, else in ~/.local/bin.
+		var bin []string
+		if d := getenv("XDG_BIN_HOME"); d != "" {
+			bin = append(bin, d)
+		}
+		if home := getenv("HOME"); home != "" {
+			bin = append(bin, filepath.Join(home, ".local", "bin"))
+		}
+		return SpeechPackages{
+			Python: &Package{Name: "Python 3.12", Program: "python3.12", Dirs: bin,
+				Manager: "uv", Args: []string{"python", "install", "3.12"}, URL: "https://docs.astral.sh/uv/guides/install-python/"},
+			FFmpeg: &Package{Name: "FFmpeg", Program: "ffmpeg",
+				Manager: "sudo", Args: []string{"apt-get", "install", "-y", "ffmpeg"}, URL: "https://ffmpeg.org/download.html"},
 		}
 	}
 	return SpeechPackages{}

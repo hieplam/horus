@@ -41,6 +41,16 @@ func slowJob(ctx context.Context, t *testing.T, f *comfytest.Fake, c *Client) (i
 	return id, f.SamplerNode(id)
 }
 
+// socketJob is slowJob, and it waits until the fake has the WebSocket of the
+// job. Submit returns when the WebSocket is open for the client. The fake
+// counts the WebSocket a moment later, in its own goroutine.
+func socketJob(ctx context.Context, t *testing.T, f *comfytest.Fake, c *Client) (id, sampler string) {
+	t.Helper()
+	id, sampler = slowJob(ctx, t, f, c)
+	until(t, "the fake has the WebSocket of the job", func() bool { return f.Sockets() == 1 })
+	return id, sampler
+}
+
 // TestStepComesFromTheWebSocket: the fake gives a step as ComfyUI 0.44.0
 // does, in a "progress" message on the WebSocket of the client id of the job.
 // Step gives the last step of the node that the caller names, and no step of
@@ -49,9 +59,9 @@ func TestStepComesFromTheWebSocket(t *testing.T) {
 	f := comfytest.New(t, fixturePath())
 	c := New(f.URL())
 	ctx := context.Background()
-	id, sampler := slowJob(ctx, t, f, c)
-	if f.Job(id).ClientID == "" || f.Sockets() != 1 {
-		t.Fatalf("after Submit: client_id %q, %d open WebSockets; want a client id and 1 WebSocket", f.Job(id).ClientID, f.Sockets())
+	id, sampler := socketJob(ctx, t, f, c)
+	if f.Job(id).ClientID == "" {
+		t.Fatal("after Submit: the job has no client id")
 	}
 	if v, total, ok := c.Step(id, sampler); ok {
 		t.Fatalf("before the first step: step %g of %g, want no step", v, total)
@@ -91,7 +101,7 @@ func TestStepsStayAtTheEndOfTheJobAndGoWithTheSocket(t *testing.T) {
 	f := comfytest.New(t, fixturePath())
 	c := New(f.URL())
 	ctx := context.Background()
-	id, sampler := slowJob(ctx, t, f, c)
+	id, sampler := socketJob(ctx, t, f, c)
 	f.Step(id, 15, 15)
 	f.End(id)
 	until(t, "the WebSocket closes at the end of the job", func() bool { return f.Sockets() == 0 })
@@ -99,7 +109,7 @@ func TestStepsStayAtTheEndOfTheJobAndGoWithTheSocket(t *testing.T) {
 		t.Errorf("after the end of the job: step %g of %g (%v), want 15 of 15", v, total, ok)
 	}
 
-	lost, sampler := slowJob(ctx, t, f, c)
+	lost, sampler := socketJob(ctx, t, f, c)
 	f.Step(lost, 3, 15)
 	until(t, "step 3 of 15", func() bool { v, _, ok := c.Step(lost, sampler); return ok && v == 3 })
 	f.DropSockets()
@@ -134,10 +144,7 @@ func TestTheWebSocketEndsWithTheContextOfSubmit(t *testing.T) {
 	f := comfytest.New(t, fixturePath())
 	c := New(f.URL())
 	ctx, cancel := context.WithCancel(context.Background())
-	slowJob(ctx, t, f, c)
-	if f.Sockets() != 1 {
-		t.Fatalf("%d open WebSockets after Submit, want 1", f.Sockets())
-	}
+	socketJob(ctx, t, f, c)
 	cancel()
 	until(t, "the WebSocket closes", func() bool { return f.Sockets() == 0 })
 }

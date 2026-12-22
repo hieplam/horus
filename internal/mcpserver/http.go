@@ -9,11 +9,11 @@
 //  2. an Origin header that is not the origin of the listener itself: 403;
 //  3. no bearer token, or not the token of HORUS_API_TOKEN: 401 (a compare in
 //     constant time). Without HORUS_API_TOKEN, each request gets 401;
-//  4. a request that starts a new session (no Mcp-Session-Id header) while
-//     horus is not ready: 503, with the readiness report as JSON.
 //
-// A call in an open session runs the readiness gate of each call, as over
-// stdio: NOT_READY when a dependency is down. The token never reaches a tool:
+// A new session starts with no readiness check, also when a dependency is
+// down (ADR 0053). A call of a tool that needs the dependency runs the
+// readiness gate of each call, as over stdio: NOT_READY when a dependency is
+// down. The token never reaches a tool:
 // the handler removes the Authorization header after the check. The Host
 // header that passed the check goes to the tool generate_image, for the
 // download_url of its result (ADR 0046).
@@ -27,7 +27,6 @@ package mcpserver
 import (
 	"context"
 	"crypto/rand"
-	"encoding/json"
 	"net/http"
 	"strconv"
 	"sync"
@@ -104,15 +103,6 @@ func NewHTTP(images Images, setup Setup, speech Speech, o Options, c HTTPConfig)
 		}
 		r.Header.Del("Authorization")
 		r.Header.Set(hostHeader, r.Host)
-		if r.Header.Get(sessionHeader) == "" && o.Ready != nil {
-			if report := o.Ready(r.Context()); !report.Ready {
-				body, _ := json.MarshalIndent(report, "", " ")
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusServiceUnavailable)
-				_, _ = w.Write(append(body, '\n'))
-				return
-			}
-		}
 		links.serve(sdk, w, r)
 	})
 }

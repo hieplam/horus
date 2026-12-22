@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/hieplam/horus/internal/herr"
 )
 
 // args holds the checked arguments. A missing optional argument holds its default.
@@ -35,6 +37,31 @@ func (a args) boolean(name string) bool {
 func (a args) intPtr(name string) *int64 {
 	if n, ok := a[name].(int64); ok {
 		return &n
+	}
+	return nil
+}
+
+// removedArgs are the arguments that horus no longer takes: the caller gives
+// no file path and no overwrite flag (ADR 0054). A call with one of them gets
+// INVALID_ARGUMENT, so that an old caller learns the change at once.
+var removedArgs = []string{"out_path", "overwrite"}
+
+// removedArgument gives INVALID_ARGUMENT for the first removed argument in
+// raw, or nil.
+func removedArgument(raw json.RawMessage) *herr.Error {
+	in := map[string]json.RawMessage{}
+	if t := bytes.TrimSpace(raw); len(t) > 0 && string(t) != "null" {
+		if err := json.Unmarshal(t, &in); err != nil {
+			return nil
+		}
+	}
+	for _, name := range removedArgs {
+		if _, ok := in[name]; ok {
+			e := herr.New("INVALID_ARGUMENT", name+" is not an argument of this tool: horus writes the file into its output folder, and the result gives download_url for the file",
+				map[string]any{"field": name})
+			e.NextStep = "Remove " + name + " from the call. Then call again, and download the file from download_url when path is not on your machine."
+			return e
+		}
 	}
 	return nil
 }

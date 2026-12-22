@@ -2,13 +2,14 @@
 
 horus gives an AI agent (Claude Code or Codex) tools to make images and Vietnamese
 speech with local AI models on your own machine. The machine is a Windows PC with an
-NVIDIA GPU, or a Mac with Apple Silicon. The agent calls the horus MCP server. MCP
+NVIDIA GPU, a Mac with Apple Silicon, or a Linux PC with an AMD or NVIDIA GPU. The agent calls the horus MCP server. MCP
 (Model Context Protocol) is the standard way an agent calls tools. horus sets up the
 models, runs the job and returns the path of the file.
 
 New here? Read Features, then Quick start.
 
 ## Features
+
 
 | Feature | What it does | Detail |
 |---|---|---|
@@ -58,6 +59,9 @@ On macOS with Apple Silicon, open Terminal and run:
 ```
 curl -fsSL https://raw.githubusercontent.com/hieplam/horus/main/install.sh | sh
 ```
+
+On Linux, the releases have no program: [build it in a clone](docs/setup.md#build-horus), and read
+[what differs on Linux](docs/setup.md#linux-what-differs).
 
 Open a new terminal, then check the program:
 
@@ -121,8 +125,11 @@ Start the agent in any folder and ask:
 
 For an image, the agent returns the path of a PNG. For speech, it returns the path of
 the audio file, its transcript and the share of wrong words. Files go to
-`outputs/` in the user folder (`~/horus` or `%USERPROFILE%\horus`). Without an agent, run
-`horus run-illustration -subject "..."` for an image. Speech has no command: it needs the agent.
+`outputs/` in the user folder (`~/horus` or `%USERPROFILE%\horus`).
+
+A script has no agent. It runs `horus generate-image` or `horus generate-speech`, and reads the
+result of the tool as one JSON document from the standard output
+([the tool commands](docs/mcp.md#the-tool-commands)).
 
 ## Use horus from an agent
 
@@ -200,9 +207,11 @@ system packages. `-models` and `-mcp` limit the command. The full table is in
 
 - Windows 10 or 11, NVIDIA GPU with 6 GB VRAM or more, 16 GB RAM, about 20 GB free disk.
 - Or macOS on Apple Silicon with 16 GB of memory and about 14 GB free disk.
-  Linux and Intel Macs are not supported.
+  Intel Macs are not supported.
+- Or Linux (x86-64) with an AMD GPU that ROCm 7.2 supports or an NVIDIA GPU, and about 40 GB free disk
+  ([what differs on Linux](docs/setup.md#linux-what-differs)).
 - A free Hugging Face account, to accept the FLUX license (images).
-- Python 3.12 on macOS, for comfy-cli. `horus setup` installs it after you approve it.
+- Python 3.12 on macOS and Linux, for comfy-cli. `horus setup` installs it after you approve it.
 - For speech: Python 3.12 and FFmpeg on both systems (`-with-packages` installs them),
   1.1 GB of disk and no GPU.
 - An AI agent CLI: [Claude Code](https://claude.com/claude-code) or Codex.
@@ -232,8 +241,8 @@ flowchart LR
 5. Start `claude` in the folder. Approve the servers `comfy-mcp` and `horus`.
 6. Type `/mcp`. Both servers must show as connected.
 
-Before a pull request, run `python scripts/lint-public.py`, `gofmt -l .` and
-`go test ./...`. More: [setup for developers](docs/setup.md#for-developers-work-in-a-clone)
+Before a pull request, run `scripts/check.sh fast`: its last line must be
+`CHECK PASS fast <n>s`. More: [setup for developers](docs/setup.md#for-developers-work-in-a-clone)
 and [`docs/style-to-workflow.md`](docs/style-to-workflow.md).
 
 ## Docs

@@ -21,6 +21,7 @@ import argparse
 import asyncio
 import json
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -60,9 +61,12 @@ async def run(args: argparse.Namespace) -> dict:
             sentences = json.loads((HERE / "sentences.json").read_text(encoding="utf-8"))["sentences"]
             out["calls"] = []
             for s in sentences:
-                target = Path(args.out).resolve() / f"{s['id']}.wav"
-                call_args = {"workflow": WORKFLOW, "text": s["text"], "out_path": str(target), "overwrite": True}
-                out["calls"].append({"id": s["id"], "text": s["text"], "answer": await call(session, "generate_speech", call_args)})
+                answer = await call(session, "generate_speech", {"workflow": WORKFLOW, "text": s["text"]})
+                # The caller gives no path (ADR 0054): copy the file that horus wrote into --out.
+                path = ((answer or {}).get("result") or {}).get("path")
+                if path:
+                    shutil.copy(path, Path(args.out).resolve() / f"{s['id']}.wav")
+                out["calls"].append({"id": s["id"], "text": s["text"], "answer": answer})
             return out
 
 

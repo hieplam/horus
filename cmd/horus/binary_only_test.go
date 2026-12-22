@@ -109,6 +109,18 @@ func TestListWorkflowsOfTheMCPServerWithoutAClonePrintsTheBuiltInWorkflows(t *te
 	if env["ok"] != true || len(voices) != 25 || r["default_voice"] != "Hải Đăng" || r["graph"] != nil {
 		t.Fatalf("describe_workflow vi-speech: %v", env)
 	}
+	// A caller chooses a voice from voice_details alone: each voice has an entry with its gender and its measured pitch.
+	details, _ := r["voice_details"].([]any)
+	if len(details) != 25 {
+		t.Fatalf("describe_workflow vi-speech: %d entries in voice_details, want 25", len(details))
+	}
+	for i, x := range details {
+		d, _ := x.(map[string]any)
+		pitch, _ := d["median_pitch_hz"].(float64)
+		if d["name"] != voices[i] || (d["gender"] != "male" && d["gender"] != "female") || pitch < 50 || pitch > 400 {
+			t.Errorf("voice_details[%d] = %v, want the voice %v with a gender and a pitch of 50 to 400 Hz", i, d, voices[i])
+		}
+	}
 
 	env = envelopeOf(t, callTool(t, cs, "describe_workflow", map[string]any{"workflow": "it-illustration"}))
 	r, _ = env["result"].(map[string]any)

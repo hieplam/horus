@@ -17,7 +17,8 @@ The protocol: one JSON line for each message, UTF-8, on the standard input and o
     answer           {"id": 1, "ok": true, "voices": [{"id": "...", "label": "..."}], "default": "..."}
     request          {"id": 2, "op": "speak", "text": "...", "voice": "...", "out": "<absolute path>", "format": "wav"}
     answer           {"id": 2, "ok": true, "path": "...", "bytes": 1, "format": "wav", "audio_seconds": 3.6,
-                      "lufs": -18.0, "transcript": "...", "speak_seconds": 2.5, "read_seconds": 3.3}
+                      "lufs": -18.0, "transcript": "...", "words": [{"word": "Xin", "start": 0.0, "end": 0.26}],
+                      "pauses": [[0.99, 1.56]], "speak_seconds": 2.5, "read_seconds": 3.3}
     failed request   {"id": 2, "ok": false, "error": "..."}  and the worker reads the next request
 
 The worker answers the requests one at a time, in order. It ends at the end of its standard input. The standard
@@ -29,6 +30,11 @@ output carries only the protocol: the worker sends the output of the Python pack
 `out`. Then the speech recognition model reads the file and gives the transcript. The input of that model is the
 audio of the file after 0.5 s of silence: with the silence, the model reads fewer wrong words. The silence is not in
 the audio file.
+
+`words` is the words of the transcript, each with its start and its end in seconds from the start of the audio file,
+as the speech recognition model gives them. A time can be before 0 or after the end of the file. `pauses` is each
+time of silence of the file that is PAUSE_SECONDS or longer, as [start, end]. horus calculates the times of the words
+of the text from both (internal/speak, WordTimes).
 """
 from __future__ import annotations
 
@@ -46,6 +52,8 @@ from pathlib import Path
 TARGET_LUFS = -18.0
 PEAK_LIMIT = 0.891  # -1 dBFS, so the gain never clips
 LEAD_SILENCE = 0.5  # seconds of silence before the audio in the input of the speech recognition model
+PAUSE_LEVEL = 0.01  # -40 dBFS: a sample below this level is silence. Each file has the same loudness
+PAUSE_SECONDS = 0.12  # the shortest silence that is a pause
 FORMATS = {  # the ffmpeg arguments of each format; -f names the format, because the file name ends with .part
     "wav": ["-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", "-f", "wav"],
     "mp3": ["-ar", "44100", "-ac", "1", "-b:a", "128k", "-f", "mp3"],
@@ -73,12 +81,16 @@ def ffmpeg(*args: str) -> list[str]:
     return [tool("ffmpeg"), "-nostdin", *args]
 
 
-def lufs(path: Path) -> float | None:
-    """The integrated loudness of an audio file, or None when ffmpeg cannot measure it."""
-    r = run(ffmpeg("-nostats", "-i", str(path), "-af", "ebur128=framelog=quiet", "-f", "null", "-"),
+def lufs(path: Path) -> float:
+    """The integrated loudness of an audio file. The value `verbose` of framelog keeps the lines of each frame out
+    of the output, and each ffmpeg from version 4 accepts it. A run of ffmpeg that fails is refused: ffmpeg then
+    prints a loudness of 0.0, which is not a measurement."""
+    r = run(ffmpeg("-nostats", "-i", str(path), "-af", "ebur128=framelog=verbose", "-f", "null", "-"),
             text=True, encoding="utf-8", errors="replace")
     hits = re.findall(r"I:\s+(-?[\d.]+) LUFS", r.stderr)
-    return float(hits[-1]) if hits else None
+    if r.returncode != 0 or not hits:
+        raise Refused(f"ffmpeg did not measure the loudness of the audio file: {r.stderr.strip()[-500:]}")
+    return float(hits[-1])
 
 
 def audio_seconds(path: Path) -> float:
@@ -90,7 +102,7 @@ def audio_seconds(path: Path) -> float:
 def encode(take: Path, out: Path, fmt: list[str]) -> None:
     """Write `take` to `out` in the format `fmt` at TARGET_LUFS. The limiter and the encoder change the level a
     little, so the result is measured and corrected two more times."""
-    gain = TARGET_LUFS - (lufs(take) or TARGET_LUFS)
+    gain = TARGET_LUFS - lufs(take)
     for _ in range(3):
         r = run(ffmpeg("-y", "-loglevel", "error", "-i", str(take),
                        "-af", f"volume={gain:.2f}dB,alimiter=limit={PEAK_LIMIT}", *fmt, str(out)),
@@ -98,7 +110,7 @@ def encode(take: Path, out: Path, fmt: list[str]) -> None:
         if r.returncode != 0:
             raise Refused(f"ffmpeg did not write the audio file: {r.stderr.strip()[-500:]}")
         measured = lufs(out)
-        if measured is None or abs(measured - TARGET_LUFS) <= 0.15:
+        if abs(measured - TARGET_LUFS) <= 0.15:
             return
         gain += TARGET_LUFS - measured
 
@@ -114,15 +126,39 @@ def samples_16k(path: Path):
     return np.concatenate([lead, np.frombuffer(r.stdout, dtype=np.float32)])
 
 
+def pauses(samples) -> list[list[float]]:
+    """Each time of silence in 16 kHz samples that is PAUSE_SECONDS or longer, as [start, end] in seconds. A frame
+    of 10 ms is silence when each of its samples is below PAUSE_LEVEL."""
+    import numpy as np
+
+    frame = 160
+    count = len(samples) // frame
+    quiet = np.abs(samples[:count * frame]).reshape(count, frame).max(axis=1) < PAUSE_LEVEL
+    edges = np.flatnonzero(np.diff(np.concatenate([[False], quiet, [False]]).astype(np.int8)))
+    return [[round(a / 100, 2), round(b / 100, 2)] for a, b in zip(edges[::2].tolist(), edges[1::2].tolist())
+            if (b - a) / 100 >= PAUSE_SECONDS]
+
+
+def read_back(stt, path: Path) -> tuple[str, list[dict], list[list[float]]]:
+    """What the speech recognition model reads from the audio file at path: the transcript, and each word of it with
+    its start and its end in seconds from the start of the file. The third value is the pauses of the file."""
+    samples = samples_16k(path)
+    segments, _info = stt.transcribe(samples, language="vi", beam_size=5, condition_on_previous_text=False,
+                                     word_timestamps=True)
+    segments = list(segments)
+    words = [{"word": w.word.strip(), "start": round(w.start - LEAD_SILENCE, 3), "end": round(w.end - LEAD_SILENCE, 3)}
+             for s in segments for w in (s.words or [])]
+    return " ".join(s.text.strip() for s in segments).strip(), words, pauses(samples[round(16000 * LEAD_SILENCE):])
+
+
 def transcribe(stt, path: Path) -> str:
     """The transcript of the audio file at path: the words that the speech recognition model reads from it.
     tests/speech/baseline.py calls this function too, so the measured baseline uses these settings."""
-    segments, _info = stt.transcribe(samples_16k(path), language="vi", beam_size=5, condition_on_previous_text=False)
-    return " ".join(s.text.strip() for s in segments).strip()
+    return read_back(stt, path)[0]
 
 
 def load_vieneu(models: Path):
-    """Load VieNeu from the local folders. The class of vieneu 3.8.4 passes `onnx_dir` to its engine but not
+    """Load VieNeu from the local folders. The class of vieneu 3.8.7 passes `onnx_dir` to its engine but not
     `codec_dir`, so this adds `codec_dir` to the call of the engine for the time of the load."""
     from vieneu import Vieneu
     from vieneu._v3_turbo_engine import onnx_runtime_lite
@@ -186,9 +222,10 @@ class Worker:
             take.unlink(missing_ok=True)
 
         started = time.monotonic()
-        transcript = transcribe(self.stt, out)
+        transcript, words, silences = read_back(self.stt, out)
         return {"path": str(out), "bytes": out.stat().st_size, "format": fmt, "audio_seconds": round(audio_seconds(out), 2),
-                "lufs": lufs(out), "transcript": transcript, "speak_seconds": round(speak_seconds, 1),
+                "lufs": lufs(out), "transcript": transcript, "words": words, "pauses": silences,
+                "speak_seconds": round(speak_seconds, 1),
                 "read_seconds": round(time.monotonic() - started, 1)}
 
 

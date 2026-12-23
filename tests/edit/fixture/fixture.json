@@ -1,0 +1,146 @@
+{
+ "width": 3872,
+ "height": 1760,
+ "regions": [
+  {
+   "id": "paper-title",
+   "kind": "keep",
+   "text": "TIN CẢNG",
+   "box": [
+    2530,
+    230,
+    3200,
+    410
+   ]
+  },
+  {
+   "id": "paper-issue",
+   "kind": "keep",
+   "text": "Số 27",
+   "box": [
+    2547,
+    400,
+    2708,
+    472
+   ]
+  },
+  {
+   "id": "paper-date",
+   "kind": "keep",
+   "text": "Ngày 5 tháng 9 năm 1902",
+   "box": [
+    2787,
+    403,
+    3458,
+    484
+   ]
+  },
+  {
+   "id": "paper-head-1",
+   "kind": "keep",
+   "text": "TÀU LẠ ĐẾN BẾN LÚC RẠNG ĐÔNG",
+   "box": [
+    2546,
+    491,
+    3557,
+    585
+   ]
+  },
+  {
+   "id": "paper-head-2",
+   "kind": "keep",
+   "text": "AI ĐÃ THẤY NGỌN ĐÈN XANH?",
+   "box": [
+    2546,
+    591,
+    3458,
+    685
+   ]
+  },
+  {
+   "id": "paper-body-1",
+   "kind": "keep",
+   "text": "Người gác đèn chưa từng gặp chuyện gì như vậy!",
+   "box": [
+    2548,
+    712,
+    3597,
+    781
+   ]
+  },
+  {
+   "id": "paper-body-2",
+   "kind": "keep",
+   "text": "Thuyền trưởng nói: đừng sợ, hãy chờ đến sáng.",
+   "box": [
+    2548,
+    779,
+    3555,
+    851
+   ]
+  },
+  {
+   "id": "sign",
+   "kind": "keep",
+   "text": "QUÁN NHỎ",
+   "box": [
+    545,
+    1000,
+    918,
+    1104
+   ]
+  },
+  {
+   "id": "story-left",
+   "kind": "remove",
+   "text": "Sáng hôm ấy, cả bến cảng thức dậy trong tiếng còi tàu và mùi cá nướng. Không ai biết con tàu lạ từ đâu tới.",
+   "box": [
+    286,
+    179,
+    1312,
+    426
+   ]
+  },
+  {
+   "id": "story-right",
+   "kind": "remove",
+   "text": "Lũ trẻ chạy dọc cầu tàu, tay cầm những tờ báo còn thơm mùi mực.",
+   "box": [
+    2286,
+    1379,
+    3471,
+    1548
+   ]
+  },
+  {
+   "id": "fold",
+   "kind": "fold",
+   "box": [
+    1866,
+    0,
+    2006,
+    1760
+   ]
+  },
+  {
+   "id": "edge-left",
+   "kind": "edge",
+   "box": [
+    0,
+    0,
+    44,
+    1760
+   ]
+  },
+  {
+   "id": "edge-right",
+   "kind": "edge",
+   "box": [
+    3828,
+    0,
+    3872,
+    1760
+   ]
+  }
+ ]
+}

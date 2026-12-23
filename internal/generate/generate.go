@@ -77,6 +77,10 @@ type ComfyUI interface {
 	Cancel(ctx context.Context, jobID string)
 	// View downloads one output image.
 	View(ctx context.Context, img graph.Image) ([]byte, error)
+	// Upload gives the server one input image, and returns the name that a
+	// LoadImage node takes for it. A second upload with the same name
+	// replaces the first.
+	Upload(ctx context.Context, name string, data []byte) (string, error)
 	// Free unloads the models. Errors are ignored.
 	Free(ctx context.Context)
 }
@@ -371,7 +375,7 @@ func (s *Service) Generate(ctx context.Context, r Request, o Options) (*Result, 
 	if err != nil {
 		return nil, err
 	}
-	return s.run(ctx, w, p, o, t0)
+	return s.runImage(ctx, w, p, o, t0)
 }
 
 // Check checks the arguments against the manifest of the workflow, and gives
@@ -390,7 +394,49 @@ func (s *Service) Run(ctx context.Context, p Plan, o Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.run(ctx, w, p, o, t0)
+	return s.runImage(ctx, w, p, o, t0)
+}
+
+// runImage runs the plan of generate_image.
+func (s *Service) runImage(ctx context.Context, w *catalog.Workflow, req Plan, o Options, t0 time.Time) (*Result, error) {
+	res, _, err := s.run(ctx, w, render{
+		tool:   "generate_image",
+		values: map[string]any{"caption": req.Subject, "seed": req.Seed, "width": req.Width, "height": req.Height},
+		steps:  req.Steps,
+		path:   req.Path,
+	}, o, t0)
+	if err != nil {
+		return nil, err
+	}
+	res.Width, res.Height, res.Seed = req.Width, req.Height, req.Seed
+	return res, nil
+}
+
+// render is one run of a graph: what the steps 2 to 7 need of a plan.
+type render struct {
+	// tool is the tool of the call, for the text of a next_step.
+	tool string
+	// values holds the value of each graph input of the manifest, but
+	// filename_prefix, which run sets.
+	values map[string]any
+	// before, when it is not nil, runs when ComfyUI answers and before the
+	// submit. It gives more values: an input image that ComfyUI must have
+	// first.
+	before func(ctx context.Context) (map[string]any, error)
+	// steps overrides the step count of the sampler node, or is nil.
+	steps *int64
+	// path is the file to write.
+	path string
+}
+
+// wrongKind is the error of a tool that gets a workflow of another kind: it
+// names the tool of the kind of the workflow (ADR 0023).
+func wrongKind(w *catalog.Workflow, tool, makes, want string) *herr.Error {
+	k := w.Kind()
+	e := invalid(fmt.Sprintf("workflow %s is of the kind %s: %s %s only", pyQuote(w.Name), pyQuote(k), tool, makes),
+		map[string]any{"field": "workflow", "kind": k})
+	e.NextStep = fmt.Sprintf("Call %s with workflow=%s, or choose a workflow of the kind %s from list_workflows.", catalog.ToolOf(k), pyQuote(w.Name), want)
+	return e
 }
 
 // check is step 1: the workflow, its kind and the arguments.
@@ -399,11 +445,8 @@ func check(r Request) (*catalog.Workflow, Plan, error) {
 	if err != nil {
 		return nil, Plan{}, err
 	}
-	if k := w.Kind(); k != catalog.KindImage {
-		e := invalid(fmt.Sprintf("workflow %s is of the kind %s: generate_image makes images only", pyQuote(w.Name), pyQuote(k)),
-			map[string]any{"field": "workflow", "kind": k})
-		e.NextStep = fmt.Sprintf("Call generate_speech with workflow=%s, or choose a workflow of the kind image from list_workflows.", pyQuote(w.Name))
-		return nil, Plan{}, e
+	if w.Kind() != catalog.KindImage {
+		return nil, Plan{}, wrongKind(w, "generate_image", "makes images", catalog.KindImage)
 	}
 	p, err := validate(w, r)
 	if err != nil {
@@ -412,8 +455,10 @@ func check(r Request) (*catalog.Workflow, Plan, error) {
 	return w, p, nil
 }
 
-// run is steps 2 to 7. t0 is the start of the call, for Result.Seconds.
-func (s *Service) run(ctx context.Context, w *catalog.Workflow, req Plan, o Options, t0 time.Time) (*Result, error) {
+// run is steps 2 to 7. t0 is the start of the call, for Result.Seconds. It
+// gives the result without the width, the height and the seed, which the
+// caller knows, and the bytes of the PNG.
+func (s *Service) run(ctx context.Context, w *catalog.Workflow, req render, o Options, t0 time.Time) (*Result, []byte, error) {
 	report := o.Report
 	if report == nil {
 		report = func(context.Context, float64, float64, string) {}
@@ -423,63 +468,69 @@ func (s *Service) run(ctx context.Context, w *catalog.Workflow, req Plan, o Opti
 	if timeout == 0 {
 		secs, err := settings.GenerateTimeout()
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		timeout = time.Duration(secs) * time.Second
 	}
 
 	started, err := s.ensureUp(ctx, report, o.NoStart)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	info, err := c.ObjectInfo(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	graphPath, err := w.GraphPath()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	workflow, err := os.ReadFile(graphPath)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	api, err := graph.UIToAPI(workflow, info)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	g, err := w.Manifest.Object("graph")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var expected int64
 	if g.Has("node_count") {
 		_ = g.Decode("node_count", &expected)
 	}
 	if expected != 0 && int64(api.Len()) != expected {
-		return nil, herr.New("INTERNAL", fmt.Sprintf("converted %d of %d nodes", api.Len(), expected), map[string]any{"workflow": w.Name})
+		return nil, nil, herr.New("INTERNAL", fmt.Sprintf("converted %d of %d nodes", api.Len(), expected), map[string]any{"workflow": w.Name})
 	}
 	missing, err := graph.MissingModelFiles(api, info)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if len(missing) > 0 {
 		e := herr.New("WORKFLOW_NOT_INSTALLED", "the backend does not list model files of this workflow",
 			map[string]any{"workflow": w.Name, "missing": missing})
-		e.NextStep = fmt.Sprintf("Call install_workflow with workflow=%s, then call generate_image again.", pyQuote(w.Name))
-		return nil, e
+		e.NextStep = fmt.Sprintf("Call install_workflow with workflow=%s, then call %s again.", pyQuote(w.Name), req.tool)
+		return nil, nil, e
 	}
 
-	values := map[string]any{
-		"caption":         req.Subject,
-		"seed":            req.Seed,
-		"width":           req.Width,
-		"height":          req.Height,
-		"filename_prefix": fmt.Sprintf("horus-%s-%d", w.Name, time.Now().Unix()),
+	values := map[string]any{"filename_prefix": fmt.Sprintf("horus-%s-%d", w.Name, time.Now().Unix())}
+	for k, v := range req.values {
+		values[k] = v
+	}
+	if req.before != nil {
+		more, err := req.before(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		for k, v := range more {
+			values[k] = v
+		}
 	}
 	inputs, err := g.Object("inputs")
 	if err != nil || inputs == nil {
-		return nil, fmt.Errorf("manifest.json of %s has no graph.inputs", w.Name)
+		return nil, nil, fmt.Errorf("manifest.json of %s has no graph.inputs", w.Name)
 	}
 	for _, key := range inputs.Keys() {
 		var where struct {
@@ -487,18 +538,18 @@ func (s *Service) run(ctx context.Context, w *catalog.Workflow, req Plan, o Opti
 			Input     string `json:"input"`
 		}
 		if err := inputs.Decode(key, &where); err != nil {
-			return nil, fmt.Errorf("manifest.json of %s: graph.inputs.%s: %w", w.Name, key, err)
+			return nil, nil, fmt.Errorf("manifest.json of %s: graph.inputs.%s: %w", w.Name, key, err)
 		}
 		v, ok := values[key]
 		if !ok {
-			return nil, fmt.Errorf("KeyError: %s", pyQuote(key))
+			return nil, nil, fmt.Errorf("KeyError: %s", pyQuote(key))
 		}
 		id, err := nodeID(api, where.ClassType)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if err := api.Node(id).Inputs.Set(where.Input, v); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 
@@ -507,25 +558,25 @@ func (s *Service) run(ctx context.Context, w *catalog.Workflow, req Plan, o Opti
 	var steps int64
 	sampler, err := nodeID(api, "KSampler")
 	if err == nil {
-		if req.Steps != nil {
-			if err := api.Node(sampler).Inputs.Set("steps", *req.Steps); err != nil {
-				return nil, err
+		if req.steps != nil {
+			if err := api.Node(sampler).Inputs.Set("steps", *req.steps); err != nil {
+				return nil, nil, err
 			}
 		}
 		_ = api.Node(sampler).Inputs.Decode("steps", &steps)
-	} else if req.Steps != nil {
-		return nil, err
+	} else if req.steps != nil {
+		return nil, nil, err
 	}
 
 	promptID, err := c.Submit(ctx, api)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if o.Submitted != nil {
 		o.Submitted(ctx, promptID)
 	}
 	report(ctx, 0, 0, fmt.Sprintf("job %s submitted", promptID))
-	job, err := wait(ctx, c, promptID, sampler, timeout, report, o.Step, t0)
+	job, err := wait(ctx, c, promptID, sampler, timeout, report, o.Step, t0, req.tool)
 	if err != nil {
 		if ctx.Err() != nil {
 			// The call was cancelled: remove the job, with a context that still works.
@@ -533,34 +584,31 @@ func (s *Service) run(ctx context.Context, w *catalog.Workflow, req Plan, o Opti
 			c.Cancel(cctx, promptID)
 			cancel()
 		}
-		return nil, err
+		return nil, nil, err
 	}
 
 	images := job.Images
 	if len(images) == 0 {
-		return nil, herr.New("GENERATION_FAILED", "the job finished without an image", map[string]any{"job_id": promptID})
+		return nil, nil, herr.New("GENERATION_FAILED", "the job finished without an image", map[string]any{"job_id": promptID})
 	}
 	data, err := c.View(ctx, images[0])
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if err := os.MkdirAll(filepath.Dir(req.Path), 0o755); err != nil {
-		return nil, err
+	if err := os.MkdirAll(filepath.Dir(req.path), 0o755); err != nil {
+		return nil, nil, err
 	}
-	tmp := req.Path + ".part"
+	tmp := req.path + ".part"
 	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if err := os.Rename(tmp, req.Path); err != nil {
-		return nil, err
+	if err := os.Rename(tmp, req.path); err != nil {
+		return nil, nil, err
 	}
 	return &Result{
 		Workflow:       w.Name,
-		Path:           req.Path,
+		Path:           req.path,
 		Bytes:          int64(len(data)),
-		Width:          req.Width,
-		Height:         req.Height,
-		Seed:           req.Seed,
 		Seconds:        graph.Round1(time.Since(t0).Seconds()),
 		BackendSeconds: job.BackendSeconds,
 		StartedBackend: started,
@@ -568,7 +616,7 @@ func (s *Service) run(ctx context.Context, w *catalog.Workflow, req Plan, o Opti
 		BackendJobID:   promptID,
 		Steps:          steps,
 		ComfyOutput:    images[0].Filename,
-	}, nil
+	}, data, nil
 }
 
 // startTailLines is how many of the last lines of a failed start go into
@@ -654,7 +702,7 @@ type stepOf struct {
 // ("": the graph has no sampler node). A new step goes to onStep, and makes a
 // report at once.
 func wait(ctx context.Context, c ComfyUI, promptID, sampler string, timeout time.Duration, report Report,
-	onStep func(ctx context.Context, step, total float64), t0 time.Time) (*graph.Job, error) {
+	onStep func(ctx context.Context, step, total float64), t0 time.Time, tool string) (*graph.Job, error) {
 	deadline := time.Now().Add(timeout)
 	var lastReport time.Time // zero: no report yet, so the first poll reports
 	var absentSince time.Time
@@ -697,7 +745,7 @@ func wait(ctx context.Context, c ComfyUI, promptID, sampler string, timeout time
 				}
 				if now.Sub(absentSince) > AbsentLimit {
 					e := herr.New("GENERATION_FAILED", "the job left the backend queue without a result", map[string]any{"job_id": promptID})
-					e.NextStep = "The backend restarted or someone cleared its queue. Call generate_image again."
+					e.NextStep = "The backend restarted or someone cleared its queue. Call " + tool + " again."
 					return nil, e
 				}
 			} else {

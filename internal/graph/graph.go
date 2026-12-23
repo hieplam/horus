@@ -235,47 +235,95 @@ func UIToAPI(workflow []byte, info ObjectInfo) (*API, error) {
 			}
 			linked[slot.Name] = true
 		}
-		values := append([]json.RawMessage(nil), n.WidgetsValues...)
 		specs, err := info.specs(n.Type)
 		if err != nil {
 			return nil, err
 		}
-		for _, sp := range specs {
-			var parts []json.RawMessage
-			if err := json.Unmarshal(sp.raw, &parts); err != nil || len(parts) == 0 {
-				return nil, fmt.Errorf("object_info of %s: input %s is not a list", n.Type, sp.name)
-			}
-			var kind string
-			isList := strings.HasPrefix(strings.TrimSpace(string(parts[0])), "[")
-			if !isList {
-				_ = json.Unmarshal(parts[0], &kind)
-				if !simpleTypes[kind] {
-					continue // a connection type such as MODEL or CLIP, never a widget
-				}
-			}
-			var opts struct {
-				ControlAfterGenerate json.RawMessage `json:"control_after_generate"`
-			}
-			if len(parts) > 1 {
-				_ = json.Unmarshal(parts[1], &opts)
-			}
-			if len(values) == 0 {
-				break
-			}
-			value := values[0]
-			values = values[1:]
-			if Truthy(opts.ControlAfterGenerate) && len(values) > 0 {
-				values = values[1:] // the UI stores "fixed" or "randomize" after the seed
-			}
-			if !linked[sp.name] {
-				if err := inputs.Set(sp.name, value); err != nil {
-					return nil, err
-				}
-			}
+		if _, err := setWidgets(inputs, linked, n.Type, "", specs, n.WidgetsValues); err != nil {
+			return nil, err
 		}
 		api.add(PyStr(n.ID), &Node{ClassType: n.Type, Inputs: inputs})
 	}
 	return api, nil
+}
+
+// dynamicCombo is the input type of a combo whose value chooses more inputs.
+const dynamicCombo = "COMFY_DYNAMICCOMBO_V3"
+
+// setWidgets gives the widget values to the widget inputs of specs, in the
+// order of specs, and returns the values that are left. prefix is "" for the
+// inputs of the node, or the name of a dynamic combo and a dot for the inputs
+// of its chosen option. A linked input keeps its link, but its value is still
+// used up. The value of a dynamic combo is the key of one of its options, and
+// the widget inputs of that option take the next values.
+func setWidgets(inputs *catalog.Object, linked map[string]bool, class, prefix string, specs []spec, values []json.RawMessage) ([]json.RawMessage, error) {
+	for _, sp := range specs {
+		var parts []json.RawMessage
+		if err := json.Unmarshal(sp.raw, &parts); err != nil || len(parts) == 0 {
+			return nil, fmt.Errorf("object_info of %s: input %s is not a list", class, prefix+sp.name)
+		}
+		var kind string
+		isList := strings.HasPrefix(strings.TrimSpace(string(parts[0])), "[")
+		if !isList {
+			_ = json.Unmarshal(parts[0], &kind)
+			if !simpleTypes[kind] && kind != dynamicCombo {
+				continue // a connection type such as MODEL or CLIP, never a widget
+			}
+		}
+		var opts struct {
+			ControlAfterGenerate json.RawMessage `json:"control_after_generate"`
+			Options              []struct {
+				Key    string `json:"key"`
+				Inputs struct {
+					Required *catalog.Object `json:"required"`
+					Optional *catalog.Object `json:"optional"`
+				} `json:"inputs"`
+			} `json:"options"`
+		}
+		if len(parts) > 1 {
+			// "options" of a plain combo is a list of strings: that error is
+			// not a problem, the other field is set before it.
+			_ = json.Unmarshal(parts[1], &opts)
+		}
+		if len(values) == 0 {
+			break
+		}
+		value := values[0]
+		values = values[1:]
+		if Truthy(opts.ControlAfterGenerate) && len(values) > 0 {
+			values = values[1:] // the UI stores "fixed" or "randomize" after the seed
+		}
+		name := prefix + sp.name
+		if !linked[name] {
+			if err := inputs.Set(name, value); err != nil {
+				return nil, err
+			}
+		}
+		if kind != dynamicCombo {
+			continue
+		}
+		var key string
+		_ = json.Unmarshal(value, &key)
+		for _, o := range opts.Options {
+			if o.Key != key {
+				continue
+			}
+			var sub []spec
+			for _, part := range []*catalog.Object{o.Inputs.Required, o.Inputs.Optional} {
+				if part == nil {
+					continue
+				}
+				for _, k := range part.Keys() {
+					sub = append(sub, spec{k, part.Raw(k)})
+				}
+			}
+			var err error
+			if values, err = setWidgets(inputs, linked, class, name+".", sub, values); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return values, nil
 }
 
 // MissingModelFiles returns the model file names in the graph that the server

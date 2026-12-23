@@ -98,6 +98,7 @@ func TestToolsMatchPython(t *testing.T) {
 	addWrongWordShare(t, &g)
 	addNoOutPath(t, &g)
 	addWordTimes(t, g.Tools)
+	addImageEdit(t, &g)
 	cs := connect(t, New(&fakeImages{}, nil, nil), nil)
 
 	init := cs.InitializeResult()
@@ -118,8 +119,8 @@ func TestToolsMatchPython(t *testing.T) {
 	for _, tl := range list.Tools {
 		got[tl.Name] = asJSON(t, tl)
 	}
-	if len(got) != len(g.Tools) || len(got) != 6 {
-		t.Fatalf("Go has %d tools, the golden file %d, want 6", len(got), len(g.Tools))
+	if len(got) != len(g.Tools) || len(got) != 7 {
+		t.Fatalf("Go has %d tools, the golden file %d, want 7", len(got), len(g.Tools))
 	}
 	for _, py := range g.Tools {
 		name, _ := py["name"].(string)
@@ -140,6 +141,69 @@ func TestToolsMatchPython(t *testing.T) {
 				t.Errorf("%s: Go has the key %s, Python has not", name, key)
 			}
 		}
+	}
+}
+
+// addImageEdit puts the kind image-edit into the golden tool list (ADR 0060,
+// spec docs/specs/2026-12-22-edit-image.md): the third value of kind, the
+// texts of list_workflows and describe_workflow that name it, the field
+// instruction of describe_workflow, and the instructions of the server. The
+// tool edit_image itself is in the golden file, as the Go server first gave
+// it.
+func addImageEdit(t *testing.T, g *golden) {
+	t.Helper()
+	swap := func(what string, s *string, old, new string) {
+		t.Helper()
+		if !strings.Contains(*s, old) {
+			t.Fatalf("%s has no %q", what, old)
+		}
+		*s = strings.Replace(*s, old, new, 1)
+	}
+	swap("the instructions", &g.Instructions, "horus makes images and speech on this machine with local AI models. You do not need to know how.", "horus makes images and speech, and edits images, on this machine with local AI models. You do not need to know how.")
+	swap("the instructions", &g.Instructions, "1. Call list_workflows. Each workflow has a kind: image or speech. Pick the one whose kind, summary and good_for fit.", "1. Call list_workflows. Each workflow has a kind: image, speech or image-edit. Pick the one whose kind, summary and good_for fit.")
+	swap("the instructions", &g.Instructions, "   A speech workflow: read text.rules, voices, voice_details and tags. horus sends your text as written and adds no words.\n", "   A speech workflow: read text.rules, voices, voice_details and tags. horus sends your text as written and adds no words.\n   An image-edit workflow: read instruction.rules and instruction.examples. horus sends your instruction as written and adds no words.\n")
+	swap("the instructions", &g.Instructions, "Every result has ok, result and error.", "5. To edit an image, call edit_image with the image and the instruction: the whole caption of the wanted result, with the edit in it.\n   It waits until the PNG is on disk (often 2 to 5 minutes) and returns its absolute path. Open the file and check it. The model\n   draws the whole picture again, so look at each part that you asked to keep, and read each text that must stay.\nEvery result has ok, result and error.")
+	const kindDesc = "What the workflow makes. image: use generate_image. speech: use generate_speech. image-edit: use edit_image."
+	seen := 0
+	for _, py := range g.Tools {
+		var model string
+		switch py["name"] {
+		case "list_workflows":
+			model = "WorkflowSummary"
+		case "describe_workflow":
+			model = "DescribeResult"
+		default:
+			continue
+		}
+		seen++
+		desc := py["description"].(string)
+		props := py["outputSchema"].(map[string]any)["$defs"].(map[string]any)[model].(map[string]any)["properties"].(map[string]any)
+		kind := props["kind"].(map[string]any)
+		kind["enum"] = []any{"image", "speech", "image-edit"}
+		kind["description"] = kindDesc
+		out := props["output"].(map[string]any)
+		if model == "WorkflowSummary" {
+			swap("list_workflows", &desc, "(image or speech), a summary", "(image, speech or image-edit), a summary")
+			swap("list_workflows", &desc, "Make an image with generate_image and speech with generate_speech. ",
+				"Make an image with generate_image and speech with generate_speech, and edit an image with edit_image. ")
+			out["description"] = "Image workflow: format, default_width, default_height. Image-edit workflow: format, default_megapixels. Speech workflow: null."
+		} else {
+			swap("describe_workflow", &desc, "Its kind is image or speech.", "Its kind is image, speech or image-edit.")
+			swap("describe_workflow", &desc, "Both show the license and the install state of each model file. The workflow has no style of its own. "+
+				"Read subject.rules before the first generate_image with an image workflow.",
+				"An image-edit workflow shows the megapixels of the result and how to write the instruction (rules and "+
+					"examples with the input image and the result). Each kind shows the license and the install state of each model file. "+
+					"The workflow has no style of its own. Read subject.rules before the first generate_image with an image workflow, "+
+					"and instruction.rules before the first edit_image.")
+			out["description"] = "Image workflow: format, default size, min_side, max_side, multiple_of. Image-edit workflow: format, default_megapixels, min_megapixels, max_megapixels. Speech workflow: null."
+			props["subject"].(map[string]any)["description"] = "Image workflow: min_chars, max_chars, how_to_write, rules, examples (subject, image path, seed). Another workflow: null."
+			props["instruction"] = map[string]any{"additionalProperties": true, "type": "object", "title": "Instruction",
+				"description": "Image-edit workflow only: min_chars, max_chars, how_to_write, rules, and examples (instruction, image: the path of the input image, result: the path of the result, megapixels, seed)."}
+		}
+		py["description"] = desc
+	}
+	if seen != 2 {
+		t.Fatalf("the golden file has %d of the 2 tools that show a kind", seen)
 	}
 }
 
@@ -313,7 +377,7 @@ func TestErrorEnvelope(t *testing.T) {
 	if env["ok"] != false || env["result"] != nil || e["code"] != "WORKFLOW_NOT_FOUND" {
 		t.Fatalf("envelope %v", env)
 	}
-	if known, _ := e["details"].(map[string]any)["known"].([]any); len(known) != 2 || known[0] != "it-illustration" || known[1] != "vi-speech" {
+	if known, _ := e["details"].(map[string]any)["known"].([]any); len(known) != 3 || known[0] != "image-edit" || known[1] != "it-illustration" || known[2] != "vi-speech" {
 		t.Fatalf("known = %v", e["details"])
 	}
 	text := res.Content[0].(*mcp.TextContent).Text

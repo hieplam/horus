@@ -107,6 +107,11 @@ var commands = map[string]command{
 			return cli.GenerateImage(ctx, args, os.Stdin, os.Stdout, os.Stderr, toolClient)
 		})
 	}},
+	"edit-image": {"edit one image as the tool edit_image does, and print its result as JSON, for a script", func(args []string) int {
+		return withSignal(func(ctx context.Context) int {
+			return cli.EditImage(ctx, args, os.Stdin, os.Stdout, os.Stderr, toolClient)
+		})
+	}},
 	"generate-speech": {"make one audio file as the tool generate_speech does, and print its result as JSON, for a script", func(args []string) int {
 		return withSignal(func(ctx context.Context) int {
 			return cli.GenerateSpeech(ctx, args, os.Stdin, os.Stdout, os.Stderr, toolClient)
@@ -134,7 +139,7 @@ var commands = map[string]command{
 			return cli.Ready(ctx, args, os.Stdout, os.Stderr, stack.Ready)
 		})
 	}},
-	"mcp": {"serve the 6 horus tools over stdio (MCP)", func(args []string) int {
+	"mcp": {"serve the 7 horus tools over stdio (MCP)", func(args []string) int {
 		return withSignal(func(ctx context.Context) int {
 			if settings.DatabaseURL() == "" {
 				return cli.MCP(ctx, args, os.Stderr, nil, func(ctx context.Context) error {

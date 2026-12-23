@@ -44,5 +44,8 @@ The spec: [`2026-12-22-edit-image.md`](../specs/2026-12-22-edit-image.md).
   `instruction` in place of `subject`, and `output` has megapixels in place of
   a width and a height.
 - An edit job runs in an image slot of the worker, because it uses ComfyUI.
+- The server has 7 tools. The frozen suites `goals/2026-11-19-job-queue` and
+  `goals/2026-12-03-home-network` check "the 6 tools", so those checks become
+  false.
 - To reverse this decision, remove the kind and the tool. The 3 model files
   stay, because `it-illustration` uses them.

@@ -65,6 +65,15 @@ type Fake struct {
 	refused    int                        // the POST /prompt requests while down
 	sockets    map[string]*websocket.Conn // the open WebSockets, by client id
 	noSockets  bool                       // GET /ws answers 404
+	uploads    map[string][]byte          // the input images of POST /upload/image, by the name of a LoadImage node
+}
+
+// Upload gives the bytes of the input image that the server got under the
+// name of a LoadImage node, or nil.
+func (f *Fake) Upload(name string) []byte {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.uploads[name]
 }
 
 // New starts a fake ComfyUI that serves objectInfo (a path) at /object_info.
@@ -352,6 +361,27 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		default:
 			send(w, 404, map[string]any{"error": "not found"})
 		}
+		return
+	}
+	if p == "/upload/image" {
+		file, head, err := r.FormFile("image")
+		if err != nil {
+			send(w, 400, map[string]any{"error": "no image"})
+			return
+		}
+		data, _ := io.ReadAll(file)
+		sub := r.FormValue("subfolder")
+		name := head.Filename
+		if sub != "" {
+			name = sub + "/" + name
+		}
+		f.mu.Lock()
+		if f.uploads == nil {
+			f.uploads = map[string][]byte{}
+		}
+		f.uploads[name] = data
+		f.mu.Unlock()
+		send(w, 200, map[string]any{"name": head.Filename, "subfolder": sub, "type": "input"})
 		return
 	}
 	raw, _ := io.ReadAll(r.Body)

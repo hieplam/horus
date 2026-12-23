@@ -1,5 +1,5 @@
 // MCP over HTTP at /mcp of horus api (spec docs/specs/2026-11-19-job-queue.md,
-// "Two ways in"; ADR 0030 and ADR 0040). The same 6 tools, the same envelope
+// "Two ways in"; ADR 0030 and ADR 0040). The same 7 tools, the same envelope
 // and the same readiness gate as horus mcp over stdio, through the Streamable
 // HTTP handler of the Go MCP SDK. In front of it, in this order:
 //

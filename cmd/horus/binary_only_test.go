@@ -91,8 +91,8 @@ func TestListWorkflowsOfTheMCPServerWithoutAClonePrintsTheBuiltInWorkflows(t *te
 	for _, x := range rows {
 		names = append(names, x.(map[string]any)["name"].(string))
 	}
-	if strings.Join(names, ",") != "it-illustration,vi-speech" {
-		t.Fatalf("list_workflows names %v, want it-illustration and vi-speech", names)
+	if strings.Join(names, ",") != "image-edit,it-illustration,vi-speech" {
+		t.Fatalf("list_workflows names %v, want image-edit, it-illustration and vi-speech", names)
 	}
 	kinds := map[string]string{}
 	for _, x := range rows {

@@ -49,6 +49,7 @@ import tempfile
 import threading
 import time
 import zlib
+from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -62,7 +63,14 @@ ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = json.loads((ROOT / "tests" / "fixtures" / "object_info.json").read_text(encoding="utf-8"))
 SUBJECT = ("On the left, a mint-green server box sends sun-yellow envelopes onto a lilac conveyor belt. "
            "On the right, a sky-blue server box takes them off the belt.")
-EXPECTED_TOOLS = {"list_workflows", "describe_workflow", "install_workflow", "uninstall_workflow", "generate_image", "generate_speech"}
+EXPECTED_TOOLS = {"list_workflows", "describe_workflow", "install_workflow", "uninstall_workflow", "generate_image", "generate_speech",
+                  "edit_image"}
+# The checks of edit_image (spec docs/specs/2026-12-22-edit-image.md). The instruction has two spaces, a line end and
+# Vietnamese marks: horus must send each of them. The image is the public fixture of tests/edit.
+EDIT = "image-edit"
+EDIT_IMAGE = ROOT / "tests" / "edit" / "fixture" / "fixture.jpg"
+EDIT_INSTRUCTION = ("The same harbour scene as <ref_image_0>,  as one clean picture.\n"
+                    "The sign reads \"QUÁN NHỎ\". The fold in the middle is gone.")
 ERROR_KEYS = {"code", "message", "retryable", "action_by", "next_step", "details"}
 # The speech checks. The stand-in speech workflow has the voices alpha and beta, the tags [laugh] and [sigh], and a text
 # of 2 to 500 characters. The fake speech worker answers with the text as the transcript.
@@ -87,6 +95,7 @@ class Fake:
     prompts: dict[str, dict] = {}
     polls: dict[str, int] = {}
     cancelled: list[str] = []
+    uploads: dict[str, bytes] = {}  # the input images of POST /upload/image, by the name of a LoadImage node
     counter = 0
     lock = threading.Lock()
 
@@ -141,7 +150,20 @@ class Handler(BaseHTTPRequestHandler):
         return self._send({"error": "not found"}, 404)
 
     def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+        raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if self.path == "/upload/image":
+            # One input image of a LoadImage node, as multipart/form-data: the fields image, type, subfolder, overwrite.
+            head = b"Content-Type: " + self.headers.get("Content-Type", "").encode() + b"\r\n\r\n"
+            fields = {part.get_param("name", header="content-disposition"): part for part in BytesParser().parsebytes(head + raw).get_payload()}
+            image = fields.get("image")
+            if image is None:
+                return self._send({"error": "no image"}, 400)
+            sub = fields["subfolder"].get_payload() if "subfolder" in fields else ""
+            name = image.get_filename()
+            with Fake.lock:
+                Fake.uploads[f"{sub}/{name}" if sub else name] = image.get_payload(decode=True)
+            return self._send({"name": name, "subfolder": sub, "type": "input"})
+        body = json.loads(raw or b"{}")
         if self.path == "/prompt":
             with Fake.lock:
                 Fake.counter += 1
@@ -375,6 +397,7 @@ async def run(server_cmd: list[str], sandbox: dict[str, str], port: int, tmp: Pa
         "PATH": os.pathsep.join([sandbox["speech_bin"], os.environ.get("PATH", "")]),
     }
     params = StdioServerParameters(command=server_cmd[0], args=server_cmd[1:], env=env)
+    await edit_checks(server_cmd, env, tmp, c)  # before session_checks, whose last check stops the fake ComfyUI
     with open(tmp / "server.stderr.log", "w", encoding="utf-8") as errlog:
         await session_checks(lambda: stdio_client(params, errlog=errlog), sandbox, tmp, c)
     await speech_worker_checks(server_cmd, env, tmp, c)
@@ -476,7 +499,7 @@ async def session_checks(connect, sandbox: dict[str, str], tmp: Path, c: Checks,
                     init.server_info.name == "horus" and bool(init.instructions), str(init.server_info))
 
             tools = {t.name: t for t in (await s.list_tools()).tools}
-            c.check("tools/list has exactly the 6 tools", set(tools) == EXPECTED_TOOLS, str(sorted(tools)))
+            c.check("tools/list has exactly the 7 tools", set(tools) == EXPECTED_TOOLS, str(sorted(tools)))
             schema = tools["generate_speech"].input_schema if "generate_speech" in tools else {}
             c.speech_schema = schema
             props = schema.get("properties", {})
@@ -867,6 +890,71 @@ async def speech_checks(s: ClientSession, sandbox: dict[str, str], tmp: Path, c:
             json.dumps(errs)[:400], key="speech-failure:not-installed", answers=errs)
 
 
+async def edit_checks(server_cmd: list[str], base_env: dict[str, str], tmp: Path, c: Checks) -> None:
+    """The 6 checks of edit_image on the direct path, with their own server and their own sandbox: it-illustration and
+    the shipped workflow image-edit, which uses the same 3 model files."""
+    sandbox = make_sandbox(tmp / "edit")
+    wf = Path(sandbox["workflows"])
+    shutil.copytree(ROOT / "workflows" / EDIT, wf / EDIT, ignore=shutil.ignore_patterns("examples"))
+    shutil.copy(wf / "it-illustration" / "models.json", wf / EDIT / "models.json")
+    env = {**base_env, "HORUS_WORKFLOWS_DIR": sandbox["workflows"], "HORUS_COMFYUI_DIR": sandbox["comfy"],
+           "HORUS_MODELS_DIR": sandbox["models"], "HORUS_TEXT_ENCODER_DIR": str(Path(sandbox["models"]) / "text_encoders"),
+           "HORUS_OUTPUT_DIR": str(tmp / "edit" / "out")}
+    params = StdioServerParameters(command=server_cmd[0], args=server_cmd[1:], env=env)
+    image = EDIT_IMAGE.read_bytes()
+    not_an_image = tmp / "edit" / "notes.png"
+    not_an_image.write_text("this is text with the name of an image", encoding="utf-8")
+    with open(tmp / "server-edit.stderr.log", "w", encoding="utf-8") as errlog:
+        async with stdio_client(params, errlog=errlog) as (read, write):
+            async with ClientSession(read, write) as s:
+                await s.initialize()
+                res = env_of(await s.call_tool("describe_workflow", {"workflow": EDIT}))
+                r = res.get("result") or {}
+                limits = " ".join(r.get("not_good_for") or [])
+                # 4.0 megapixels is the decision of the owner on issue #365.
+                c.check("describe_workflow of an image-edit workflow gives the default of 4.0 megapixels and the rules of the "
+                        "instruction, and says that the model draws kept text again",
+                        res["ok"] and r.get("kind") == "image-edit" and (r.get("output") or {}).get("default_megapixels") == 4.0
+                        and len((r.get("instruction") or {}).get("rules", [])) >= 3 and r.get("subject") is None
+                        and "draws the whole picture again" in limits and "small text" in limits
+                        and [f["state"] for f in r.get("files", [])] == ["present"] * 3, json.dumps(res)[:500])
+
+                res = env_of(await s.call_tool("edit_image", {"workflow": EDIT, "image": str(EDIT_IMAGE),
+                                                             "instruction": EDIT_INSTRUCTION, "seed": 7}))
+                r = res.get("result") or {}
+                out = Path(r.get("path", ""))
+                graph = Fake.prompts.get(r.get("backend_job_id", ""), {}).get("graph", {})
+                node = lambda cls: next((n["inputs"] for n in graph.values() if n["class_type"] == cls), {})
+                c.check("edit_image writes a PNG and returns its path, the megapixels and the seed",
+                        res["ok"] and out.is_file() and out.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n" and r.get("seed") == 7
+                        and r.get("megapixels") == 4.0 and out.parent.name == EDIT and node("KSampler").get("seed") == 7,
+                        json.dumps(res)[:400])
+                caption = node("CLIPTextEncode").get("text", "")
+                c.check(f"horus sends the instruction to the model as written, byte for byte ({len(caption) - len(EDIT_INSTRUCTION)} "
+                        "characters added)", caption == EDIT_INSTRUCTION, caption[:200])
+                got = Fake.uploads.get(node("LoadImage").get("image", ""), b"")
+                ref = node("ReferenceMultiLatent")
+                c.check("ComfyUI gets the bytes of the image of the caller (the same SHA-256), and 4.0 megapixels for a call with none",
+                        hashlib.sha256(got).hexdigest() == hashlib.sha256(image).hexdigest()
+                        and ref.get("resolution") == "resize" and ref.get("resolution.megapixels") == 4.0,
+                        f"{len(got)} bytes of {len(image)}, {ref}")
+
+                jobs = len(Fake.prompts)
+                e1 = env_of(await s.call_tool("edit_image", {"workflow": "it-illustration", "image": str(EDIT_IMAGE),
+                                                            "instruction": EDIT_INSTRUCTION})).get("error") or {}
+                e2 = env_of(await s.call_tool("generate_image", {"workflow": EDIT, "subject": SUBJECT})).get("error") or {}
+                c.check("a workflow of another kind -> INVALID_ARGUMENT, and next_step names the right tool: generate_image for "
+                        "an image workflow, edit_image for an image-edit workflow",
+                        refusal([e1, e2], "INVALID_ARGUMENT", "caller") and e1.get("next_step", "").startswith("Call generate_image ")
+                        and e2.get("next_step", "").startswith("Call edit_image ") and len(Fake.prompts) == jobs,
+                        json.dumps([e1, e2])[:500])
+                e = env_of(await s.call_tool("edit_image", {"workflow": EDIT, "image": str(not_an_image),
+                                                           "instruction": EDIT_INSTRUCTION})).get("error") or {}
+                c.check("a file that is not a PNG, a JPEG or a WebP file -> INVALID_ARGUMENT field=image, and no job",
+                        e.get("code") == "INVALID_ARGUMENT" and (e.get("details") or {}).get("field") == "image"
+                        and len(Fake.prompts) == jobs, json.dumps(e)[:300])
+
+
 async def speech_worker_checks(server_cmd: list[str], base_env: dict[str, str], tmp: Path, c: Checks) -> None:
     """The failure "the speech worker stops or reports an error while it makes the file": one server for each mode of
     the fake speech worker (die: the process ends in the request; error: it answers ok=false)."""
@@ -1240,8 +1328,8 @@ def main() -> int:
     passed = sum(1 for ok, _, _ in c.rows if ok)
     shipped = sum(1 for d in (ROOT / "workflows").iterdir() if (d / "manifest.json").is_file())
     # 44 server checks of the image tools, the kind and the code table, 14 speech checks, 5 checks of the speech setup,
-    # 2 checks of the speech uninstall, plus 2 style-neutral checks for each shipped workflow
-    total = 44 + 14 + 5 + 2 + 2 * shipped
+    # 2 checks of the speech uninstall, 6 checks of edit_image, plus 2 style-neutral checks for each shipped workflow
+    total = 44 + 14 + 5 + 2 + 6 + 2 * shipped
     if a.stack:
         total = STACK_TOTAL
     if a.report:

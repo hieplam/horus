@@ -343,7 +343,7 @@ func TestKindSpeechManifestChecks(t *testing.T) {
 			m["voice_details"] = []any{map[string]any{"name": "alpha", "median_pitch_hz": 0}, map[string]any{"name": "beta"}}
 		}, "voice_details of 'alpha': median_pitch_hz must be a number above 0"},
 		{"theme", func(m map[string]any) { m["theme"] = "navy" }, "has theme: a workflow must not add a style"},
-		{"kind", func(m map[string]any) { m["kind"] = "video" }, "has kind 'video': allowed are 'image' and 'speech'"},
+		{"kind", func(m map[string]any) { m["kind"] = "video" }, "has kind 'video': allowed are 'image', 'speech' and 'image-edit'"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -352,6 +352,103 @@ func TestKindSpeechManifestChecks(t *testing.T) {
 			useStandInSpeech(t, root, c.edit)
 			_, err := All()
 			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("error %v, want %q", err, c.want)
+			}
+		})
+	}
+}
+
+// useImageEdit copies the manifest of workflows/image-edit to root, after edit.
+func useImageEdit(t *testing.T, root string, edit func(m map[string]any)) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "..", "workflows", "image-edit", "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+	if edit != nil {
+		edit(m)
+	}
+	out, _ := json.Marshal(m)
+	dir := filepath.Join(root, "image-edit")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), out, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestKindImageEditShowsTheMegapixelsAndTheInstruction: the views of the
+// shipped image-edit workflow. The default of 4.0 megapixels is the decision
+// of the owner on issue #365.
+func TestKindImageEditShowsTheMegapixelsAndTheInstruction(t *testing.T) {
+	root := t.TempDir()
+	useWorkflows(t, root)
+	useImageEdit(t, root, nil)
+	w, err := Get("image-edit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.Kind() != KindImageEdit || ToolOf(w.Kind()) != "edit_image" {
+		t.Fatalf("kind %q, tool %q", w.Kind(), ToolOf(w.Kind()))
+	}
+	sum, err := SummaryOf(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := compactText(t, sum.Output, root); got != `{"format":"png","default_megapixels":4}` { // the copy of the manifest writes 4.0 as 4
+		t.Errorf("the short output: %s", got)
+	}
+	d, err := DetailOf(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(d)
+	var v struct {
+		Subject     any
+		Instruction struct {
+			Rules []string
+		}
+		Output struct {
+			Default float64 `json:"default_megapixels"`
+		}
+		NotGoodFor []string `json:"not_good_for"`
+	}
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatal(err)
+	}
+	if v.Subject != nil || len(v.Instruction.Rules) == 0 || v.Output.Default != 4.0 {
+		t.Errorf("the detail: %s", raw)
+	}
+	// The manifest says what the model does badly: it draws kept text again.
+	if all := strings.Join(v.NotGoodFor, " "); !strings.Contains(all, "draws the whole picture again") || !strings.Contains(all, "small text") {
+		t.Errorf("not_good_for does not say that the model draws the whole picture again: %v", v.NotGoodFor)
+	}
+}
+
+func TestKindImageEditManifestChecks(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		edit func(m map[string]any)
+		want string
+	}{
+		{"lacks", func(m map[string]any) { delete(m, "instruction") }, "lacks: instruction"},
+		{"inputs", func(m map[string]any) {
+			in := m["graph"].(map[string]any)["inputs"].(map[string]any)
+			delete(in, "megapixels")
+			delete(in, "image")
+		}, "graph.inputs lacks megapixels, image"},
+		{"theme", func(m map[string]any) { m["theme"] = "navy" }, "has theme: a workflow must not add a style"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			useWorkflows(t, root)
+			useImageEdit(t, root, c.edit)
+			if _, err := All(); err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("error %v, want %q", err, c.want)
 			}
 		})

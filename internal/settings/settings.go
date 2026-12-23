@@ -227,6 +227,18 @@ func GenerateTimeout() (int, error) {
 	return n, nil
 }
 
+// UploadMaxBytes is HORUS_UPLOAD_MAX_BYTES: the most bytes of one input
+// image (ADR 0061). Default 52428800 (50 MiB). A value that is not a whole
+// number of 1 or more gives the default.
+func UploadMaxBytes() int64 {
+	const def = 50 << 20
+	n, err := strconv.ParseInt(strings.TrimSpace(Get("HORUS_UPLOAD_MAX_BYTES", "")), 10, 64)
+	if err != nil || n < 1 {
+		return def
+	}
+	return n
+}
+
 // DatabaseURL is HORUS_DATABASE_URL: the connection to horus-db. When it is
 // set, the job queue is on. Empty: the direct path.
 func DatabaseURL() string { return strings.TrimSpace(Get("HORUS_DATABASE_URL", "")) }

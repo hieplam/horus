@@ -36,12 +36,13 @@ import (
 )
 
 // serverInstructions is the instructions text that the server gives to a client at the start of a session.
-const serverInstructions = `horus makes images and speech on this machine with local AI models. You do not need to know how.
-1. Call list_workflows. Each workflow has a kind: image or speech. Pick the one whose kind, summary and good_for fit.
+const serverInstructions = `horus makes images and speech, and edits images, on this machine with local AI models. You do not need to know how.
+1. Call list_workflows. Each workflow has a kind: image, speech or image-edit. Pick the one whose kind, summary and good_for fit.
 2. Call describe_workflow for that workflow once.
    An image workflow: read subject.rules and subject.examples. horus adds no style: it sends your subject
    to the model exactly as written. You own the look, the palette, the light and the composition, so write them in the subject.
    A speech workflow: read text.rules, voices, voice_details and tags. horus sends your text as written and adds no words.
+   An image-edit workflow: read instruction.rules and instruction.examples. horus sends your instruction as written and adds no words.
 3. For an image, call generate_image. It waits until the PNG is on disk (often 3 to 8 minutes, longer on a cold start)
    and returns its absolute path. Open the file and check it against what you asked. When that path is not on your
    machine, download the PNG from download_url with the header Authorization: Bearer <your HORUS_API_TOKEN>, then open it.
@@ -49,6 +50,9 @@ const serverInstructions = `horus makes images and speech on this machine with l
    for a sentence) and returns its absolute path and its transcript: the words that horus read back from the file.
    You cannot listen to the file, so check wrong_word_share of the result against text.rules. When that path is not on your machine,
    download the audio file from download_url with the header Authorization: Bearer <your HORUS_API_TOKEN>.
+5. To edit an image, call edit_image with the image and the instruction: the whole caption of the wanted result, with the edit in it.
+   It waits until the PNG is on disk (often 2 to 5 minutes) and returns its absolute path. Open the file and check it. The model
+   draws the whole picture again, so look at each part that you asked to keep, and read each text that must stay.
 Every result has ok, result and error. On ok=false, read error.code, error.action_by and error.next_step:
 action_by "retry" = call again, "caller" = change your arguments, "human" = ask the user to do error.next_step.
 Never install or uninstall a workflow without the user's consent: those tools ask for it.`
@@ -86,6 +90,8 @@ type Images interface {
 	// Check checks the arguments of generate_image, and gives the plan of
 	// the run (the tool generate_image in the stack). It calls no backend.
 	Check(r generate.Request) (generate.Plan, error)
+	// Edit edits one image (the tool edit_image on the direct path).
+	Edit(ctx context.Context, r generate.EditRequest, o generate.Options) (*generate.EditResult, error)
 	// Running reports if the image backend answers (backend_running of list_workflows).
 	Running(ctx context.Context) (bool, error)
 	// FreeMemory unloads the models before uninstall_workflow deletes their files.
@@ -109,7 +115,7 @@ type Options struct {
 	Models *Models
 }
 
-// tools is the list of the 6 tools. Each tool lives in its own file. In the
+// tools is the list of the 7 tools. Each tool lives in its own file. In the
 // stack (o.Queue), the model tools always get a models folder: without
 // o.Models it has no folder, so install_workflow and uninstall_workflow
 // refuse each call.
@@ -119,7 +125,7 @@ func tools(images Images, setup Setup, speech Speech, o Options) []tool {
 		m = &Models{}
 	}
 	return []tool{listWorkflows(images, setup, q), describeWorkflow(setup, m), installWorkflow(setup, m), uninstallWorkflow(images, setup, speech, m),
-		generateImage(images, q), generateSpeech(speech, q)}
+		generateImage(images, q), generateSpeech(speech, q), editImage(images, q)}
 }
 
 func (t tool) definition() *mcp.Tool {
@@ -176,7 +182,7 @@ func pyNone(v any) any {
 	return v
 }
 
-// New makes the server with the 6 tools on the direct path. The tools make
+// New makes the server with the 7 tools on the direct path. The tools make
 // images, and ask the image backend, through images. They set up the model
 // files of a workflow through setup. They make speech through speech.
 func New(images Images, setup Setup, speech Speech) *mcp.Server {

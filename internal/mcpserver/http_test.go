@@ -184,7 +184,7 @@ func (h *httpEnv) client(t *testing.T) (*mcp.ClientSession, error) {
 	return cs, err
 }
 
-// TestHTTPSameToolsAndGate: over HTTP, a client sees the 6 tools and the
+// TestHTTPSameToolsAndGate: over HTTP, a client sees the 7 tools and the
 // envelope of stdio. While a dependency is down, a new session starts, and
 // list_workflows answers with ready false. A call of generate_image gets
 // NOT_READY with the next step for the dependency (ADR 0053).
@@ -203,7 +203,7 @@ func TestHTTPSameToolsAndGate(t *testing.T) {
 		names = append(names, tool.Name)
 	}
 	slices.Sort(names)
-	if want := []string{"describe_workflow", "generate_image", "generate_speech", "install_workflow", "list_workflows", "uninstall_workflow"}; !slices.Equal(names, want) {
+	if want := []string{"describe_workflow", "edit_image", "generate_image", "generate_speech", "install_workflow", "list_workflows", "uninstall_workflow"}; !slices.Equal(names, want) {
 		t.Errorf("tools over HTTP: %v, want %v", names, want)
 	}
 	if env := envelopeOf(t, callTool(t, cs, "list_workflows", map[string]any{})); env["ok"] != true {

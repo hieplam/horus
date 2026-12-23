@@ -98,7 +98,7 @@ func tEnum(values ...string) obj {
 	return obj{"enum": vs, "type": "string"}
 }
 
-var tKind = tEnum("image", "speech")
+var tKind = tEnum("image", "speech", "image-edit")
 
 var tInstallState = tEnum("installed", "partially_installed", "not_installed")
 

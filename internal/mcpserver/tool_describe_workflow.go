@@ -21,6 +21,8 @@ type DescribeResult struct {
 	NotGoodFor json.RawMessage `json:"not_good_for"`
 	Output     any             `json:"output"`
 	Subject    *catalog.Object `json:"subject"`
+	// Instruction is the field of an image-edit workflow.
+	Instruction *catalog.Object `json:"instruction,omitempty"`
 	// The fields of a speech workflow. An image workflow has none of them.
 	Text           *catalog.Object `json:"text,omitempty"`
 	Voices         json.RawMessage `json:"voices,omitempty"`
@@ -42,7 +44,7 @@ func describeResult(d catalog.Detail, state string, files []InstallFile) Describ
 	}
 	r := DescribeResult{
 		Name: d.Name, Kind: d.Kind, Title: d.Title, Summary: d.Summary.Summary, GoodFor: d.GoodFor, NotGoodFor: d.NotGoodFor,
-		Output: d.Output, Subject: d.Subject, Timing: d.Timing, TypicalSeconds: d.TypicalSeconds,
+		Output: d.Output, Subject: d.Subject, Instruction: d.Instruction, Timing: d.Timing, TypicalSeconds: d.TypicalSeconds,
 		License: d.License, InstallState: state, Files: files,
 	}
 	if sp := d.Speech; sp != nil {
@@ -81,11 +83,13 @@ func describeWorkflow(setup Setup, m *Models) tool {
 		name:    "describe_workflow",
 		ungated: true,
 		title:   "Describe a workflow",
-		description: "Everything a caller needs to use one workflow. Its kind is image or speech. An image workflow shows " +
+		description: "Everything a caller needs to use one workflow. Its kind is image, speech or image-edit. An image workflow shows " +
 			"the allowed sizes and how to write the subject (rules and example subjects with their images). A speech " +
 			"workflow shows the limits of the text, the voices, the details of each voice, the default voice, the tags that the model performs and " +
-			"the formats. Both show the license and the install state of each model file. The workflow has no style of " +
-			"its own. Read subject.rules before the first generate_image with an image workflow.",
+			"the formats. An image-edit workflow shows the megapixels of the result and how to write the instruction (rules and " +
+			"examples with the input image and the result). Each kind shows the license and the install state of each model file. " +
+			"The workflow has no style of its own. Read subject.rules before the first generate_image with an image workflow, " +
+			"and instruction.rules before the first edit_image.",
 		annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: ptr(false)},
 		args: []field{
 			f("workflow", tString).d("Name from list_workflows, for example 'it-illustration'."),
@@ -93,13 +97,14 @@ func describeWorkflow(setup Setup, m *Models) tool {
 		output: envelope("DescribeResult", obj{
 			"DescribeResult": model("DescribeResult",
 				f("name", tString),
-				f("kind", tKind).d("What the workflow makes. image: use generate_image. speech: use generate_speech."),
+				f("kind", tKind).d("What the workflow makes. image: use generate_image. speech: use generate_speech. image-edit: use edit_image."),
 				f("title", tString),
 				f("summary", tString),
 				f("good_for", tList(tString)),
 				f("not_good_for", tList(tString)),
-				f("output", tDict).null().d("Image workflow: format, default size, min_side, max_side, multiple_of. Speech workflow: null."),
-				f("subject", tDict).null().d("Image workflow: min_chars, max_chars, how_to_write, rules, examples (subject, image path, seed). Speech workflow: null."),
+				f("output", tDict).null().d("Image workflow: format, default size, min_side, max_side, multiple_of. Image-edit workflow: format, default_megapixels, min_megapixels, max_megapixels. Speech workflow: null."),
+				f("subject", tDict).null().d("Image workflow: min_chars, max_chars, how_to_write, rules, examples (subject, image path, seed). Another workflow: null."),
+				f("instruction", tDict).d("Image-edit workflow only: min_chars, max_chars, how_to_write, rules, and examples (instruction, image: the path of the input image, result: the path of the result, megapixels, seed).").factory(),
 				f("text", tDict).d("Speech workflow only: min_chars, max_chars and the rules of the text.").factory(),
 				f("voices", tList(tString)).d("Speech workflow only: the voice names that generate_speech accepts.").factory(),
 				f("voice_details", tList(tDict)).d("Speech workflow only: one entry for each voice, to choose a voice without listening. "+

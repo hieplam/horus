@@ -249,6 +249,11 @@ func (f *fakeComfy) Cancel(_ context.Context, id string) {
 }
 
 // View gives the 8 bytes of the PNG signature and the name of the image.
+// Upload takes an input image and keeps nothing: no test of the worker edits an image.
+func (f *fakeComfy) Upload(ctx context.Context, name string, data []byte) (string, error) {
+	return "horus/" + name, nil
+}
+
 func (f *fakeComfy) View(_ context.Context, img graph.Image) ([]byte, error) {
 	return []byte("\x89PNG\r\n\x1a\n" + img.Filename), nil
 }

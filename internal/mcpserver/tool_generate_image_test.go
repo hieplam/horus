@@ -32,6 +32,9 @@ type fakeImages struct {
 	reqs    []generate.Request
 	result  *generate.Result
 	err     error
+	// edits and editResult are the requests and the result of Edit.
+	edits      []generate.EditRequest
+	editResult *generate.EditResult
 }
 
 func (f *fakeImages) Generate(ctx context.Context, r generate.Request, o generate.Options) (*generate.Result, error) {
@@ -49,6 +52,19 @@ func (f *fakeImages) Generate(ctx context.Context, r generate.Request, o generat
 // Check is the real argument check of internal/generate: it calls no backend.
 func (f *fakeImages) Check(r generate.Request) (generate.Plan, error) {
 	return generate.New(nil, nil).Check(r)
+}
+
+// Edit records the request, and returns editResult or err.
+func (f *fakeImages) Edit(ctx context.Context, r generate.EditRequest, o generate.Options) (*generate.EditResult, error) {
+	f.mu.Lock()
+	f.edits = append(f.edits, r)
+	res, err := f.editResult, f.err
+	f.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	o.Report(ctx, 0, 0, "job "+res.JobID+" submitted")
+	return res, nil
 }
 
 func (f *fakeImages) Running(ctx context.Context) (bool, error) {

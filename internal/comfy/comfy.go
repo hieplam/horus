@@ -28,6 +28,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"sort"
@@ -393,6 +394,62 @@ func (c *Client) View(ctx context.Context, img graph.Image) ([]byte, error) {
 	}
 	q := url.Values{"filename": {img.Filename}, "subfolder": {img.Subfolder}, "type": {t}}
 	return c.open(ctx, http.MethodGet, "/view?"+q.Encode(), nil, 120*time.Second)
+}
+
+// uploadFolder is the folder of the input folder of ComfyUI that holds the
+// images of horus.
+const uploadFolder = "horus"
+
+// Upload gives the server one input image, in the folder horus of its input
+// folder, and returns the name that a LoadImage node takes for it. A second
+// upload with the same name replaces the first.
+func (c *Client) Upload(parent context.Context, name string, data []byte) (string, error) {
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	part, err := mw.CreateFormFile("image", name)
+	if err != nil {
+		return "", err
+	}
+	_, _ = part.Write(data)
+	for k, v := range map[string]string{"type": "input", "subfolder": uploadFolder, "overwrite": "true"} {
+		if err := mw.WriteField(k, v); err != nil {
+			return "", err
+		}
+	}
+	if err := mw.Close(); err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(parent, 120*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base()+"/upload/image", &body)
+	if err != nil {
+		return "", c.unavailable(err)
+	}
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		if parent.Err() != nil {
+			return "", parent.Err()
+		}
+		return "", c.unavailable(err)
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", c.unavailable(err)
+	}
+	var reply struct {
+		Name      string `json:"name"`
+		Subfolder string `json:"subfolder"`
+	}
+	if resp.StatusCode >= 400 || json.Unmarshal(raw, &reply) != nil || reply.Name == "" {
+		return "", herr.New("GENERATION_FAILED", fmt.Sprintf("ComfyUI did not take the input image (HTTP %d)", resp.StatusCode),
+			map[string]any{"reason": headRunes(string(raw), 300)})
+	}
+	if reply.Subfolder != "" {
+		return reply.Subfolder + "/" + reply.Name, nil
+	}
+	return reply.Name, nil
 }
 
 // headRunes is s[:n] of Python: the first n characters.

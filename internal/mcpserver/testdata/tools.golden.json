@@ -1424,6 +1424,279 @@
     "type": "object"
    },
    "title": "Uninstall an image workflow"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false,
+    "readOnlyHint": false
+   },
+   "description": "Edit one image by an instruction, with the given workflow of the kind image-edit. horus saves the result as a PNG with the aspect ratio of the input, and gives no path to choose. The call waits until the image is done (often 2 to 5 minutes; the first call after a cold start takes longer) and reports progress. The instruction is the whole caption of the wanted result, with the edit in it: what stays, what goes and how the result looks. horus sends it to the model exactly as written and adds nothing. The model draws the whole picture again, also the parts that the instruction keeps, so small text can change: read instruction.rules of describe_workflow first. The result has the absolute path of the PNG on the machine of horus. The same image, instruction, megapixels and seed give the same result.",
+   "inputSchema": {
+    "properties": {
+     "idempotency_key": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Optional key of this request, for a later call again with the same request. horus keeps it with the job in the stack, and makes a new image for each call.",
+      "title": "Idempotency Key"
+     },
+     "image": {
+      "description": "The input image: the absolute path of a PNG, a JPEG or a WebP file on the machine of horus.",
+      "title": "Image",
+      "type": "string"
+     },
+     "instruction": {
+      "description": "The whole caption of the wanted result, sent to the model as written. Follow instruction.rules of describe_workflow.",
+      "title": "Instruction",
+      "type": "string"
+     },
+     "megapixels": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The size of the result in megapixels (1.0 is about 1024 x 1024 pixels). Default and limits: describe_workflow output. More megapixels keep small text better and take more time.",
+      "title": "Megapixels"
+     },
+     "seed": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Integer for a repeatable result. Default: a random seed (returned in the result).",
+      "title": "Seed"
+     },
+     "workflow": {
+      "description": "Name from list_workflows of a workflow of the kind image-edit, for example 'image-edit'.",
+      "title": "Workflow",
+      "type": "string"
+     }
+    },
+    "required": [
+     "workflow",
+     "image",
+     "instruction"
+    ],
+    "title": "edit_imageArguments",
+    "type": "object"
+   },
+   "name": "edit_image",
+   "outputSchema": {
+    "$defs": {
+     "EditImageResult": {
+      "properties": {
+       "backend_job_id": {
+        "description": "The id of the job in the backend (ComfyUI).",
+        "title": "Backend Job Id",
+        "type": "string"
+       },
+       "backend_seconds": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "description": "Time the GPU spent on the job.",
+        "title": "Backend Seconds"
+       },
+       "bytes": {
+        "title": "Bytes",
+        "type": "integer"
+       },
+       "download_url": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "description": "The URL of the PNG in the stack. Send GET with the header Authorization: Bearer <your HORUS_API_TOKEN>, and write the answer to a file. Null: the direct path (no stack), so path is on your machine.",
+        "title": "Download Url"
+       },
+       "height": {
+        "description": "Pixels of the result.",
+        "title": "Height",
+        "type": "integer"
+       },
+       "job_id": {
+        "description": "The id of the job: the horus job id in the stack, else the id of the job in the backend.",
+        "title": "Job Id",
+        "type": "string"
+       },
+       "megapixels": {
+        "description": "The megapixels of this call.",
+        "title": "Megapixels",
+        "type": "number"
+       },
+       "path": {
+        "description": "Absolute path of the PNG on the machine of horus. When it is not on your machine, download the PNG from download_url.",
+        "title": "Path",
+        "type": "string"
+       },
+       "queue_seconds": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "description": "Time the job waited in the horus queue before its run. Null: no horus queue.",
+        "title": "Queue Seconds"
+       },
+       "seconds": {
+        "description": "Wall time of this call.",
+        "title": "Seconds",
+        "type": "number"
+       },
+       "seed": {
+        "description": "Pass the same seed, image, instruction and megapixels again to get the same result.",
+        "title": "Seed",
+        "type": "integer"
+       },
+       "started_backend": {
+        "description": "True: this call had to start the backend first.",
+        "title": "Started Backend",
+        "type": "boolean"
+       },
+       "width": {
+        "description": "Pixels of the result.",
+        "title": "Width",
+        "type": "integer"
+       },
+       "workflow": {
+        "title": "Workflow",
+        "type": "string"
+       }
+      },
+      "required": [
+       "workflow",
+       "path",
+       "bytes",
+       "width",
+       "height",
+       "seed",
+       "seconds",
+       "backend_seconds",
+       "started_backend",
+       "job_id",
+       "backend_job_id",
+       "queue_seconds",
+       "megapixels",
+       "download_url"
+      ],
+      "title": "EditImageResult",
+      "type": "object"
+     },
+     "ErrorInfo": {
+      "properties": {
+       "action_by": {
+        "description": "caller: change the arguments. retry: send the same call again. human: the user must act first.",
+        "enum": [
+         "caller",
+         "retry",
+         "human"
+        ],
+        "title": "Action By",
+        "type": "string"
+       },
+       "code": {
+        "description": "Stable error code, for example WORKFLOW_NOT_INSTALLED. See docs/mcp.md.",
+        "title": "Code",
+        "type": "string"
+       },
+       "details": {
+        "additionalProperties": true,
+        "description": "Facts: file names, allowed values, backend message.",
+        "title": "Details",
+        "type": "object"
+       },
+       "message": {
+        "description": "What went wrong, for a person.",
+        "title": "Message",
+        "type": "string"
+       },
+       "next_step": {
+        "description": "The exact thing to do next.",
+        "title": "Next Step",
+        "type": "string"
+       },
+       "retryable": {
+        "description": "True: the same call can pass when it is sent again.",
+        "title": "Retryable",
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "code",
+       "message",
+       "retryable",
+       "action_by",
+       "next_step"
+      ],
+      "title": "ErrorInfo",
+      "type": "object"
+     }
+    },
+    "properties": {
+     "error": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/ErrorInfo"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "ok": {
+      "title": "Ok",
+      "type": "boolean"
+     },
+     "result": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/EditImageResult"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     }
+    },
+    "required": [
+     "ok"
+    ],
+    "title": "Envelope[EditImageResult]",
+    "type": "object"
+   },
+   "title": "Edit an image"
   }
  ],
  "version": "0.1.0"

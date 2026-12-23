@@ -1,14 +1,14 @@
 # horus as an MCP server
 
-The horus MCP server lets any AI agent on this PC make an image or speech with
-a named workflow. The agent calls six tools. It does not need to know ComfyUI,
+The horus MCP server lets any AI agent on this PC make an image or speech, or
+edit an image, with a named workflow. The agent calls seven tools. It does not need to know ComfyUI,
 the model files, the graph, the GPU, the speech model, Python or ffmpeg.
 
 Terms:
 
 - **MCP (Model Context Protocol):** the standard way for an agent to call the tools of another program.
 - **stdio:** the agent harness starts the server as a child process and sends messages through its standard input and output. Nothing listens on the network.
-- **Workflow:** one model and what it makes, a folder under `workflows/`. A workflow has a kind: `image` (a model and its ComfyUI graph) or `speech`. A workflow has no style of its own. The server offers each folder that has a `manifest.json`.
+- **Workflow:** one model and what it makes, a folder under `workflows/`. A workflow has a kind: `image` (a model and its ComfyUI graph), `speech`, or `image-edit` (a model and its ComfyUI graph that takes an input image). A workflow has no style of its own. The server offers each folder that has a `manifest.json`.
 - **Envelope:** the one result shape that every tool returns (below).
 
 The server is one process: `horus mcp`. It starts no other horus process.
@@ -323,16 +323,17 @@ it starts ComfyUI, and `horus stop-comfyui` reads it.
 
 | Tool | Does | Changes the PC |
 |---|---|---|
-| `list_workflows` | Lists the workflows: name, `kind` (`image` or `speech`), summary, `good_for`, `not_good_for`, default size, measured time, `install_state`. | No |
-| `describe_workflow(workflow)` | One workflow in full, with its `kind`. An image workflow shows size limits and how to write the subject (rules and examples). A speech workflow shows `text` (limits), `voices`, `voice_details` (the gender, the accent, the style and the measured pitch of each voice), `default_voice`, `tags`, `formats` and `word_times` (the measured error of the field `words` of `generate_speech`), and no graph. Both show the license and the state of each model file. | No |
+| `list_workflows` | Lists the workflows: name, `kind` (`image`, `speech` or `image-edit`), summary, `good_for`, `not_good_for`, default size, measured time, `install_state`. | No |
+| `describe_workflow(workflow)` | One workflow in full, with its `kind`. An image workflow shows size limits and how to write the subject (rules and examples). A speech workflow shows `text` (limits), `voices`, `voice_details` (the gender, the accent, the style and the measured pitch of each voice), `default_voice`, `tags`, `formats` and `word_times` (the measured error of the field `words` of `generate_speech`), and no graph. An image-edit workflow shows `output` (the megapixels of the result) and `instruction` (limits, rules and examples with the input image and the result). Each kind shows the license and the state of each model file. | No |
 | `install_workflow(workflow, accept_license=false, accept_setup=false)` | Downloads and verifies the model files. Without `accept_license=true` it returns `LICENSE_CONFIRMATION_REQUIRED` with the license, the size and the steps of the plan (`details.steps`: one step for each model file to download, with its folder). When the machine needs a setup step (ComfyUI for an image workflow; Python 3.12, FFmpeg or the speech venv for a speech workflow), it first runs the setup plan: without `accept_setup=true` it returns `SETUP_CONFIRMATION_REQUIRED` with the steps. In the stack, the plan holds only model files: in `HORUS_MODELS_DIR` for an image workflow, in the speech models folder for a speech workflow ([the model files in the stack](#the-model-files-in-the-stack)). | Yes: downloads GB, installs ComfyUI, a venv and a system package |
 | `uninstall_workflow(workflow, confirm=false, remove_shared=false)` | Deletes the model files of an image workflow or a speech workflow. Without `confirm=true` it returns `CONFIRMATION_REQUIRED` with the plan. A file that another workflow of the same kind lists is kept unless `remove_shared=true`. In the stack, it deletes only model files: in `HORUS_MODELS_DIR` for an image workflow, in the speech models folder for a speech workflow. | Yes: deletes files |
 | `generate_image(workflow, subject, seed?, width?, height?, idempotency_key?)` | Makes one PNG and waits until it is on disk. horus writes it into its output folder: the caller gives no file path ([ADR 0054](adr/0054-the-caller-gives-no-file-path-and-downloads-the-file.md)). Returns the absolute path, the seed, `job_id`, `backend_job_id`, `queue_seconds` and `download_url`. | Writes one PNG |
 | `generate_speech(workflow, text, voice?)` | Makes one audio file and waits until it is on disk. horus writes it into its output folder. Returns the absolute path, the transcript, `job_id` in the stack, and `download_url`. | Writes one audio file |
+| `edit_image(workflow, image, instruction, megapixels?, seed?, idempotency_key?)` | Edits one image by an instruction, and waits until the PNG is on disk. horus writes it into its output folder. Returns the absolute path, the size, the seed and the megapixels ([`edit_image`](#edit_image)). | Writes one PNG |
 
 The install state (`install_state`: `installed`, `partially_installed` or `not_installed`) counts the parts that the workflow needs. An image workflow has its model files in the model folders of ComfyUI. A speech workflow has its parts in the speech folder (ADR 0032): the speech venv, each model file of `models.json` at `<speech folder>/models/<folder>/<file>` with its size, and the programs `ffmpeg` and `ffprobe` on the PATH. `install_state` is `installed` only when `generate_speech` finds each part. `describe_workflow` shows each model file as `present`, `missing` or `wrong_size`.
 
-`generate_image` accepts a workflow of the kind `image` only. With a workflow of the kind `speech` it answers `INVALID_ARGUMENT`, and `next_step` names `generate_speech`. `generate_speech` accepts a workflow of the kind `speech` only. With a workflow of the kind `image` it answers `INVALID_ARGUMENT`, and `next_step` names `generate_image`.
+Each kind has its tool: `generate_image` for `image`, `generate_speech` for `speech` and `edit_image` for `image-edit`. A tool that gets a workflow of another kind answers `INVALID_ARGUMENT`, and `next_step` names the tool of the kind of that workflow.
 
 The subject is the whole prompt. The server sends it to the model exactly as
 written and adds nothing. The caller owns the look: style, palette, light,
@@ -368,6 +369,43 @@ the PC. On the direct path (this machine without the stack), `download_url` is
 have `path` (an agent on another device) sends `GET download_url` with the header
 `Authorization: Bearer <HORUS_API_TOKEN>`, and writes the answer to a file of its
 own disk ([the download route](#the-download-route)).
+
+### `edit_image`
+
+`edit_image` takes one image and an instruction, and makes one PNG
+([ADR 0060](adr/0060-the-kind-image-edit-and-the-tool-edit-image.md)). The
+first use is to clean a scanned or photographed page: remove the fold, the
+edges of other pages, the glare and the printed text that is not a part of
+the picture. The saved prompt
+[`prompts/flux3-klein/clean-scanned-page.md`](../prompts/flux3-klein/clean-scanned-page.md)
+shows how.
+
+| Argument | What it is |
+|---|---|
+| `workflow` | A workflow of the kind `image-edit`, for example `image-edit`. |
+| `image` | The input image: the absolute path of a PNG, a JPEG or a WebP file on the machine of horus. horus reads the type from the bytes of the file, not from its name. A file above `HORUS_UPLOAD_MAX_BYTES` gets `INVALID_ARGUMENT`. |
+| `instruction` | The whole caption of the wanted result, with the edit in it. horus sends it to the model exactly as written, with each space and each line end, and adds nothing. |
+| `megapixels` | The size of the result: 1.0 is about 1024 x 1024 pixels. The default and the limits are in `output` of `describe_workflow`. The default of `image-edit` is 4.0. |
+| `seed` | An integer for a repeatable result. Default: a random seed. |
+
+The result has the aspect ratio of the input. The caller gives no width and no
+height: `width` and `height` of the result are those of the PNG. A 2.2:1
+input at 4.0 megapixels gives 3024x1376.
+
+The model draws the whole picture again, also the parts that the instruction
+keeps. So small text can come back with wrong letters, tone marks or digits.
+More megapixels help: on a scanned page, the kept text had many wrong letters
+at 2.0 megapixels, and about 2 errors in 45 words at 4.0 megapixels. The
+caller looks at each kept text of the result.
+
+horus gives the image to ComfyUI as a file `horus/horus-<first 16 characters of
+its SHA-256>.<ending>` of the input folder of ComfyUI. The same image is the
+same file, and the file stays there.
+
+The result has the fields of `generate_image`, and `megapixels`. In the
+stack, `edit_image` answers `BACKEND_UNAVAILABLE`, not retryable: a
+container cannot read an image file of the machine of the caller. It works
+on the direct path.
 
 ### `generate_speech`
 
@@ -449,7 +487,7 @@ names each missing part.
 
 ## The tool commands
 
-A script has no MCP client. It runs one of 4 commands of the horus program,
+A script has no MCP client. It runs one of 5 commands of the horus program,
 and each command calls the MCP tool with the same name
 ([ADR 0056](adr/0056-a-script-calls-a-tool-through-a-command-that-is-an-mcp-client.md)).
 
@@ -459,6 +497,7 @@ and each command calls the MCP tool with the same name
 | `horus describe-workflow <workflow>` | `describe_workflow` | the name as the first argument, or `-workflow <name>` |
 | `horus generate-image` | `generate_image` | `-workflow <name>`, `-subject <text>` or `-subject-file <file>`, `-seed <n>`, `-width <n>`, `-height <n>`, `-idempotency-key <key>` |
 | `horus generate-speech` | `generate_speech` | `-workflow <name>`, `-text <text>` or `-text-file <file>`, `-voice <name>` |
+| `horus edit-image` | `edit_image` | `-workflow <name>`, `-image <file>`, `-instruction <text>` or `-instruction-file <file>`, `-megapixels <n>`, `-seed <n>`, `-idempotency-key <key>`. `-image` takes a path of the folder of the script: the command gives the tool the absolute path. |
 
 **The output.** The standard output is one JSON document on one line:
 [the envelope](#the-envelope) of the tool, with the same fields as the tool
@@ -471,8 +510,8 @@ error. A command asks nothing on the terminal.
 | 1 | `ok` is `false` | the envelope with `error.code`, `error.action_by` and `error.next_step` |
 | 2 | a flag that does not parse, or a flag that is missing | empty; the reason is on the standard error |
 
-**The text.** Give `text` and `subject` in a UTF-8 file (`-text-file`,
-`-subject-file`), because a Windows command line can lose the characters of
+**The text.** Give `text`, `subject` and `instruction` in a UTF-8 file (`-text-file`,
+`-subject-file`, `-instruction-file`), because a Windows command line can lose the characters of
 a Vietnamese text. `-` in the place of the file is the standard input. The
 command removes a UTF-8 byte order mark at the start of the file and the line
 ends at the end of the file. It sends each other character as written.
@@ -604,7 +643,7 @@ and change every field. The fields:
 | Field | What it is |
 |---|---|
 | `name` | Must equal the folder name. |
-| `kind` | `image` or `speech`. Without it the kind is `image`. Any other value is refused. |
+| `kind` | `image`, `speech` or `image-edit`. Without it the kind is `image`. Any other value is refused. |
 | `title`, `summary`, `good_for`, `not_good_for` | What the caller reads to choose a workflow. Write what the model can and cannot draw. Do not describe a look: the caller owns the look. |
 | `output` | `default_width`, `default_height`, `min_side`, `max_side`, `multiple_of`. Set `max_side` to a size that you ran on the target GPU. |
 | `subject` | `min_chars`, `max_chars`, `how_to_write`, `rules`, `examples` (subject, image, seed). The caller writes the subject from these. |
@@ -613,6 +652,20 @@ and change every field. The fields:
 | `graph.inputs` | For each of `caption`, `seed`, `width`, `height`, `filename_prefix`: the node class and the input name that horus sets. Exactly one node of that class must exist. |
 
 The caller never sees `graph`: `describe_workflow` leaves it out.
+
+A manifest of the kind `image-edit` is an image manifest with three
+differences. Copy
+[`workflows/image-edit/manifest.json`](../workflows/image-edit/manifest.json).
+
+| Field | What it is |
+|---|---|
+| `output` | `format`, `default_megapixels`, `min_megapixels`, `max_megapixels`. Set `max_megapixels` to a size that you ran on the target GPU. |
+| `instruction` | In place of `subject`: `min_chars`, `max_chars`, `how_to_write`, `rules`, `examples` (instruction, `image`: the input image, `result`: the result, megapixels, seed). |
+| `graph.inputs` | For each of `caption`, `seed`, `megapixels`, `image`, `filename_prefix`: the node class and the input name that horus sets. An input of a dynamic combo has the name of the combo, a dot and its own name, for example `resolution.megapixels`. |
+
+Write in `not_good_for` what the model does badly with a part that the
+caller keeps. `tests/mcp_contract.py` fails when the manifest of
+`image-edit` does not say that the model draws the whole picture again.
 
 A manifest of the kind `speech` has no `graph`, no `subject` and no `output`: the server refuses a speech manifest that has one. It has these fields instead:
 
@@ -645,6 +698,7 @@ Each setting is an environment variable or a line in `.env`. The environment win
 | `HORUS_OUTPUT_DIR` | `.scratch/outputs` in this repo, else `<user folder>/outputs` | Where a PNG or an audio file goes. The caller gives no path. |
 | `HORUS_AUTOSTART` | `1` | `0`: never start ComfyUI; return `BACKEND_UNAVAILABLE`. |
 | `HORUS_GENERATE_TIMEOUT` | `1800` | Seconds before horus cancels a job, or stops the speech worker, and returns `GENERATION_TIMEOUT`. In the stack, they count from the start of the run of the job. |
+| `HORUS_UPLOAD_MAX_BYTES` | `52428800` (50 MiB) | The most bytes of the input image of `edit_image`. A larger file gets `INVALID_ARGUMENT`. |
 | `HORUS_SPEECH_DIR` | `<user folder>/speech` | The speech folder: the speech venv (`venv/`), the model files of the speech workflows (`models/`) and the file of the speech worker (`worker.py`). |
 | `HORUS_WORKFLOWS_DIR` | `workflows` in this repo, else the copy of the built-in workflows | Another workflows folder (tests use it). It replaces the built-in workflows. `horus workflow`, `horus setup` and `horus doctor -workflow` also use it. |
 | `HORUS_LOG_FILE` | none | Also write the server log to this file. Each call logs its tool name and its `progressToken`. |
@@ -828,7 +882,7 @@ What an agent sees:
 
 ### MCP over HTTP (`/mcp`)
 
-`horus api` serves the same 6 tools, the same envelope and the same readiness
+`horus api` serves the same 7 tools, the same envelope and the same readiness
 gate at `/mcp`, over the Streamable HTTP transport of MCP
 ([ADR 0030](adr/0030-horus-api-serves-mcp-over-stdio-and-http.md),
 [ADR 0040](adr/0040-mcp-over-http-checks-the-host-the-origin-the-token-and-the-readiness.md)).

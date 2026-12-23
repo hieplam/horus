@@ -38,20 +38,39 @@ var nameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*\n?$`)
 
 // The kinds of a workflow. A manifest without "kind" is of the kind image.
 const (
-	KindImage  = "image"
-	KindSpeech = "speech"
+	KindImage     = "image"
+	KindSpeech    = "speech"
+	KindImageEdit = "image-edit"
 )
+
+// ToolOf gives the tool that makes the output of a workflow of the kind
+// (ADR 0023, ADR 0060).
+func ToolOf(kind string) string {
+	switch kind {
+	case KindSpeech:
+		return "generate_speech"
+	case KindImageEdit:
+		return "edit_image"
+	}
+	return "generate_image"
+}
 
 // The keys that a manifest must have, for each kind. A speech manifest has
 // none of imageOnlyKeys.
 var (
 	speechKeys    = []string{"name", "title", "summary", "text", "voices", "default_voice", "tags", "formats"}
 	imageKeys     = []string{"name", "title", "summary", "output", "subject", "graph"}
+	editKeys      = []string{"name", "title", "summary", "output", "instruction", "graph"}
 	imageOnlyKeys = []string{"graph", "subject", "output"}
 )
 
-// requiredInputs are the graph inputs that every manifest must name.
-var requiredInputs = []string{"caption", "seed", "width", "height", "filename_prefix"}
+// requiredInputs are the graph inputs that the manifest of an image workflow
+// must name. editInputs are those of an image-edit workflow: it has the input
+// image and the megapixels of the result in place of a width and a height.
+var (
+	requiredInputs = []string{"caption", "seed", "width", "height", "filename_prefix"}
+	editInputs     = []string{"caption", "seed", "megapixels", "image", "filename_prefix"}
+)
 
 // Workflow is one folder under workflows/.
 type Workflow struct {
@@ -60,9 +79,9 @@ type Workflow struct {
 	Manifest *Object
 }
 
-// Kind is what the workflow makes: KindImage or KindSpeech. A manifest without
-// the field "kind" is of the kind image. All checks the value, so a workflow
-// that All returns has one of the two kinds.
+// Kind is what the workflow makes: KindImage, KindSpeech or KindImageEdit. A
+// manifest without the field "kind" is of the kind image. All checks the
+// value, so a workflow that All returns has one of the three kinds.
 func (w *Workflow) Kind() string { return kindOf(w.Manifest) }
 
 func kindOf(m *Object) string {
@@ -151,14 +170,17 @@ func checkManifest(name string, m *Object) error {
 	if m.Has("kind") {
 		var raw any
 		_ = m.Decode("kind", &raw)
-		if k, ok := raw.(string); !ok || (k != KindImage && k != KindSpeech) {
-			return fmt.Errorf("manifest.json of %s has kind %s: allowed are 'image' and 'speech'", name, pyRepr(raw))
+		if k, ok := raw.(string); !ok || (k != KindImage && k != KindSpeech && k != KindImageEdit) {
+			return fmt.Errorf("manifest.json of %s has kind %s: allowed are 'image', 'speech' and 'image-edit'", name, pyRepr(raw))
 		}
 		kind = kindOf(m)
 	}
-	required := imageKeys
-	if kind == KindSpeech {
+	required, inputNames := imageKeys, requiredInputs
+	switch kind {
+	case KindSpeech:
 		required = speechKeys
+	case KindImageEdit:
+		required, inputNames = editKeys, editInputs
 	}
 	var missing []string
 	for _, k := range required {
@@ -197,7 +219,7 @@ func checkManifest(name string, m *Object) error {
 		}
 	}
 	var absent []string
-	for _, k := range requiredInputs {
+	for _, k := range inputNames {
 		if inputs == nil || !inputs.Has(k) {
 			absent = append(absent, k)
 		}
@@ -313,6 +335,12 @@ type Output struct {
 	DefaultHeight json.RawMessage `json:"default_height"`
 }
 
+// EditOutput is the short output view of an image-edit workflow.
+type EditOutput struct {
+	Format            json.RawMessage `json:"format"`
+	DefaultMegapixels json.RawMessage `json:"default_megapixels"`
+}
+
 // Summary is the short view for list_workflows, with the keys in the order of
 // catalog.summary.
 type Summary struct {
@@ -357,6 +385,23 @@ func SummaryOf(w *Workflow) (Summary, error) {
 	out, err := m.Object("output")
 	if err != nil || out == nil {
 		return Summary{}, fmt.Errorf("manifest.json of %s: output is not an object", w.Name)
+	}
+	if w.Kind() == KindImageEdit {
+		for _, k := range []string{"format", "default_megapixels"} {
+			if !out.Has(k) {
+				return Summary{}, fmt.Errorf("manifest.json of %s: output lacks %s", w.Name, k)
+			}
+		}
+		return Summary{
+			Name:           w.Name,
+			Kind:           KindImageEdit,
+			Title:          m.Raw("title"),
+			Summary:        m.Raw("summary"),
+			GoodFor:        orEmptyList(m.Raw("good_for")),
+			NotGoodFor:     orEmptyList(m.Raw("not_good_for")),
+			Output:         EditOutput{out.Raw("format"), out.Raw("default_megapixels")},
+			TypicalSeconds: typicalSeconds(m),
+		}, nil
 	}
 	for _, k := range []string{"format", "default_width", "default_height"} {
 		if !out.Has(k) {
@@ -430,6 +475,9 @@ func checkVoiceDetails(m *Object, voices []string) error {
 type Detail struct {
 	Summary
 	Subject *Object `json:"subject"`
+	// Instruction is set for a workflow of the kind image-edit: the limits
+	// of the instruction, how to write it, and the examples.
+	Instruction *Object
 	// Speech is set for a workflow of the kind speech: the limits of the text,
 	// the voices, the default voice, the tags and the formats.
 	Speech  *SpeechView
@@ -476,6 +524,9 @@ func (d Detail) MarshalJSON() ([]byte, error) {
 		rows = append(rows, kv{"default_voice", d.Speech.DefaultVoice}, kv{"tags", d.Speech.Tags}, kv{"formats", d.Speech.Formats},
 			kv{"word_times", d.Speech.WordTimes})
 	}
+	if d.Instruction != nil {
+		rows = []kv{{"output", d.Output}, {"subject", nil}, {"instruction", d.Instruction}}
+	}
 	rows = append(rows, kv{"timing", d.Timing}, kv{"license", d.License})
 	for _, r := range rows {
 		if err := o.Set(r.k, r.v); err != nil {
@@ -507,33 +558,41 @@ func DetailOf(w *Workflow) (Detail, error) {
 		}}, nil
 	}
 	sum.Output = orNull(m.Raw("output"))
-	subject, err := m.Object("subject")
+	key, files := "subject", []string{"image"}
+	if w.Kind() == KindImageEdit {
+		key, files = "instruction", []string{"image", "result"}
+	}
+	subject, err := m.Object(key)
 	if err != nil || subject == nil {
-		return Detail{}, fmt.Errorf("manifest.json of %s: subject is not an object", w.Name)
+		return Detail{}, fmt.Errorf("manifest.json of %s: %s is not an object", w.Name, key)
 	}
 	var rawExamples []json.RawMessage
 	if subject.Has("examples") {
 		if err := subject.Decode("examples", &rawExamples); err != nil {
-			return Detail{}, fmt.Errorf("manifest.json of %s: subject.examples: %w", w.Name, err)
+			return Detail{}, fmt.Errorf("manifest.json of %s: %s.examples: %w", w.Name, key, err)
 		}
 	}
 	examples := []*Object{}
 	for _, raw := range rawExamples {
 		var ex Object
 		if err := json.Unmarshal(raw, &ex); err != nil {
-			return Detail{}, fmt.Errorf("manifest.json of %s: subject.examples: %w", w.Name, err)
+			return Detail{}, fmt.Errorf("manifest.json of %s: %s.examples: %w", w.Name, key, err)
 		}
-		var image *string
-		var rel any
-		_ = ex.Decode("image", &rel)
-		if s, ok := rel.(string); ok && s != "" {
-			p := filepath.Join(w.Dir, s)
-			if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() {
-				image = &p
+		// Each file of an example becomes its absolute path, or null when
+		// the file is not there.
+		for _, field := range files {
+			var image *string
+			var rel any
+			_ = ex.Decode(field, &rel)
+			if s, ok := rel.(string); ok && s != "" {
+				p := filepath.Join(w.Dir, s)
+				if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() {
+					image = &p
+				}
 			}
-		}
-		if err := ex.Set("image", image); err != nil {
-			return Detail{}, err
+			if err := ex.Set(field, image); err != nil {
+				return Detail{}, err
+			}
 		}
 		examples = append(examples, &ex)
 	}
@@ -544,6 +603,9 @@ func DetailOf(w *Workflow) (Detail, error) {
 	lic, err := w.License()
 	if err != nil {
 		return Detail{}, err
+	}
+	if w.Kind() == KindImageEdit {
+		return Detail{Summary: sum, Instruction: subj, Timing: orNull(m.Raw("timing")), License: lic}, nil
 	}
 	return Detail{Summary: sum, Subject: subj, Timing: orNull(m.Raw("timing")), License: lic}, nil
 }

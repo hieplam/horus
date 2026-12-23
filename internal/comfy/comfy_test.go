@@ -135,7 +135,7 @@ func TestClientJobCalls(t *testing.T) {
 		t.Fatalf("IsUp: %v %v", up, err)
 	}
 	info, err := c.ObjectInfo(ctx)
-	if err != nil || len(info) != 10 {
+	if err != nil || len(info) != 12 {
 		t.Fatalf("ObjectInfo: %d %v", len(info), err)
 	}
 	api, err := graph.UIToAPI(readFile(t, "..", "..", "workflows", "it-illustration", "workflow.json"), info)

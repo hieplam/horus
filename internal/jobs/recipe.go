@@ -160,6 +160,8 @@ type EditRequest struct {
 	// with the same image have the same fingerprint, by a path, an upload id
 	// or a job id (ADR 0061).
 	ImageSHA256 string
+	// Regions is the layout table of the regions of the call, or "".
+	Regions string
 	// CallerKey is the idempotency_key of the caller. "": none.
 	CallerKey string
 }
@@ -175,6 +177,7 @@ type editText struct {
 	Seed        *string `json:"seed"`
 	Megapixels  float64 `json:"megapixels"`
 	ImageSHA256 string  `json:"image_sha256"`
+	Regions     string  `json:"regions,omitempty"`
 }
 
 // EditRecipe computes the fingerprint and the key of a call of edit_image.
@@ -182,7 +185,7 @@ type editText struct {
 // fingerprint when the caller gave a seed, else "".
 func EditRecipe(r EditRequest) (Fingerprint, error) {
 	t := editText{V: RecipeVersion, Tool: jobdata.ToolEdit, Workflow: r.Workflow, WorkflowRev: r.WorkflowRev,
-		Instruction: r.Instruction, Megapixels: r.Megapixels, ImageSHA256: r.ImageSHA256}
+		Instruction: r.Instruction, Megapixels: r.Megapixels, ImageSHA256: r.ImageSHA256, Regions: r.Regions}
 	if r.Seed != nil {
 		s := strconv.FormatUint(*r.Seed, 10)
 		t.Seed = &s

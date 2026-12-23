@@ -4,6 +4,19 @@ Date: 2026-12-23 (the ratification). The task:
 [issue #365](https://github.com/hieplam/horus/issues/365). The owner ratified
 the 6 goal rows in the session of the issue, on 2026-12-22 and 2026-12-23.
 
+> **Record of a finished phase.** The 6 goal rows passed on 2026-12-23, on
+> Linux with a Radeon AI PRO R9700 (32 GB of VRAM), ComfyUI 0.44.0, and the
+> reader `claude -p` with Claude Sonnet 5.6, on the branch of the pull request
+> of part 3: `Goal rows pass: 6 of 6`, in 581 s. The edit of the fixture took
+> 219 s, and with the 8 regions 252 s with the read of the result. The reader
+> qualified on the 16 controls: 8 of 8 and 8 of 8. Three readings of the same
+> result with regions gave 1, 0 and 0 words of 44 that differ: the model drew
+> `năm` with a pointed mark, and the reader named it one time of three. So a
+> reading can miss a mark that differs by its shape only. A change of the
+> text of a region to another text is not built: 2 runs kept the text of the
+> input image. In the stack, `text_check` is `null`: a container has no
+> reader.
+
 ## What this work delivers
 
 Before this work, horus makes an image from text and speech from text. No tool

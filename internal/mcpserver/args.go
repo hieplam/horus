@@ -121,6 +121,11 @@ func checkValue(raw json.RawMessage, x field) (any, string) {
 			return b, ""
 		}
 		return nil, "Input should be a valid boolean"
+	case "array":
+		if list, ok := v.([]any); ok {
+			return list, ""
+		}
+		return nil, "Input should be a valid list"
 	case "number":
 		if n, ok := v.(json.Number); ok {
 			if _, err := n.Float64(); err == nil {

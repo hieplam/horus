@@ -38,8 +38,27 @@ instruction keeps. A kept part is not a copy of the pixels of the input.
   megapixels about 2.
 - A kept part can move by some pixels.
 
-So: use 4.0 megapixels for a page with text that must stay, write that text in
-the instruction, and read it in the result.
+So: use 4.0 megapixels for a page with text that must stay, give `regions`
+for that text, and read `text_check` of the result.
+
+## Regions: text that must stay right
+
+A region is a box of the input image, in pixels, and the text that the result
+must show in it. horus adds one table of the boxes and the texts after the
+instruction, in the form that FLUX 3 reads, and nothing else
+([the regions](../../docs/mcp.md#the-regions-and-the-check-of-the-text)).
+
+```
+horus edit-image -workflow image-edit -image tests/edit/fixture/fixture.jpg -instruction-file tests/edit/fixture/instruction-regions.txt -regions-file tests/edit/fixture/regions.json -seed 7
+```
+
+With `HORUS_READER=claude`, the result has `text_check`: the text that the
+reader read in each box of the result, and the words that differ. horus gives
+no verdict. On a real scan with 75 words of kept text, a reader did not find
+13 words with no regions, and 2 words with regions.
+
+A region does not change a text to another text. In 2 runs, a region with
+another text than the input kept the text of the input.
 
 ## The graph
 
@@ -104,6 +123,7 @@ horus edit-image -docker -workflow image-edit -image <the id of the answer> -ins
 | Route | Input | Megapixels | Seed | Seconds | Result |
 |---|---|---|---|---|---|
 | `horus edit-image` (2026-12-23) | The synthetic scanned spread, 3872x1760 | 4.0 | 7 | 224 | Passes. 3024x1376. `tests/edit/pixels.py --check`: 14 of 14. The fold, the right edge strip, the glare and the 5 lines of story text are gone. The 8 lines of kept text read right. |
+| `horus edit-image` with the 8 regions of `tests/edit/fixture/regions.json` and `HORUS_READER=claude` (2026-12-23) | The same | 4.0 | 7 | 238 | Passes. `text_check`: 44 words. Two readings of the same PNG by Claude Sonnet 5.6: one found 1 word that differs (`năm` drawn with the mark of `ǎ`), one found none. The mark in the PNG is pointed, not round: the first reading is right. |
 | ComfyUI API, the same graph (2026-12-22) | A real scan of a double page of a picture book, 3870x1759 | 2.0 | 7 | 90 to 92 | The picture is clean, but the kept text has many wrong words. |
 | ComfyUI API, the same graph (2026-12-22) | The same scan | 4.0 | 7 | 228 | The picture is clean. A reader did not find 13 of the 75 words of the kept text as written. |
 

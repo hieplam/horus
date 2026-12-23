@@ -93,5 +93,5 @@ record. You do not need to remember it:
 | [0059](0059-a-pause-is-between-two-words-of-the-text.md) | A pause is between two words of the text, at a sentence end when there is one | Accepted |
 | [0060](0060-the-kind-image-edit-and-the-tool-edit-image.md) | The kind `image-edit` has the tool `edit_image` | Accepted |
 | [0061](0061-an-input-image-is-an-upload-id-a-file-path-or-a-job-id.md) | An input image gets in as an upload id, a file path or a job id | Accepted |
-| [0062](0062-the-caller-gives-regions-with-text-and-horus-adds-only-the-layout-table.md) | The caller gives regions with text, and horus adds only the layout table to the instruction | Proposed |
+| [0062](0062-the-caller-gives-regions-with-text-and-horus-adds-only-the-layout-table.md) | The caller gives regions with text, and horus adds only the layout table to the instruction | Accepted |
 | [0063](0063-a-vision-model-reads-the-text-back-behind-controls.md) | The agent program of the machine reads the text back, behind controls, and horus gives no verdict | Accepted |

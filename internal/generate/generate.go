@@ -99,6 +99,8 @@ type Backend interface {
 type Service struct {
 	comfy   ComfyUI
 	backend Backend
+	// reader reads the text of the regions of an edit, or is nil (ADR 0063).
+	reader Reader
 }
 
 // New makes the service. cmd/horus gives it the adapters internal/comfy and

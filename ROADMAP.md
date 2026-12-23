@@ -107,8 +107,12 @@ clean a scanned page. The image gets in as a file path on the direct path,
 and in the stack as an upload id (`POST /uploads`, also from another device of
 the home network) or as the job id of an earlier image.
 
-Next in this work: the regions with text, and the check of the text of the
-result.
+For text that must stay right, the caller gives `regions`: horus tells the
+model the box and the text of each one, and `text_check` of the result names
+the words that a reader (`HORUS_READER=claude`) read differently.
+
+Not built: a change of the language of the text in the picture. A region with
+another text than the input kept the text of the input in 2 runs.
 
 ## Later
 

@@ -2,10 +2,12 @@
 """Score one reader on the blind set of blind.py. Pure text work: the form NFC, split at
 white space, align the words, list the pairs of words that differ.
 
-usage: score.py <work folder> <read.json>
+usage: score.py <work folder> <read.json> [--check]
 
 read.json is what the reader wrote: one JSON object, the name of each crop (c01 ...) and its text.
 The last lines give the numbers of the spec: the controls, then each edit.
+With --check, the exit code is 0 only when the reader qualifies (ADR 0063): it wrote each known
+text exactly, and it named each changed word of the controls, and only it.
 """
 import difflib, json, os, sys, unicodedata
 S = sys.argv[1]; key = json.load(open(S + "/blind-key.json")); read = json.load(open(sys.argv[2]))
@@ -40,3 +42,8 @@ for name in sorted(key):
         print("%s %-8s %-13s %s" % (name, k["set"], rid, "same" if not d else "DIFFERS %s" % d))
 print()
 for k in sorted(tot): print("%-60s %d of %d" % (k, tot[k][0], tot[k][1]))
+if "--check" in sys.argv:
+    gates = ["reader exact on source", "reader exact on control", "control: the changed word is named, and only it"]
+    ok = all(k in tot and tot[k][0] == tot[k][1] and tot[k][1] > 0 for k in gates)
+    print("reader: %s" % ("QUALIFIED" if ok else "NOT QUALIFIED: it did not pass each control"))
+    sys.exit(0 if ok else 1)

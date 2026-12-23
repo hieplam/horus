@@ -1,0 +1,82 @@
+[
+ {
+  "box": [
+   2530,
+   230,
+   3200,
+   410
+  ],
+  "text": "TIN CẢNG",
+  "description": "printed black text"
+ },
+ {
+  "box": [
+   2547,
+   400,
+   2708,
+   472
+  ],
+  "text": "Số 27",
+  "description": "printed black text"
+ },
+ {
+  "box": [
+   2787,
+   403,
+   3458,
+   484
+  ],
+  "text": "Ngày 5 tháng 9 năm 1902",
+  "description": "printed black text"
+ },
+ {
+  "box": [
+   2546,
+   491,
+   3557,
+   585
+  ],
+  "text": "TÀU LẠ ĐẾN BẾN LÚC RẠNG ĐÔNG",
+  "description": "printed black text"
+ },
+ {
+  "box": [
+   2546,
+   591,
+   3458,
+   685
+  ],
+  "text": "AI ĐÃ THẤY NGỌN ĐÈN XANH?",
+  "description": "printed black text"
+ },
+ {
+  "box": [
+   2548,
+   712,
+   3597,
+   781
+  ],
+  "text": "Người gác đèn chưa từng gặp chuyện gì như vậy!",
+  "description": "printed black text"
+ },
+ {
+  "box": [
+   2548,
+   779,
+   3555,
+   851
+  ],
+  "text": "Thuyền trưởng nói: đừng sợ, hãy chờ đến sáng.",
+  "description": "printed black text"
+ },
+ {
+  "box": [
+   545,
+   1000,
+   918,
+   1104
+  ],
+  "text": "QUÁN NHỎ",
+  "description": "printed black text"
+ }
+]

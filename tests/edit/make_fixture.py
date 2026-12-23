@@ -1,7 +1,7 @@
 
 """Make the public fixture of edit_image: a synthetic scanned spread.
 Every text and every box comes from this file, so the fixture is its own source.
-usage: make_fixture.py <out.jpg> <out.json> --bold <ttf> --regular <ttf> [--set <region id>=<text>]
+usage: make_fixture.py <out.jpg> <out.json> --bold <ttf> --regular <ttf> [--set <region id>=<text>] [--regions <out.json>]
 
 The committed fixture used Noto Serif Bold and Noto Serif Regular.
 --set replaces the text of one keep region: a control with one known change."""
@@ -85,4 +85,8 @@ for i, a in enumerate(sys.argv):
 im, regions = build()
 im.save(sys.argv[1], quality=90)
 json.dump({"width": W, "height": H, "regions": regions}, open(sys.argv[2], "w"), ensure_ascii=False, indent=1)
+# --regions <file> writes the argument regions of edit_image for the kept texts: the box and the text of each one.
+if "--regions" in sys.argv:
+    keep = [{"box": r["box"], "text": r["text"], "description": "printed black text"} for r in regions if r["kind"] == "keep"]
+    json.dump(keep, open(sys.argv[sys.argv.index("--regions") + 1], "w"), ensure_ascii=False, indent=1)
 print(W, H, len(regions))

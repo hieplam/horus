@@ -34,6 +34,7 @@ func (q *Queue) edit(ctx context.Context, images Images, c *call) (any, error) {
 		Instruction: c.args.str("instruction"),
 		Megapixels:  c.args["megapixels"],
 		Seed:        c.args["seed"],
+		Regions:     c.args["regions"],
 	})
 	if err != nil {
 		return nil, err
@@ -137,7 +138,8 @@ func editFingerprint(c *call, plan generate.EditPlan) (jobs.Fingerprint, error) 
 		return jobs.Fingerprint{}, err
 	}
 	r := jobs.EditRequest{Workflow: plan.Workflow, WorkflowRev: jobs.WorkflowRev(manifest, graphFile),
-		Instruction: plan.Instruction, Megapixels: plan.Megapixels, ImageSHA256: plan.ImageSHA256}
+		Instruction: plan.Instruction, Megapixels: plan.Megapixels, ImageSHA256: plan.ImageSHA256,
+		Regions: generate.LayoutTable(plan.Regions, plan.ImageWidth, plan.ImageHeight)}
 	if s, ok := c.args["seed"]; ok && s != nil {
 		seed := plan.Seed
 		r.Seed = &seed

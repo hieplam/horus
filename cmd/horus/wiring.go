@@ -32,6 +32,7 @@ import (
 	"github.com/hieplam/horus/internal/speak"
 	"github.com/hieplam/horus/internal/speechsetup"
 	"github.com/hieplam/horus/internal/speechworker"
+	"github.com/hieplam/horus/internal/textread"
 	"github.com/hieplam/horus/internal/version"
 	"github.com/hieplam/horus/internal/webui"
 	"github.com/hieplam/horus/internal/worker"
@@ -46,7 +47,22 @@ func newImages(url string) *generate.Service { return imagesFor(url, seams{}) }
 // imagesFor is newImages with the test seams s: s.goos picks the backend of
 // another OS.
 func imagesFor(url string, s seams) *generate.Service {
-	return generate.New(comfy.New(url), backendFor(s.goos, backend.Place{URL: url}, backend.Archive{}))
+	return withReader(generate.New(comfy.New(url), backendFor(s.goos, backend.Place{URL: url}, backend.Archive{})))
+}
+
+// withReader gives the image service the reader of the setting HORUS_READER
+// (ADR 0063), or none: the reader reads the text of the regions of an edit.
+// A setting that is not a reader is said on the standard error, and the
+// service has no reader.
+func withReader(s *generate.Service) *generate.Service {
+	r, err := textread.New(settings.Reader())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "horus:", err)
+	}
+	if r == nil {
+		return s
+	}
+	return s.WithReader(r)
 }
 
 // backendFor gives the backend of the OS goos, or of this OS when goos is "".
@@ -267,7 +283,7 @@ func runWorker(ctx context.Context, out io.Writer) error {
 	cfg := worker.Config{ID: id, Host: host, PID: os.Getpid(), Version: version.Version, Slots: slots,
 		SpeechSlots: speechSlots, Speech: func() *speak.Service { return newSpeech(ctx) },
 		Retention: time.Duration(days) * 24 * time.Hour, Log: out}
-	return worker.Run(ctx, cfg, queue, generate.New(comfy.New(""), noStart{}))
+	return worker.Run(ctx, cfg, queue, withReader(generate.New(comfy.New(""), noStart{})))
 }
 
 // noStart is the backend of the worker. The worker runs each job with

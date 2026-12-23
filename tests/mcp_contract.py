@@ -943,7 +943,7 @@ async def speech_checks(s: ClientSession, sandbox: dict[str, str], tmp: Path, c:
 
 
 async def edit_checks(server_cmd: list[str], base_env: dict[str, str], tmp: Path, c: Checks) -> None:
-    """The 6 checks of edit_image on the direct path, with their own server and their own sandbox: it-illustration and
+    """The 7 checks of edit_image on the direct path, with their own server and their own sandbox: it-illustration and
     the shipped workflow image-edit, which uses the same 3 model files."""
     sandbox = make_sandbox(tmp / "edit")
     wf = Path(sandbox["workflows"])
@@ -951,7 +951,7 @@ async def edit_checks(server_cmd: list[str], base_env: dict[str, str], tmp: Path
     shutil.copy(wf / "it-illustration" / "models.json", wf / EDIT / "models.json")
     env = {**base_env, "HORUS_WORKFLOWS_DIR": sandbox["workflows"], "HORUS_COMFYUI_DIR": sandbox["comfy"],
            "HORUS_MODELS_DIR": sandbox["models"], "HORUS_TEXT_ENCODER_DIR": str(Path(sandbox["models"]) / "text_encoders"),
-           "HORUS_OUTPUT_DIR": str(tmp / "edit" / "out")}
+           "HORUS_OUTPUT_DIR": str(tmp / "edit" / "out"), "HORUS_READER": ""}
     params = StdioServerParameters(command=server_cmd[0], args=server_cmd[1:], env=env)
     image = EDIT_IMAGE.read_bytes()
     not_an_image = tmp / "edit" / "notes.png"
@@ -1000,6 +1000,26 @@ async def edit_checks(server_cmd: list[str], base_env: dict[str, str], tmp: Path
                         refusal([e1, e2], "INVALID_ARGUMENT", "caller") and e1.get("next_step", "").startswith("Call generate_image ")
                         and e2.get("next_step", "").startswith("Call edit_image ") and len(Fake.prompts) == jobs,
                         json.dumps([e1, e2])[:500])
+                # The regions (ADR 0062): horus adds one layout table after the instruction, and nothing else. The table is the
+                # formula of the ComfyUI node Flux3LayoutPrompt on the 2 regions, for the fixture of 3872 x 1760 pixels. This
+                # server has no reader (HORUS_READER is not set), so text_check is null and the note says why.
+                regions = [{"box": [2547, 400, 2708, 472], "text": "Số 27", "description": "printed black text"},
+                           {"box": [545, 1000, 918, 1104], "text": "QUÁN NHỎ"}]
+                grid = lambda v, n: max(0, min(1000, round(v * 1000 / n)))
+                table = json.dumps([{"id": f"obj_{i + 1}", "bbox": [grid(r["box"][1], 1760), grid(r["box"][0], 3872), grid(r["box"][3], 1760),
+                                                                  grid(r["box"][2], 3872)],
+                                     "desc": f'{r.get("description", "")} "{r["text"]}"'.strip()} for i, r in enumerate(regions)], ensure_ascii=False)
+                res = env_of(await s.call_tool("edit_image", {"workflow": EDIT, "image": str(EDIT_IMAGE), "instruction": EDIT_INSTRUCTION,
+                                                             "regions": regions}))
+                r = res.get("result") or {}
+                graph = Fake.prompts.get(r.get("backend_job_id", ""), {}).get("graph", {})
+                caption = node("CLIPTextEncode").get("text", "")
+                c.check("with regions, the prompt is the instruction as written, one space and the layout table of the regions, and nothing "
+                        "else; with no reader, text_check is null and text_check_note says why",
+                        res["ok"] and caption == EDIT_INSTRUCTION + " " + table and r.get("text_check") is None
+                        and "HORUS_READER" in (r.get("text_check_note") or ""), f"{caption[-260:]} | {json.dumps(r)[-200:]}")
+
+                jobs = len(Fake.prompts)
                 e = env_of(await s.call_tool("edit_image", {"workflow": EDIT, "image": str(not_an_image),
                                                            "instruction": EDIT_INSTRUCTION})).get("error") or {}
                 c.check("a file that is not a PNG, a JPEG or a WebP file -> INVALID_ARGUMENT field=image, and no job",
@@ -1316,7 +1336,7 @@ STACK_TOTAL = 41
 
 # The checks that the run on the stack leaves out, and why (the pull request of task #203 lists them too).
 STACK_SKIPPED = {
-    "the 6 checks of edit_image on the direct path":
+    "the 7 checks of edit_image on the direct path":
         "the stack has its own 3 checks of edit_image: an upload id, a job id and a file path as the image.",
     "the checks of the speech workflow (describe, generate_image refusal, generate_speech, the speech worker)":
         "the stand-in speech workflow and the fake speech worker are files of the host sandbox. The container has no speech setup (the speech worker is outside the job queue).",
@@ -1382,8 +1402,8 @@ def main() -> int:
     passed = sum(1 for ok, _, _ in c.rows if ok)
     shipped = sum(1 for d in (ROOT / "workflows").iterdir() if (d / "manifest.json").is_file())
     # 44 server checks of the image tools, the kind and the code table, 14 speech checks, 5 checks of the speech setup,
-    # 2 checks of the speech uninstall, 6 checks of edit_image, plus 2 style-neutral checks for each shipped workflow
-    total = 44 + 14 + 5 + 2 + 6 + 2 * shipped
+    # 2 checks of the speech uninstall, 7 checks of edit_image, plus 2 style-neutral checks for each shipped workflow
+    total = 44 + 14 + 5 + 2 + 7 + 2 * shipped
     if a.stack:
         total = STACK_TOTAL
     if a.report:

@@ -28,6 +28,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -150,17 +151,19 @@ func EditImage(ctx context.Context, args []string, in io.Reader, out, errOut io.
 	instruction := fs.String("instruction", "", "the instruction: the whole caption of the wanted result, sent to the model as written")
 	instructionFile := fs.String("instruction-file", "", "a UTF-8 file with the instruction, or - for the standard input")
 	megapixels := fs.String("megapixels", "", "the size of the result in megapixels (default: the workflow)")
+	regionsFile := fs.String("regions-file", "", "a JSON file with the regions: a list of {\"box\": [x0, y0, x1, y1], \"text\": \"...\"}, in pixels of the input image")
 	seed := fs.String("seed", "", "integer for a repeatable result (default: a random seed)")
 	key := fs.String("idempotency-key", "", "optional key of this request")
 	route := routeFlags(fs)
-	toolUsage(fs, "horus edit-image -workflow <name> -image <file> (-instruction <text> | -instruction-file <file>) [-megapixels n] [-seed n] [route]",
+	toolUsage(fs, "horus edit-image -workflow <name> -image <file> (-instruction <text> | -instruction-file <file>) [-regions-file <file>] [-megapixels n] [-seed n] [route]",
 		"Prints the result of the tool edit_image. It waits until the PNG is on disk. result.path is the PNG on the machine of horus.")
 	if code, done := parse(fs, args); done {
 		return code
 	}
 	a := map[string]any{"workflow": *workflow, "image": *image}
-	if *image != "" {
-		// The tool takes an absolute path. A script gives a path of its folder.
+	if *image != "" && !isID(*image) {
+		// The tool takes an absolute path. A script gives a path of its
+		// folder. An upload id or a job id (in the stack) stays as it is.
 		if abs, err := filepath.Abs(*image); err == nil {
 			a["image"] = abs
 		}
@@ -181,11 +184,89 @@ func EditImage(ctx context.Context, args []string, in io.Reader, out, errOut io.
 		}
 		a["seed"] = n
 	}
+	if *regionsFile != "" {
+		data, err := os.ReadFile(*regionsFile)
+		var regions []any
+		if err == nil {
+			err = json.Unmarshal(bytes.TrimPrefix(data, []byte("\ufeff")), &regions)
+		}
+		if err != nil {
+			return finishTool(failure(herr.New("INVALID_ARGUMENT", fmt.Sprintf("cannot read the file of -regions-file as a JSON list: %v", err),
+				map[string]any{"field": "regions-file"})), out, errOut)
+		}
+		a["regions"] = regions
+	}
 	if *key != "" {
 		a["idempotency_key"] = *key
 	}
 	return runTextTool(ctx, fs, route, "edit_image", a, textFlags{"instruction", *instruction, *instructionFile}, in, out, errOut, call)
 }
+
+// TextReader is what horus read-text needs of the reader of ADR 0063.
+// cmd/horus gives it the adapter internal/textread. A test gives it a fake.
+type TextReader interface {
+	Name() string
+	Read(ctx context.Context, files []string) ([]string, error)
+}
+
+// ReadText is horus read-text: it gives the image files to the reader of
+// HORUS_READER, and prints one JSON object with the name of the reader and
+// the text of each file. A person or a test uses it to measure a reader on
+// the controls of tests/edit before they trust it (ADR 0063). reader is nil
+// when the setting names no reader.
+func ReadText(ctx context.Context, args []string, out, errOut io.Writer, reader TextReader) int {
+	fs := newFlags("horus read-text", errOut)
+	fs.Usage = func() {
+		w := fs.Output()
+		fmt.Fprintln(w, "Usage: horus read-text <PNG file> [<PNG file> ...]")
+		fmt.Fprintln(w, "")
+		fmt.Fprintln(w, "Gives the files to the reader of the setting HORUS_READER (claude, or claude:<model>), and prints one JSON")
+		fmt.Fprintln(w, "object: reader (its name) and texts (the name of each file and the text that the reader read in it).")
+		fmt.Fprintln(w, "The files must be in one folder. The reader is an agent program of this machine: it sends the files to")
+		fmt.Fprintln(w, "its service. Exit code 0: the reader answered. 1: no reader, or the reader failed. 2: no file.")
+	}
+	if code, done := parse(fs, args); done {
+		return code
+	}
+	if fs.NArg() == 0 {
+		fmt.Fprintln(errOut, "horus read-text: give one PNG file or more")
+		return 2
+	}
+	if reader == nil {
+		fmt.Fprintln(errOut, "horus read-text: the setting HORUS_READER is empty, so horus has no reader. Set it to claude")
+		return 1
+	}
+	files := make([]string, fs.NArg())
+	for i, f := range fs.Args() {
+		abs, err := filepath.Abs(f)
+		if err != nil {
+			fmt.Fprintln(errOut, "horus read-text:", err)
+			return 1
+		}
+		files[i] = abs
+	}
+	texts, err := reader.Read(ctx, files)
+	if err != nil {
+		fmt.Fprintln(errOut, "horus read-text:", err)
+		return 1
+	}
+	byName := map[string]string{}
+	for i, f := range files {
+		byName[filepath.Base(f)] = texts[i]
+	}
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(map[string]any{"reader": reader.Name(), "texts": byName})
+	_, _ = out.Write(b.Bytes())
+	return 0
+}
+
+// idForm is the form of an upload id and of a job id of horus: a UUIDv7 in
+// lower case.
+var idForm = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+
+func isID(s string) bool { return idForm.MatchString(s) }
 
 // toolUsage sets the usage text of a tool command.
 func toolUsage(fs *flag.FlagSet, line, does string) {

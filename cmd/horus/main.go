@@ -21,6 +21,7 @@ import (
 	"github.com/hieplam/horus/internal/mcpserver"
 	"github.com/hieplam/horus/internal/platform"
 	"github.com/hieplam/horus/internal/settings"
+	"github.com/hieplam/horus/internal/textread"
 )
 
 // command is one subcommand. run gets the arguments after the command name
@@ -110,6 +111,19 @@ var commands = map[string]command{
 	"edit-image": {"edit one image as the tool edit_image does, and print its result as JSON, for a script", func(args []string) int {
 		return withSignal(func(ctx context.Context) int {
 			return cli.EditImage(ctx, args, os.Stdin, os.Stdout, os.Stderr, toolClient)
+		})
+	}},
+	"read-text": {"give image files to the reader of HORUS_READER and print the text of each one as JSON, to measure a reader", func(args []string) int {
+		return withSignal(func(ctx context.Context) int {
+			r, err := textread.New(settings.Reader())
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "horus read-text:", err)
+				return 1
+			}
+			if r == nil {
+				return cli.ReadText(ctx, args, os.Stdout, os.Stderr, nil)
+			}
+			return cli.ReadText(ctx, args, os.Stdout, os.Stderr, r)
 		})
 	}},
 	"generate-speech": {"make one audio file as the tool generate_speech does, and print its result as JSON, for a script", func(args []string) int {

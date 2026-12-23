@@ -144,6 +144,63 @@ func SpeechRecipe(r SpeechRequest) (Fingerprint, error) {
 	return Fingerprint{Text: text, Hash: sha256Hex([]byte(text))}, nil
 }
 
+// EditRequest is the input of the recipe of edit_image: the arguments of one
+// call after the argument check.
+type EditRequest struct {
+	Workflow    string
+	WorkflowRev string
+	// Instruction is the instruction as the caller wrote it. The recipe
+	// keeps each space, because horus sends it as written.
+	Instruction string
+	// Seed is the seed of the caller. nil: the caller gave no seed.
+	Seed *uint64
+	// Megapixels is the size after the default of the workflow.
+	Megapixels float64
+	// ImageSHA256 is the SHA-256 of the bytes of the input image: two calls
+	// with the same image have the same fingerprint, by a path, an upload id
+	// or a job id (ADR 0061).
+	ImageSHA256 string
+	// CallerKey is the idempotency_key of the caller. "": none.
+	CallerKey string
+}
+
+// editText is the fingerprint text of edit_image: the keys v, tool, workflow
+// and workflow_rev of ADR 0027, then the fields of edit_image.
+type editText struct {
+	V           int     `json:"v"`
+	Tool        string  `json:"tool"`
+	Workflow    string  `json:"workflow"`
+	WorkflowRev string  `json:"workflow_rev"`
+	Instruction string  `json:"instruction"`
+	Seed        *string `json:"seed"`
+	Megapixels  float64 `json:"megapixels"`
+	ImageSHA256 string  `json:"image_sha256"`
+}
+
+// EditRecipe computes the fingerprint and the key of a call of edit_image.
+// The key follows the rule of Recipe: the key of the caller, else the
+// fingerprint when the caller gave a seed, else "".
+func EditRecipe(r EditRequest) (Fingerprint, error) {
+	t := editText{V: RecipeVersion, Tool: jobdata.ToolEdit, Workflow: r.Workflow, WorkflowRev: r.WorkflowRev,
+		Instruction: r.Instruction, Megapixels: r.Megapixels, ImageSHA256: r.ImageSHA256}
+	if r.Seed != nil {
+		s := strconv.FormatUint(*r.Seed, 10)
+		t.Seed = &s
+	}
+	text, err := compactJSON(t)
+	if err != nil {
+		return Fingerprint{}, err
+	}
+	f := Fingerprint{Text: text, Hash: sha256Hex([]byte(text))}
+	switch {
+	case r.CallerKey != "":
+		f.Key = "k1:" + sha256Hex([]byte(jobdata.ToolEdit+"\n"+r.CallerKey))
+	case r.Seed != nil:
+		f.Key = "f1:" + f.Hash
+	}
+	return f, nil
+}
+
 // compactJSON is the JSON text of v with no spaces and no line end. It keeps
 // <, > and & as they are.
 func compactJSON(v any) (string, error) {

@@ -53,6 +53,7 @@ func newFilesEnv(t *testing.T, token string, hosts []string, wrap ...func(jobs.S
 	mux := http.NewServeMux()
 	mux.Handle("/mcp", NewHTTP(e.images, noFilesSetup{}, nil, e.opts, c))
 	mux.Handle(FilesPrefix, NewFiles(e.opts.Queue, c))
+	mux.Handle(UploadsPath, NewUploads(c))
 	srv.Config.Handler = mux
 	srv.Start()
 	t.Cleanup(func() {
@@ -244,7 +245,7 @@ func TestFilesRefusals(t *testing.T) {
 		name, text string
 		job        jobdata.Job
 	}{
-		{"a job of another tool", "is a job of generate_other, not of generate_image or generate_speech", speech},
+		{"a job of another tool", "is a job of generate_other, not of generate_image, edit_image or generate_speech", speech},
 		{"a job that failed", "is failed, not succeeded", failed},
 		{"a result without a path", "has no path of a PNG", noPath},
 		{"a path outside the shared folders", "is not in a shared folder", succeeded(outside)},

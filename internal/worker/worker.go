@@ -391,6 +391,12 @@ func (l *loop) sweep(ctx context.Context) {
 
 // deleteOld deletes the jobs that ended more than Config.Retention ago.
 func (l *loop) deleteOld(ctx context.Context) {
+	// An input image of edit_image goes with the jobs of its age (ADR 0061).
+	if n, err := generate.DeleteOldInputs(l.cfg.Retention, time.Now()); err != nil {
+		l.logf("the deletion of old input images failed: %v", err)
+	} else if n > 0 {
+		l.logf("deleted %d input images that are older than %s", n, l.cfg.Retention)
+	}
 	n, err := l.jobs.DeleteOld(ctx, l.cfg.Retention)
 	switch {
 	case err != nil && ctx.Err() == nil:
@@ -580,17 +586,24 @@ func notInstalledInStack(err error) error {
 
 // run runs one job: the plan of its payload, on ComfyUI.
 func (l *loop) run(ctx context.Context, j jobdata.Job, progress func(jobdata.Progress)) (json.RawMessage, error) {
-	if j.Tool != ToolImage {
-		return nil, herr.New("INTERNAL", "the worker has no run for the tool "+j.Tool, map[string]any{"job_id": j.ID, "tool": j.Tool})
-	}
 	var p generate.Plan
-	if err := json.Unmarshal(j.Payload, &p); err != nil || p.Workflow == "" {
-		return nil, herr.New("INTERNAL", "the payload of the job is not a plan of generate_image", map[string]any{"job_id": j.ID})
+	var edit generate.EditPlan
+	switch j.Tool {
+	case ToolImage:
+		if err := json.Unmarshal(j.Payload, &p); err != nil || p.Workflow == "" {
+			return nil, herr.New("INTERNAL", "the payload of the job is not a plan of generate_image", map[string]any{"job_id": j.ID})
+		}
+	case jobdata.ToolEdit:
+		if err := json.Unmarshal(j.Payload, &edit); err != nil || edit.Workflow == "" || edit.Image == "" {
+			return nil, herr.New("INTERNAL", "the payload of the job is not a plan of edit_image", map[string]any{"job_id": j.ID})
+		}
+	default:
+		return nil, herr.New("INTERNAL", "the worker has no run for the tool "+j.Tool, map[string]any{"job_id": j.ID, "tool": j.Tool})
 	}
 	// The step of the sampler node that ComfyUI reports: steps 0 means not
 	// known. Step and Report come from one goroutine.
 	var step, steps float64
-	res, err := l.gen.Run(ctx, p, generate.Options{
+	o := generate.Options{
 		NoStart: true,
 		Step:    func(_ context.Context, value, total float64) { step, steps = value, total },
 		Report: func(_ context.Context, value, total float64, message string) {
@@ -607,7 +620,14 @@ func (l *loop) run(ctx context.Context, j jobdata.Job, progress func(jobdata.Pro
 				l.logf("the job %s: save backend_job_id %s: %v", j.ID, backendJobID, err)
 			}
 		},
-	})
+	}
+	var res any
+	var err error
+	if j.Tool == jobdata.ToolEdit {
+		res, err = l.gen.RunEdit(ctx, edit, o)
+	} else {
+		res, err = l.gen.Run(ctx, p, o)
+	}
 	if err != nil {
 		return nil, err
 	}

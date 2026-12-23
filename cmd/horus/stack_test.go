@@ -311,7 +311,7 @@ func TestAPIServesLAN(t *testing.T) {
 		stopWorker()
 		<-workerDone
 		log := alog.String()
-		wantLine := "horus api: the LAN listener serves only /mcp and the download route /files/<job id> on http://" + lanAddr + ", to the Host <name>:" + lanPort +
+		wantLine := "horus api: the LAN listener serves only /mcp, the download route /files/<job id> and the upload route /uploads on http://" + lanAddr + ", to the Host <name>:" + lanPort +
 			" for the names of HORUS_API_HOSTS: 192.168.1.20, horus-pc.lan; HORUS_API_TOKEN is set"
 		if hosts == "" {
 			wantLine = "horus api: the LAN listener on http://" + lanAddr + " refuses each request with 403, because HORUS_API_HOSTS is empty; HORUS_API_TOKEN is set"
@@ -332,7 +332,7 @@ func TestLANLine(t *testing.T) {
 		t.Errorf("no -lan-listen: %q", got)
 	}
 	got := lanLine("0.0.0.0:8191", mcpserver.LANConfig{Hosts: []string{"192.168.1.20"}, Port: 8191}, false)
-	if want := "horus api: the LAN listener serves only /mcp and the download route /files/<job id> on http://0.0.0.0:8191, to the Host <name>:8191 for the names of HORUS_API_HOSTS: 192.168.1.20; HORUS_API_TOKEN is not set, so it refuses each request with 401"; got != want {
+	if want := "horus api: the LAN listener serves only /mcp, the download route /files/<job id> and the upload route /uploads on http://0.0.0.0:8191, to the Host <name>:8191 for the names of HORUS_API_HOSTS: 192.168.1.20; HORUS_API_TOKEN is not set, so it refuses each request with 401"; got != want {
 		t.Errorf("no token:\n got %q\nwant %q", got, want)
 	}
 }

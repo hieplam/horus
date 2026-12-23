@@ -80,8 +80,15 @@ From a script:
 horus edit-image -workflow image-edit -image page.jpg -instruction-file instruction.txt -seed 7
 ```
 
-`edit_image` works with horus on the direct path. In the Docker stack it
-answers `BACKEND_UNAVAILABLE`.
+On the direct path, `image` is the absolute path of the file. In the Docker
+stack, send the file to the upload route first and give its id, or give the
+`job_id` of an earlier image
+([`edit_image`](../../docs/mcp.md#edit_image)):
+
+```
+curl -sf --variable %HORUS_API_TOKEN --expand-header "Authorization: Bearer {{HORUS_API_TOKEN}}" --data-binary @page.jpg http://127.0.0.1:8190/uploads
+horus edit-image -docker -workflow image-edit -image <the id of the answer> -instruction-file instruction.txt
+```
 
 ## Hardware notes
 

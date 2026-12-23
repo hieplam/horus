@@ -217,6 +217,10 @@ const (
 	BackendComfyUI = "comfyui"
 )
 
+// ToolEdit is the tool of an edit job. It runs on ComfyUI, in the work queue
+// jobs.comfyui. Its payload is the JSON of generate.EditPlan.
+const ToolEdit = "edit_image"
+
 // The tool and the backend of a speech job: the work queue jobs.speech. The
 // payload of a speech job is the JSON of speak.Plan.
 const (

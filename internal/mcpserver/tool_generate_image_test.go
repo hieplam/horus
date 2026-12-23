@@ -67,6 +67,11 @@ func (f *fakeImages) Edit(ctx context.Context, r generate.EditRequest, o generat
 	return res, nil
 }
 
+// CheckEdit is the real argument check of internal/generate: it calls no backend.
+func (f *fakeImages) CheckEdit(r generate.EditRequest) (generate.EditPlan, error) {
+	return generate.New(nil, nil).CheckEdit(r)
+}
+
 func (f *fakeImages) Running(ctx context.Context) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

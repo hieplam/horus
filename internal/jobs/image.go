@@ -72,11 +72,11 @@ func ContentType(name string) (string, bool) {
 func ImagePath(j jobdata.Job, p Paths) (string, error) {
 	kind := "PNG"
 	switch {
-	case j.Tool == jobdata.ToolImage:
+	case j.Tool == jobdata.ToolImage, j.Tool == jobdata.ToolEdit:
 	case j.Tool == jobdata.ToolSpeech:
 		kind = "audio file"
 	default:
-		return "", &ImageError{Why: fmt.Sprintf("the job %s is a job of %s, not of generate_image or generate_speech", j.ID, j.Tool)}
+		return "", &ImageError{Why: fmt.Sprintf("the job %s is a job of %s, not of generate_image, edit_image or generate_speech", j.ID, j.Tool)}
 	}
 	if j.State != jobdata.Succeeded {
 		return "", &ImageError{Why: fmt.Sprintf("the job %s is %s, not succeeded: download its %s after its tool returns", j.ID, j.State, kind)}
@@ -98,6 +98,27 @@ func ImagePath(j jobdata.Job, p Paths) (string, error) {
 		}
 	}
 	return "", &ImageError{Why: fmt.Sprintf("the file of the job %s is not in a shared folder of HORUS_SHARED_DIRS", j.ID)}
+}
+
+// PNGPath gives the container path of the PNG of the job id, for a tool that
+// takes the image of an earlier job as its input (ADR 0061): a job of
+// generate_image or edit_image that succeeded, with its file in a shared
+// folder of p. Else it gives an *ImageError, as Image does. It opens no file.
+func (s *Service) PNGPath(ctx context.Context, id string, p Paths) (string, error) {
+	if !IsID(id) {
+		return "", &ImageError{Why: "this is not the id of a job of horus (a UUIDv7 in lower case)"}
+	}
+	j, err := s.store.Get(ctx, id)
+	switch {
+	case errors.Is(err, jobdata.ErrNotFound):
+		return "", &ImageError{Why: fmt.Sprintf("no job has the id %s: horus deletes a job after HORUS_JOB_RETENTION_DAYS", id)}
+	case err != nil:
+		return "", &ImageError{Down: true, Why: fmt.Sprintf("horus-db does not answer, so horus cannot read the job %s", id)}
+	}
+	if j.Tool != jobdata.ToolImage && j.Tool != jobdata.ToolEdit {
+		return "", &ImageError{Why: fmt.Sprintf("the job %s is a job of %s: it has no image", id, j.Tool)}
+	}
+	return ImagePath(j, p)
 }
 
 // Image gives the file of the job id, open, for the download route. An id

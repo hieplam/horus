@@ -383,7 +383,7 @@ shows how.
 | Argument | What it is |
 |---|---|
 | `workflow` | A workflow of the kind `image-edit`, for example `image-edit`. |
-| `image` | The input image: the absolute path of a PNG, a JPEG or a WebP file on the machine of horus. horus reads the type from the bytes of the file, not from its name. A file above `HORUS_UPLOAD_MAX_BYTES` gets `INVALID_ARGUMENT`. |
+| `image` | The input image, a PNG, a JPEG or a WebP file, in one of 3 forms ([ADR 0061](adr/0061-an-input-image-is-an-upload-id-a-file-path-or-a-job-id.md)). **A file path**, on the direct path: the absolute path of the file on the machine of horus. **An upload id**, in the stack: the id that [the upload route](#the-upload-route) gave for the bytes of the file. **A job id**, in the stack: the `job_id` of an earlier `generate_image` or `edit_image`, to use its PNG. horus reads the type from the bytes of the file, not from its name. A file above `HORUS_UPLOAD_MAX_BYTES` is refused. |
 | `instruction` | The whole caption of the wanted result, with the edit in it. horus sends it to the model exactly as written, with each space and each line end, and adds nothing. |
 | `megapixels` | The size of the result: 1.0 is about 1024 x 1024 pixels. The default and the limits are in `output` of `describe_workflow`. The default of `image-edit` is 4.0. |
 | `seed` | An integer for a repeatable result. Default: a random seed. |
@@ -402,10 +402,14 @@ horus gives the image to ComfyUI as a file `horus/horus-<first 16 characters of
 its SHA-256>.<ending>` of the input folder of ComfyUI. The same image is the
 same file, and the file stays there.
 
-The result has the fields of `generate_image`, and `megapixels`. In the
-stack, `edit_image` answers `BACKEND_UNAVAILABLE`, not retryable: a
-container cannot read an image file of the machine of the caller. It works
-on the direct path.
+The result has the fields of `generate_image`, and `megapixels`.
+
+In the stack, a container cannot read a file path of the caller. A call with
+a path as `image` gets `INVALID_ARGUMENT`, and `next_step` names the upload
+route at the address of the call. The edit job runs in an image slot of
+`horus worker`, in the work queue `jobs.comfyui`. A chain of two tools needs
+no download and no upload: give the `job_id` of the first result as the
+`image` of the second call.
 
 ### `generate_speech`
 
@@ -698,7 +702,7 @@ Each setting is an environment variable or a line in `.env`. The environment win
 | `HORUS_OUTPUT_DIR` | `.scratch/outputs` in this repo, else `<user folder>/outputs` | Where a PNG or an audio file goes. The caller gives no path. |
 | `HORUS_AUTOSTART` | `1` | `0`: never start ComfyUI; return `BACKEND_UNAVAILABLE`. |
 | `HORUS_GENERATE_TIMEOUT` | `1800` | Seconds before horus cancels a job, or stops the speech worker, and returns `GENERATION_TIMEOUT`. In the stack, they count from the start of the run of the job. |
-| `HORUS_UPLOAD_MAX_BYTES` | `52428800` (50 MiB) | The most bytes of the input image of `edit_image`. A larger file gets `INVALID_ARGUMENT`. |
+| `HORUS_UPLOAD_MAX_BYTES` | `52428800` (50 MiB) | The most bytes of the input image of `edit_image`. A larger file gets `INVALID_ARGUMENT`, and a larger body of [the upload route](#the-upload-route) gets 413. The containers of the stack use the default. |
 | `HORUS_SPEECH_DIR` | `<user folder>/speech` | The speech folder: the speech venv (`venv/`), the model files of the speech workflows (`models/`) and the file of the speech worker (`worker.py`). |
 | `HORUS_WORKFLOWS_DIR` | `workflows` in this repo, else the copy of the built-in workflows | Another workflows folder (tests use it). It replaces the built-in workflows. `horus workflow`, `horus setup` and `horus doctor -workflow` also use it. |
 | `HORUS_LOG_FILE` | none | Also write the server log to this file. Each call logs its tool name and its `progressToken`. |
@@ -958,7 +962,7 @@ Terms:
 - **Home network:** the devices behind one router, for example the PC and a Mac on one Wi-Fi.
 - **LAN address:** the IPv4 address of the PC on the home network, for example `192.168.1.20`.
 - **Main listener:** the listener of `horus api` on `HORUS_API_PORT` (`-listen`). It serves `/mcp`, the download route, the Horus UI, `/readyz` and `/livez`.
-- **LAN listener:** the listener of `horus api` on `HORUS_API_LAN_PORT` (`-lan-listen`). It serves only `/mcp` and the download route.
+- **LAN listener:** the listener of `horus api` on `HORUS_API_LAN_PORT` (`-lan-listen`). It serves only `/mcp`, the download route and [the upload route](#the-upload-route).
 - **Download route:** `GET /files/<job id>` on both listeners. It sends the file of one job of `generate_image` or `generate_speech` that succeeded: a PNG or an audio file.
 - **Listed host:** a name in `HORUS_API_HOSTS`, for example the LAN address of the PC.
 
@@ -966,7 +970,7 @@ Terms:
 |---|---|---|
 | Port in the container and on the host | `HORUS_API_PORT` (8190) | `HORUS_API_LAN_PORT` (8191) |
 | `compose.yaml` publishes it on | `127.0.0.1`, always | `HORUS_API_LAN_BIND`: `127.0.0.1` by default, `0.0.0.0` to open it |
-| Routes | `/mcp`, `/files/<job id>`, the Horus UI, `/api/summary`, `/api/events`, `/readyz`, `/livez` | `/mcp` and `/files/<job id>` only. Each other path gets 404. |
+| Routes | `/mcp`, `/files/<job id>`, `/uploads`, the Horus UI, `/api/summary`, `/api/events`, `/readyz`, `/livez` | `/mcp`, `/files/<job id>` and `/uploads` only. Each other path gets 404. |
 | `Host` header | `127.0.0.1:<port>` or `localhost:<port>` | `<listed host>:<HORUS_API_LAN_PORT>` |
 | `Origin` header | absent, or the origin of the main listener | absent, or `http://<listed host>:<HORUS_API_LAN_PORT>` |
 | Bearer token | `HORUS_API_TOKEN` | the same `HORUS_API_TOKEN` |
@@ -1001,8 +1005,8 @@ sequenceDiagram
 
 ### The download route
 
-`GET /files/<job id>` sends the file of one job of `generate_image` or
-`generate_speech`, so that an agent on another device gets the PNG or the audio
+`GET /files/<job id>` sends the file of one job of `generate_image`,
+`edit_image` or `generate_speech`, so that an agent on another device gets the PNG or the audio
 file on its own disk
 ([ADR 0046](adr/0046-give-a-png-to-a-client-on-another-device-through-a-download-route.md),
 [ADR 0049](adr/0049-the-download-route-also-gives-the-audio-file-of-a-speech-job.md)).
@@ -1011,7 +1015,7 @@ listener and on the LAN listener.
 
 - **The checks of the listener first.** The route runs the checks of `/mcp` of its listener, in the same order: the `Host` header (403), the `Origin` header (403), the bearer token of `HORUS_API_TOKEN` (401, with `WWW-Authenticate: Bearer`). With `HORUS_API_TOKEN` empty, the route serves the file with no token, on both listeners: the stack serves only the home network ([ADR 0054](adr/0054-the-caller-gives-no-file-path-and-downloads-the-file.md)). `/mcp` keeps its 401. It has no readiness gate.
 - **A job id, never a path.** The job id must have the form of a horus job id: a UUIDv7 in lower case. Each other value gets 404, and horus reads no file. The route never lists a folder.
-- **The job.** The job must exist, be a job of `generate_image` or `generate_speech`, and be `succeeded`. Else 404, with a text that says which. A job that waits or runs gets 404 until it succeeds. `horus worker` deletes a job after `HORUS_JOB_RETENTION_DAYS`: then its route gets 404.
+- **The job.** The job must exist, be a job of `generate_image`, `edit_image` or `generate_speech`, and be `succeeded`. Else 404, with a text that says which. A job that waits or runs gets 404 until it succeeds. `horus worker` deletes a job after `HORUS_JOB_RETENTION_DAYS`: then its route gets 404.
 - **The path.** horus reads the container path from the result of the job. After the clean of the path, it must be in a shared folder of `HORUS_SHARED_DIRS`. Else 404, and horus reads no file. A file that is not on the disk gets 404. The end of the file name must be `.png`, `.wav` or `.mp3`. A file with another end gets 404, and horus reads no byte of it.
 - **The job store.** When `horus-db` does not answer, the route gets 503.
 - **The answer.** `200`, with the `Content-Type` of the end of the file name (`.png`: `image/png`, `.wav`: `audio/wav`, `.mp3`: `audio/mpeg`), `Content-Length`, `Cache-Control: no-store` and `Content-Disposition: attachment; filename="<file name>"`. The body is the file that the worker wrote, byte for byte.
@@ -1047,6 +1051,34 @@ sequenceDiagram
   L-->>M: 200, image/png, the bytes of the PNG
   M->>M: write the PNG to its own disk
 ```
+
+### The upload route
+
+`POST /uploads` takes the bytes of one image and gives an id for the argument
+`image` of `edit_image`
+([ADR 0061](adr/0061-an-input-image-is-an-upload-id-a-file-path-or-a-job-id.md)).
+An agent of the stack, or an agent on another device, has no file in common
+with horus, so it sends the file first. `horus api` serves the route on the
+main listener and on the LAN listener, at the address of `/mcp` and of
+`download_url`.
+
+- **The checks of the listener first**, as for the download route: the `Host` header (403), the `Origin` header (403), the bearer token of `HORUS_API_TOKEN` (401). With `HORUS_API_TOKEN` empty, the route takes an upload with no token.
+- **The body is the image itself**, not a form. horus reads the type from the bytes: a PNG, a JPEG or a WebP file. Another body gets 415. The route takes no file name and no path.
+- **The size.** A body above `HORUS_UPLOAD_MAX_BYTES` (50 MiB) gets 413.
+- **The answer.** `201`, with JSON: `id`, `bytes`, `sha256`, `width` and `height` (0 when horus cannot read the size). Compare `sha256` with the file to see that each byte arrived.
+- **The file.** horus keeps the upload in the folder `uploads` of its output folder, which is in a shared folder, so that `horus worker` reads it. `horus worker` deletes an upload that is older than `HORUS_JOB_RETENTION_DAYS`.
+
+```sh
+# macOS or Linux, curl 8.3 or later: the token comes from the environment, not from the command line.
+curl -sf --variable %HORUS_API_TOKEN --expand-header "Authorization: Bearer {{HORUS_API_TOKEN}}" --data-binary @page.jpg "http://127.0.0.1:8190/uploads"
+```
+
+```powershell
+# Windows PowerShell
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8190/uploads" -Headers @{ Authorization = "Bearer $env:HORUS_API_TOKEN" } -InFile page.jpg
+```
+
+Then call `edit_image` with `image` set to the `id` of the answer.
 
 ### The home network suite
 
@@ -1469,8 +1501,10 @@ The fake answers with HTTP/1.1, and keeps a connection open for the next
 request. With HTTP/1.0, some requests that a container sends through
 `host.docker.internal` hang until their time limit.
 
-Each run on the stack has 38 checks, over stdio and over HTTP. Two checks
-are new. **The stack ran the call**: the PNG of `generate_image` is at the
+Each run on the stack has 41 checks, over stdio and over HTTP. Three of them
+are the checks of `edit_image` in the stack: an upload reaches ComfyUI with
+the same SHA-256, the `job_id` of an edit is the image of the next edit, and
+a file path as the image is refused. Two checks are only on the stack. **The stack ran the call**: the PNG of `generate_image` is at the
 host path in the shared folder. The job row in `horus-db` is `succeeded`, it
 has the id of a worker, and its `backend_job_id` is the id of the job that the
 fake ComfyUI got. `job_id` is the horus job id, not the id of the job in

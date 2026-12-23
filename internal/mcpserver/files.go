@@ -64,11 +64,21 @@ func refuseFile(r *http.Request, c HTTPConfig) (int, string) {
 	if code, why := refuseHost(r, c, "the download route"); code != 0 {
 		return code, why
 	}
+	return refuseToken(r, c, "the download route")
+}
+
+// refuseToken is the token check of the download route and of the upload
+// route: 401 for a request without the bearer token, when HORUS_API_TOKEN is
+// set.
+func refuseToken(r *http.Request, c HTTPConfig, route string) (int, string) {
 	if c.Token != "" && !httpguard.BearerMatches(r.Header.Get("Authorization"), c.Token) {
-		return http.StatusUnauthorized, "horus api: the download route needs the header Authorization: Bearer <HORUS_API_TOKEN>"
+		return http.StatusUnauthorized, "horus api: " + route + " needs the header Authorization: Bearer <HORUS_API_TOKEN>"
 	}
 	return 0, ""
 }
+
+// wholeNumber is n as decimal text.
+func wholeNumber(n int64) string { return strconv.FormatInt(n, 10) }
 
 // serveImage sends the file of the job id, or the refusal of
 // jobs.Service.Image.

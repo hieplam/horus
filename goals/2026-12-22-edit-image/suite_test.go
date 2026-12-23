@@ -10,7 +10,8 @@
 // the repo. It needs go, git and python3 with Pillow (tests/edit/pixels.py).
 // The row instruction-as-written also needs a Python with the packages of
 // tests/requirements.txt: HORUS_CHECK_PYTHON, or .scratch/check-venv, which
-// scripts/check.sh journey makes.
+// scripts/check.sh journey makes. The row image-gets-in needs Docker with
+// compose: it runs scripts/stack-contract.sh on a test stack.
 //
 // The real part of edit-by-instruction runs only with HORUS_EDIT_REAL=1, on
 // the GPU machine with ComfyUI up and the 3 model files of it-illustration.
@@ -194,10 +195,35 @@ func TestEditByInstruction(t *testing.T) {
 	}
 }
 
-// TestImageGetsIn is the row image-gets-in: an upload id, a job id and a
-// file path each give the fake ComfyUI the bytes of the caller.
+// TestImageGetsIn is the row image-gets-in. On the direct path, a file path
+// gives the fake ComfyUI the bytes of the caller (TestEditImageThroughTheAdapter
+// of cmd/horus). On a test stack, scripts/stack-contract.sh runs the contract
+// test over stdio and over HTTP: an upload id and a job id each give the fake
+// ComfyUI the bytes, and a file path is refused. The stubs: a tool that loads
+// one fixed file, and a tool that ignores the id of the upload. It needs
+// Docker with compose.
 func TestImageGetsIn(t *testing.T) {
-	t.Fatal("not built: the upload route POST /uploads, and the 3 forms of the argument image")
+	mustPass(t, "./cmd/horus", "TestEditImageThroughTheAdapter")
+	mustFail(t, "a tool that loads one fixed file", editFile,
+		`return map[string]any{"image": name}, nil`, `return map[string]any{"image": "example.png"}, nil`, "./cmd/horus", "TestEditImageThroughTheAdapter")
+	mustPass(t, "./internal/mcpserver", "TestUploadThenEditInTheStack")
+	mustFail(t, "a tool that ignores the id of the upload", "internal/mcpserver/queue_edit.go",
+		"generate.FindInput(id)", `generate.FindInput("01941f2a-0000-7000-8000-000000000000")`, "./internal/mcpserver", "TestUploadThenEditInTheStack")
+
+	code, out := run(t, root, nil, "bash", "scripts/stack-contract.sh")
+	if code != 0 {
+		t.Fatalf("scripts/stack-contract.sh: exit code %d\n%s", code, tail(out, 25))
+	}
+	for _, line := range []string{
+		"PASS  in the stack, an upload reaches ComfyUI: POST /uploads needs the token and gives an id, and edit_image with that id gives ComfyUI the bytes of the upload (the same SHA-256) and writes the PNG into the shared folder",
+		"PASS  in the stack, the job_id of an edit is the image of the next edit: ComfyUI gets the PNG of that job",
+		"PASS  in the stack, a file path as the image -> INVALID_ARGUMENT field=image, next_step names POST <address>/uploads, and no job",
+	} {
+		// One line for the run over stdio, one for the run over HTTP.
+		if n := strings.Count(out, line+"\n"); n != 2 {
+			t.Errorf("the 2 runs of the contract test on the stack have %d lines %q, want 2", n, line)
+		}
+	}
 }
 
 // TestWrongKindNamesTheTool is the row wrong-kind-names-the-tool: the MCP

@@ -1432,7 +1432,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Edit one image by an instruction, with the given workflow of the kind image-edit. horus saves the result as a PNG with the aspect ratio of the input, and gives no path to choose. The call waits until the image is done (often 2 to 5 minutes; the first call after a cold start takes longer) and reports progress. The instruction is the whole caption of the wanted result, with the edit in it: what stays, what goes and how the result looks. horus sends it to the model exactly as written and adds nothing. The model draws the whole picture again, also the parts that the instruction keeps, so small text can change: read instruction.rules of describe_workflow first. The result has the absolute path of the PNG on the machine of horus. The same image, instruction, megapixels and seed give the same result.",
+   "description": "Edit one image by an instruction, with the given workflow of the kind image-edit. horus saves the result as a PNG with the aspect ratio of the input, and gives no path to choose. The call waits until the image is done (often 2 to 5 minutes; the first call after a cold start takes longer) and reports progress. The instruction is the whole caption of the wanted result, with the edit in it: what stays, what goes and how the result looks. horus sends it to the model exactly as written and adds nothing. The model draws the whole picture again, also the parts that the instruction keeps, so small text can change: read instruction.rules of describe_workflow first. The result has the absolute path of the PNG on the machine of horus, and download_url. The same image, instruction, megapixels and seed give the same result.",
    "inputSchema": {
     "properties": {
      "idempotency_key": {
@@ -1449,7 +1449,7 @@
       "title": "Idempotency Key"
      },
      "image": {
-      "description": "The input image: the absolute path of a PNG, a JPEG or a WebP file on the machine of horus.",
+      "description": "The input image, a PNG, a JPEG or a WebP file. On the direct path (download_url of a result is null): the absolute path of the file. In the stack: the id that POST /uploads gave for the bytes of the file (the same address and the same header as download_url), or the job_id of an earlier generate_image or edit_image, to use its PNG.",
       "title": "Image",
       "type": "string"
      },

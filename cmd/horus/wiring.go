@@ -516,6 +516,7 @@ func runAPI(ctx context.Context, listen, lanListen string, out io.Writer) error 
 	speech := stackSpeech()
 	mux.Handle("/mcp", mcpserver.NewHTTP(stackImages(), setup, speech, opts, mainHTTP))
 	mux.Handle(mcpserver.FilesPrefix, mcpserver.NewFiles(opts.Queue, mainHTTP))
+	mux.Handle(mcpserver.UploadsPath, mcpserver.NewUploads(mainHTTP))
 	mux.Handle("/", webui.Handler(webui.Config{
 		Ready:        func(ctx context.Context) jobdata.Readiness { return stack.Ready(ctx) },
 		Queue:        queue,
@@ -550,7 +551,7 @@ func runAPI(ctx context.Context, listen, lanListen string, out io.Writer) error 
 		lanAddr = lln.Addr().String()
 		lanHTTP := mcpserver.HTTPConfig{Token: token, LAN: &lan}
 		lanMCP := mcpserver.NewHTTP(stackImages(), setup, speech, opts, lanHTTP)
-		servers = append(servers, server{newServer(lanRoutes(lanMCP, mcpserver.NewFiles(opts.Queue, lanHTTP))), lln})
+		servers = append(servers, server{newServer(lanRoutes(lanMCP, mcpserver.NewFiles(opts.Queue, lanHTTP), mcpserver.NewUploads(lanHTTP))), lln})
 	}
 	fmt.Fprintf(out, "horus api: serves /mcp, the Horus UI, /readyz and /livez on http://%s\n", ln.Addr())
 	if token == "" {
@@ -594,17 +595,20 @@ func runAPI(ctx context.Context, listen, lanListen string, out io.Writer) error 
 	return err
 }
 
-// lanRoutes gives the routes of the LAN listener (ADR 0045): only /mcp and
-// the download route /files/<job id> (ADR 0046). Each other path gets 404,
+// lanRoutes gives the routes of the LAN listener (ADR 0045): only /mcp, the
+// download route /files/<job id> (ADR 0046) and the upload route /uploads
+// (ADR 0061). Each other path gets 404,
 // so no Host header reaches the Horus UI, /api/summary, /api/events, /readyz
 // or /livez from the home network.
-func lanRoutes(mcp, files http.Handler) http.Handler {
+func lanRoutes(mcp, files, uploads http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/mcp":
 			mcp.ServeHTTP(w, r)
 		case strings.HasPrefix(r.URL.Path, mcpserver.FilesPrefix):
 			files.ServeHTTP(w, r)
+		case r.URL.Path == mcpserver.UploadsPath:
+			uploads.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -626,6 +630,6 @@ func lanLine(addr string, lan mcpserver.LANConfig, tokenSet bool) string {
 		return fmt.Sprintf("horus api: the LAN listener on http://%s refuses each request with 403, because %s is empty; %s",
 			addr, settings.APIHostsVar, token)
 	}
-	return fmt.Sprintf("horus api: the LAN listener serves only /mcp and the download route %s<job id> on http://%s, to the Host <name>:%d for the names of %s: %s; %s",
-		mcpserver.FilesPrefix, addr, lan.Port, settings.APIHostsVar, strings.Join(lan.Hosts, ", "), token)
+	return fmt.Sprintf("horus api: the LAN listener serves only /mcp, the download route %s<job id> and the upload route %s on http://%s, to the Host <name>:%d for the names of %s: %s; %s",
+		mcpserver.FilesPrefix, mcpserver.UploadsPath, addr, lan.Port, settings.APIHostsVar, strings.Join(lan.Hosts, ", "), token)
 }

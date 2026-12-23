@@ -18,7 +18,7 @@
 #   HORUS_API_PORT      18190        the main listener of horus-api on 127.0.0.1
 #   HORUS_API_LAN_PORT  18191        the LAN listener of horus-api on 127.0.0.1
 #   HORUS_CHECK_COMFY_PORT 18188     the port of the fake ComfyUI on the host
-# Exit code 0 only when both runs end with "contract: 38 of 38 passed".
+# Exit code 0 only when both runs end with "contract: 41 of 41 passed".
 set -eu -o pipefail
 
 cd "$(dirname "$0")/.."
@@ -33,7 +33,7 @@ comfy_port="${HORUS_CHECK_COMFY_PORT:-18188}"
 export HORUS_COMFYUI_URL="http://host.docker.internal:$comfy_port"
 # The checks of the time limit need a short limit.
 export HORUS_GENERATE_TIMEOUT="12"
-want="contract: 38 of 38 passed"
+want="contract: 41 of 41 passed"
 
 for program in go docker; do
   command -v "$program" >/dev/null 2>&1 || { echo "error: the program $program is not on the PATH"; exit 1; }

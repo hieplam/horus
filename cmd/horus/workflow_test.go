@@ -438,6 +438,10 @@ func (f *fakeImages) Edit(context.Context, generate.EditRequest, generate.Option
 	return nil, errors.New("not in this test")
 }
 
+func (f *fakeImages) CheckEdit(r generate.EditRequest) (generate.EditPlan, error) {
+	return generate.New(nil, nil).CheckEdit(r)
+}
+
 func (f *fakeImages) Running(context.Context) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

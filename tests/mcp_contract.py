@@ -283,7 +283,7 @@ def make_stack_sandbox(workflows: Path, models: Path) -> dict[str, str]:
         if f.name != MARKER and f.read_bytes()[:len(STAND_IN)] != STAND_IN:
             raise SystemExit(f"--models-dir {models} holds {f}, which this test did not write: give an empty test folder")
     for d in workflows.iterdir() if workflows.is_dir() else []:
-        if d.name not in IMAGE_WORKFLOWS:
+        if d.name not in (*IMAGE_WORKFLOWS, EDIT):  # EDIT: a run that stopped in the checks of edit_image left it
             raise SystemExit(f"--workflows-dir {workflows} holds {d}, which this test did not write: give an empty test folder")
         shutil.rmtree(d)
     write_image_workflows(workflows, models)
@@ -722,6 +722,9 @@ async def session_checks(connect, sandbox: dict[str, str], tmp: Path, c: Checks,
             c.check("errors are the same envelope in structuredContent and in text",
                     res.get("ok") is False and res.get("result") is None and set(res.get("error", {})) == ERROR_KEYS, json.dumps(res)[:300])
 
+            if stack:
+                await stack_edit_checks(s, sandbox, shared, c)
+
             HTTPD.stop()
             res = env_of(await s.call_tool("generate_image", {"workflow": "it-illustration", "subject": SUBJECT}))
             if stack:
@@ -733,6 +736,55 @@ async def session_checks(connect, sandbox: dict[str, str], tmp: Path, c: Checks,
                 e = res.get("error") or {}
                 c.check("backend down and autostart off -> BACKEND_UNAVAILABLE, action_by=human",
                         e.get("code") == "BACKEND_UNAVAILABLE" and e["action_by"] == "human", json.dumps(res)[:300])
+
+
+async def stack_edit_checks(s: ClientSession, sandbox: dict[str, str], shared: Path, c: Checks) -> None:
+    """The 3 checks of edit_image in the stack (the goal row image-gets-in of docs/specs/2026-12-22-edit-image.md): an
+    upload id, a job id and a file path as the argument image. The stack gets the workflow image-edit for these checks
+    only, after the install and uninstall checks, which count the shared model files of the two image workflows."""
+    wf = Path(sandbox["workflows"]) / EDIT
+    shutil.copytree(ROOT / "workflows" / EDIT, wf, ignore=shutil.ignore_patterns("examples"))
+    shutil.copy(Path(sandbox["workflows"]) / "it-illustration" / "models.json", wf / "models.json")
+    try:
+        # The upload route is at the address of /mcp over HTTP, and at 127.0.0.1 of the port of horus api over stdio.
+        base = (f"http://{urlsplit(HTTP_URL).netloc}" if HTTP_RUN else f"http://127.0.0.1:{os.environ.get('HORUS_API_PORT', '8190')}")
+        headers = {"Authorization": "Bearer " + os.environ.get("HORUS_API_TOKEN", "")}
+        image = EDIT_IMAGE.read_bytes()
+        async with httpx2.AsyncClient(timeout=60) as client:
+            resp = await client.post(base + "/uploads", content=image, headers=headers)
+            denied = await client.post(base + "/uploads", content=image)
+        up = resp.json() if resp.status_code == 201 else {}
+
+        def given(r: dict) -> bytes:
+            """The bytes that the fake ComfyUI got as the input image of the job of the result r."""
+            graph = Fake.prompts.get(r.get("backend_job_id", ""), {}).get("graph", {})
+            name = next((n["inputs"].get("image", "") for n in graph.values() if n["class_type"] == "LoadImage"), "")
+            return Fake.uploads.get(name, b"")
+
+        res = env_of(await s.call_tool("edit_image", {"workflow": EDIT, "image": up.get("id", ""), "instruction": EDIT_INSTRUCTION, "seed": 7}))
+        r = res.get("result") or {}
+        out = shared / EDIT / Path(r.get("path", "x").replace("\\", "/")).name
+        c.check("in the stack, an upload reaches ComfyUI: POST /uploads needs the token and gives an id, and edit_image with that id "
+                "gives ComfyUI the bytes of the upload (the same SHA-256) and writes the PNG into the shared folder",
+                resp.status_code == 201 and up.get("sha256") == hashlib.sha256(image).hexdigest() and up.get("bytes") == len(image)
+                and denied.status_code == 401 and res["ok"] and hashlib.sha256(given(r)).hexdigest() == up.get("sha256")
+                and out.is_file() and r.get("download_url", "").endswith("/files/" + r.get("job_id", "?")),
+                f"upload HTTP {resp.status_code}, without the token HTTP {denied.status_code}, {len(given(r))} bytes at ComfyUI, "
+                f"{json.dumps(res)[:300]}")
+
+        res2 = env_of(await s.call_tool("edit_image", {"workflow": EDIT, "image": r.get("job_id", ""), "instruction": EDIT_INSTRUCTION}))
+        r2 = res2.get("result") or {}
+        c.check("in the stack, the job_id of an edit is the image of the next edit: ComfyUI gets the PNG of that job",
+                res2["ok"] and out.is_file() and given(r2) == out.read_bytes() and r2.get("job_id") != r.get("job_id"),
+                f"{len(given(r2))} bytes at ComfyUI, {json.dumps(res2)[:300]}")
+
+        jobs = len(Fake.prompts)
+        e = env_of(await s.call_tool("edit_image", {"workflow": EDIT, "image": str(EDIT_IMAGE), "instruction": EDIT_INSTRUCTION})).get("error") or {}
+        c.check("in the stack, a file path as the image -> INVALID_ARGUMENT field=image, next_step names POST <address>/uploads, and no job",
+                e.get("code") == "INVALID_ARGUMENT" and (e.get("details") or {}).get("field") == "image"
+                and f"POST {base}/uploads" in e.get("next_step", "") and len(Fake.prompts) == jobs, json.dumps(e)[:400])
+    finally:
+        shutil.rmtree(wf, ignore_errors=True)
 
 
 async def download_check(r: dict, out: Path) -> tuple[bool, str]:
@@ -1257,13 +1309,15 @@ HTTPD: Server
 HTTP_RUN = False
 # The URL of --http.
 HTTP_URL = ""
-# The count of checks of the run on the stack (the checks of the host run, less STACK_SKIPPED, and the 2 stack checks:
-# the stack ran the call, and the stack mounts the models folder of the test).
-STACK_TOTAL = 38
+# The count of checks of the run on the stack (the checks of the host run, less STACK_SKIPPED, the 2 stack checks: the
+# stack ran the call, and the stack mounts the models folder of the test; and the 3 checks of edit_image in the stack).
+STACK_TOTAL = 41
 
 
 # The checks that the run on the stack leaves out, and why (the pull request of task #203 lists them too).
 STACK_SKIPPED = {
+    "the 6 checks of edit_image on the direct path":
+        "the stack has its own 3 checks of edit_image: an upload id, a job id and a file path as the image.",
     "the checks of the speech workflow (describe, generate_image refusal, generate_speech, the speech worker)":
         "the stand-in speech workflow and the fake speech worker are files of the host sandbox. The container has no speech setup (the speech worker is outside the job queue).",
     "style without model files -> WORKFLOW_NOT_INSTALLED":

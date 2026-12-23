@@ -24,7 +24,13 @@ compose.override.yaml
 *.jpeg
 *.webp
 !workflows/*/examples/*.png
+!workflows/*/examples/*.jpg
 !docs/specs/*/*.png
+# The small image files that a test reads.
+!internal/*/testdata/*.png
+!internal/*/testdata/*.jpg
+!internal/*/testdata/*.webp
+!tests/edit/fixture/*.jpg
 
 # Go build output
 bin/

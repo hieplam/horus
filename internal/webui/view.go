@@ -424,13 +424,19 @@ func plan(j jobdata.Job) generate.Plan {
 // isSpeech tells that the job is a job of generate_speech.
 func isSpeech(j jobdata.Job) bool { return j.Tool == jobdata.ToolSpeech }
 
-// subjectOf gives the subject of an image job, or the text of a speech job:
-// the page shows the text in the place of the subject.
+// subjectOf gives the subject of an image job, the text of a speech job, or
+// the instruction of an edit job: the page shows it in the place of the
+// subject.
 func subjectOf(j jobdata.Job) string {
-	if isSpeech(j) {
+	switch j.Tool {
+	case jobdata.ToolSpeech:
 		var p speak.Plan
 		_ = json.Unmarshal(j.Payload, &p)
 		return p.Text
+	case jobdata.ToolEdit:
+		var p generate.EditPlan
+		_ = json.Unmarshal(j.Payload, &p)
+		return p.Instruction
 	}
 	return plan(j).Subject
 }

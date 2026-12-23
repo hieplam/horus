@@ -103,11 +103,12 @@ follow-up outside the epic.
 [`2026-12-22-edit-image.md`](docs/specs/2026-12-22-edit-image.md). The tool
 `edit_image` takes an image and an instruction and makes one PNG, with the
 workflow [`image-edit`](workflows/image-edit/README.md). Its first use is to
-clean a scanned page. It works on the direct path with a file path.
+clean a scanned page. The image gets in as a file path on the direct path,
+and in the stack as an upload id (`POST /uploads`, also from another device of
+the home network) or as the job id of an earlier image.
 
-Next in this work: the upload route and the job id, so that it works in the
-stack and from another device; then the regions with text and the check of
-the text of the result.
+Next in this work: the regions with text, and the check of the text of the
+result.
 
 ## Later
 

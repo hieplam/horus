@@ -43,7 +43,7 @@ func TestImagePath(t *testing.T) {
 	}{
 		{"a PNG in the shared folder", imageJob(id, "/shared/horus/covers/a.png"), "/shared/horus/covers/a.png", ""},
 		{"a path with . and //", imageJob(id, "/shared/horus/./covers//a.png"), "/shared/horus/covers/a.png", ""},
-		{"a job of another tool", speech, "", "is a job of generate_other, not of generate_image or generate_speech"},
+		{"a job of another tool", speech, "", "is a job of generate_other, not of generate_image, edit_image or generate_speech"},
 		{"a running job", running, "", "is running, not succeeded"},
 		{"no result", noResult, "", "has no path of a PNG"},
 		{"a path outside", imageJob(id, "/etc/passwd"), "", "is not in a shared folder"},

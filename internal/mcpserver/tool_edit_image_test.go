@@ -32,17 +32,3 @@ func TestEditImageGivesTheArgumentsToTheService(t *testing.T) {
 		t.Fatalf("megapixels that is no number: %s", text)
 	}
 }
-
-// TestEditImageInTheStackSaysWhereItRuns: in the stack the tool answers
-// BACKEND_UNAVAILABLE, not retryable, and calls no service.
-func TestEditImageInTheStackSaysWhereItRuns(t *testing.T) {
-	useRepoWorkflows(t)
-	images := &fakeImages{}
-	cs := connect(t, NewWith(images, nil, nil, Options{Queue: &Queue{}}), nil)
-	env := envelopeOf(t, callTool(t, cs, "edit_image", map[string]any{"workflow": "image-edit", "image": "/in/a.png", "instruction": "x"}))
-	e, _ := env["error"].(map[string]any)
-	next, _ := e["next_step"].(string)
-	if env["ok"] != false || e["code"] != "BACKEND_UNAVAILABLE" || e["retryable"] != false || !strings.Contains(next, "direct path") || len(images.edits) != 0 {
-		t.Fatalf("envelope %v, %d calls of the service", env, len(images.edits))
-	}
-}

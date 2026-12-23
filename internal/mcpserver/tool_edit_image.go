@@ -7,7 +7,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/hieplam/horus/internal/generate"
-	"github.com/hieplam/horus/internal/herr"
 )
 
 // EditImageResult is the result of edit_image, in the key order that the
@@ -19,9 +18,8 @@ type EditImageResult struct {
 	DownloadURL *string `json:"download_url"`
 }
 
-// editImage is the tool. Without q, the direct path calls the image service.
-// With q (the stack), the tool answers BACKEND_UNAVAILABLE: a container
-// cannot read a file path of the caller.
+// editImage is the tool. With q (the stack), the call goes through the job
+// queue (queue_edit.go). Without q, the direct path calls the image service.
 func editImage(images Images, q *Queue) tool {
 	return tool{
 		name:  "edit_image",
@@ -32,11 +30,13 @@ func editImage(images Images, q *Queue) tool {
 			"the wanted result, with the edit in it: what stays, what goes and how the result looks. horus sends it to the model " +
 			"exactly as written and adds nothing. The model draws the whole picture again, also the parts that the instruction " +
 			"keeps, so small text can change: read instruction.rules of describe_workflow first. The result has the absolute path " +
-			"of the PNG on the machine of horus. The same image, instruction, megapixels and seed give the same result.",
+			"of the PNG on the machine of horus, and download_url. The same image, instruction, megapixels and seed give the same result.",
 		annotations: &mcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: ptr(false), IdempotentHint: false, OpenWorldHint: ptr(false)},
 		args: []field{
 			f("workflow", tString).d("Name from list_workflows of a workflow of the kind image-edit, for example 'image-edit'."),
-			f("image", tString).d("The input image: the absolute path of a PNG, a JPEG or a WebP file on the machine of horus."),
+			f("image", tString).d("The input image, a PNG, a JPEG or a WebP file. On the direct path (download_url of a result is null): the absolute path of the file. " +
+				"In the stack: the id that POST /uploads gave for the bytes of the file (the same address and the same header as download_url), " +
+				"or the job_id of an earlier generate_image or edit_image, to use its PNG."),
 			f("instruction", tString).d("The whole caption of the wanted result, sent to the model as written. Follow instruction.rules of describe_workflow."),
 			f("megapixels", tNumber).null().d("The size of the result in megapixels (1.0 is about 1024 x 1024 pixels). " +
 				"Default and limits: describe_workflow output. More megapixels keep small text better and take more time.").dflt(nil),
@@ -65,10 +65,7 @@ func editImage(images Images, q *Queue) tool {
 		}),
 		body: func(ctx context.Context, c *call) (any, error) {
 			if q != nil {
-				e := herr.New("BACKEND_UNAVAILABLE", "edit_image does not run in the Docker stack: a container cannot read an image file of this machine", nil)
-				e.Retryable = ptr(false)
-				e.NextStep = "Tell the user that edit_image works with horus on the direct path: horus register (with no -docker and no -http), then restart the agent."
-				return nil, e
+				return q.edit(ctx, images, c)
 			}
 			res, err := images.Edit(ctx, generate.EditRequest{
 				Workflow:    c.args.str("workflow"),

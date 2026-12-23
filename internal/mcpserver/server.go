@@ -92,6 +92,9 @@ type Images interface {
 	Check(r generate.Request) (generate.Plan, error)
 	// Edit edits one image (the tool edit_image on the direct path).
 	Edit(ctx context.Context, r generate.EditRequest, o generate.Options) (*generate.EditResult, error)
+	// CheckEdit checks the arguments of edit_image, and gives the plan of
+	// the run (the tool edit_image in the stack). It calls no backend.
+	CheckEdit(r generate.EditRequest) (generate.EditPlan, error)
 	// Running reports if the image backend answers (backend_running of list_workflows).
 	Running(ctx context.Context) (bool, error)
 	// FreeMemory unloads the models before uninstall_workflow deletes their files.

@@ -9,6 +9,7 @@ package mcpserver
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -100,13 +101,18 @@ func (s Stack) Ready(ctx context.Context, only ...string) jobdata.Readiness {
 }
 
 // comfyCheck: ComfyUI answers GET /system_stats with 200 in CheckTimeout.
+// For a ComfyUI that answers with an error, the detail is the message of
+// that error.
 func (s Stack) comfyCheck(ctx context.Context) []jobdata.CheckResult {
 	url := settings.ComfyURL() + "/system_stats"
 	up, err := s.Images.Running(ctx)
 	c := jobdata.CheckResult{Dependency: jobdata.DependencyComfyUI, Up: up && err == nil}
+	var broken *herr.Error
 	switch {
 	case c.Up:
 		c.Detail = "answers at " + url
+	case errors.As(err, &broken):
+		c.Detail = broken.Message
 	case err != nil:
 		c.Detail = fmt.Sprintf("no answer from %s in %s: %v", url, CheckTimeout, err)
 	default:

@@ -162,13 +162,23 @@ func isHorus(err error) bool {
 
 // -- server -------------------------------------------------------------------
 
-// IsUp reports if /system_stats answers. Only a BACKEND_UNAVAILABLE error
-// means "not up"; any other error passes through.
+// IsUp reports if /system_stats answers. No answer is "not up", with no
+// error. An answer with an HTTP error is a ComfyUI that runs and is broken:
+// the error is BACKEND_UNAVAILABLE with a next_step that says to restart
+// ComfyUI, because a start can not repair it. Any other error passes through.
 func (c *Client) IsUp(ctx context.Context) (bool, error) {
 	var v any
 	err := c.getJSON(ctx, "/system_stats", 3*time.Second, &v)
 	if err == nil {
 		return true, nil
+	}
+	var broken *httpError
+	if errors.As(err, &broken) {
+		e := herr.New("BACKEND_UNAVAILABLE",
+			fmt.Sprintf("ComfyUI at %s answers GET /system_stats with HTTP %d: it runs, and it is broken", c.base(), broken.Code),
+			map[string]any{"http_status": broken.Code})
+		e.NextStep = "The local image backend (ComfyUI) runs and answers with an error. Ask the user to restart ComfyUI, then call again."
+		return false, e
 	}
 	if isHorus(err) {
 		return false, nil

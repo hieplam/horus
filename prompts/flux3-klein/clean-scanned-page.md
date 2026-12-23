@@ -27,8 +27,12 @@ real scan.
 2. Say each fault to remove, and what is in its place: the fold, the strips at
    the edges, the glare, each block of text that is not a part of the picture.
 3. Name each thing that stays, with its place.
-4. For text that stays, write the text itself in the instruction, line by
-   line, with each mark. Then read that text in the result.
+4. For text that stays, give `regions`: the box and the text of each line or
+   block, and cite them in the instruction as `<obj_N>`
+   (`tests/edit/fixture/instruction-regions.txt` and `regions.json` are an
+   example). With no regions, write the text itself in the instruction, line
+   by line, with each mark. Then read `text_check` of the result, or that
+   text in the PNG.
 
 ## Instruction
 

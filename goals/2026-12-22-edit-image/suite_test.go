@@ -167,10 +167,7 @@ func TestEditByInstruction(t *testing.T) {
 	if os.Getenv("HORUS_EDIT_REAL") != "1" {
 		t.Skip("the real run needs the GPU machine: ComfyUI up with the 3 model files of it-illustration, and HORUS_EDIT_REAL=1")
 	}
-	horus := filepath.Join(t.TempDir(), "horus")
-	if code, out := run(t, root, nil, "go", "build", "-o", horus, "./cmd/horus"); code != 0 {
-		t.Fatalf("go build: %s", tail(out, 15))
-	}
+	horus := buildHorus(t)
 	code, out := run(t, root, nil, horus, "edit-image", "-workflow", "image-edit", "-image", fixtureImage, "-instruction-file", instruction, "-seed", "7")
 	line := out[strings.LastIndex(strings.TrimSpace(out), "\n")+1:]
 	var env struct {
@@ -205,7 +202,7 @@ func TestEditByInstruction(t *testing.T) {
 func TestImageGetsIn(t *testing.T) {
 	mustPass(t, "./cmd/horus", "TestEditImageThroughTheAdapter")
 	mustFail(t, "a tool that loads one fixed file", editFile,
-		`return map[string]any{"image": name}, nil`, `return map[string]any{"image": "example.png"}, nil`, "./cmd/horus", "TestEditImageThroughTheAdapter")
+		`return map[string]any{"image": name,`, `return map[string]any{"image": "example.png",`, "./cmd/horus", "TestEditImageThroughTheAdapter")
 	mustPass(t, "./internal/mcpserver", "TestUploadThenEditInTheStack")
 	mustFail(t, "a tool that ignores the id of the upload", "internal/mcpserver/queue_edit.go",
 		"generate.FindInput(id)", `generate.FindInput("01941f2a-0000-7000-8000-000000000000")`, "./internal/mcpserver", "TestUploadThenEditInTheStack")
@@ -237,16 +234,114 @@ func TestWrongKindNamesTheTool(t *testing.T) {
 		"if w.Kind() != catalog.KindImage {", "if false {", "./cmd/horus", "TestWrongKindNamesTheTool")
 }
 
-// TestRegionTextDrawn is the row region-text-drawn: the layout table in the
-// prompt, then one real run that the reader reads one time.
-func TestRegionTextDrawn(t *testing.T) {
-	t.Fatal("not built: the argument regions and the layout table")
+// buildHorus builds the program of this repo, and gives its path.
+func buildHorus(t *testing.T) string {
+	t.Helper()
+	horus := filepath.Join(t.TempDir(), "horus")
+	if code, out := run(t, root, nil, "go", "build", "-o", horus, "./cmd/horus"); code != 0 {
+		t.Fatalf("go build: %s", tail(out, 15))
+	}
+	return horus
 }
 
-// TestTextCheckNamesTheWords is the row text-check-names-the-words: the
-// compare function, the fake reader and the 16 controls.
+// controls runs tests/edit/controls.py: the 16 controls of the reader. With
+// corrected, the reader is one that corrects each wrong word, and no
+// program starts. It tells if the reader qualified.
+func controls(t *testing.T, horus string, env []string, corrected bool) (bool, string) {
+	t.Helper()
+	args := []string{"tests/edit/controls.py", "--horus", horus, t.TempDir()}
+	if corrected {
+		args = append(args, "--corrected")
+	}
+	code, out := run(t, root, env, "python3", args...)
+	if !strings.Contains(out, "reader: ") {
+		t.Fatalf("tests/edit/controls.py did not run (it needs python3 with Pillow and the fonts of make_fixture.py):\n%s", tail(out, 12))
+	}
+	return code == 0, out
+}
+
+// TestRegionTextDrawn is the row region-text-drawn. The prompt that the fake
+// ComfyUI gets is the instruction, one space and the layout table of the
+// regions (TestEditImageWithRegions of cmd/horus), and the table has the
+// form of the ComfyUI node (TestLayoutTableMatchesTheNodeOfComfyUI). The
+// stub is a tool that drops the regions. The real run: the reader must
+// qualify on the controls first, then horus edit-image edits the fixture
+// with its 8 regions, and text_check of the result has at most 2 of the 44
+// words that differ. The owner looks at the PNG: the row prints its path.
+func TestRegionTextDrawn(t *testing.T) {
+	mustPass(t, "./internal/generate", "TestLayoutTableMatchesTheNodeOfComfyUI")
+	mustPass(t, "./cmd/horus", "TestEditImageWithRegions")
+	mustFail(t, "a tool that drops the regions", editFile,
+		`"caption": Caption(p.Instruction, regions, p.ImageWidth, p.ImageHeight)`, `"caption": p.Instruction`, "./cmd/horus", "TestEditImageWithRegions")
+	if os.Getenv("HORUS_EDIT_REAL") != "1" {
+		t.Skip("the real run needs the GPU machine and the reader: ComfyUI up with the 3 model files of it-illustration, the program claude with its sign-in, and HORUS_EDIT_REAL=1")
+	}
+	horus := buildHorus(t)
+	reader := []string{"HORUS_READER=claude"}
+	if ok, out := controls(t, horus, reader, false); !ok {
+		t.Fatalf("the reader did not qualify on the controls, so the real run is invalid:\n%s", tail(out, 8))
+	}
+	code, out := run(t, root, reader, horus, "edit-image", "-workflow", "image-edit", "-image", fixtureImage,
+		"-instruction-file", "tests/edit/fixture/instruction-regions.txt", "-regions-file", "tests/edit/fixture/regions.json", "-seed", "7")
+	line := out[strings.LastIndex(strings.TrimSpace(out), "\n")+1:]
+	var env struct {
+		OK     bool
+		Result struct {
+			Path      string
+			TextCheck *struct {
+				Reader          string
+				Words           int
+				WordsThatDiffer int `json:"words_that_differ"`
+				Regions         []struct {
+					Text, Read string
+					Differ     []struct{ Want, Got string }
+				}
+			} `json:"text_check"`
+			TextCheckNote *string `json:"text_check_note"`
+		}
+	}
+	if err := json.Unmarshal([]byte(line), &env); err != nil || code != 0 || !env.OK {
+		t.Fatalf("horus edit-image with regions: exit code %d\n%s", code, tail(out, 15))
+	}
+	c := env.Result.TextCheck
+	if c == nil {
+		t.Fatalf("the result has no text_check: %v", env.Result.TextCheckNote)
+	}
+	for _, r := range c.Regions {
+		if len(r.Differ) > 0 {
+			t.Logf("the reader read %q as %q: %v", r.Text, r.Read, r.Differ)
+		}
+	}
+	t.Logf("%s read the 8 regions: %d of %d words differ. The owner looks at %s", c.Reader, c.WordsThatDiffer, c.Words, env.Result.Path)
+	// 44 words: the 8 kept texts of the fixture. At most 2 that differ: the limit of the spec.
+	if c.Words != 44 || c.WordsThatDiffer > 2 {
+		t.Fatalf("%d of %d words differ, want at most 2 of 44", c.WordsThatDiffer, c.Words)
+	}
+}
+
+// TestTextCheckNamesTheWords is the row text-check-names-the-words. The
+// compare function keeps its contract on generated texts. With a fake reader
+// that changes one word, the result names that word and no other. The stubs:
+// a check that always answers "no word differs", and a reader that corrects
+// each wrong word, which must not qualify on the 16 controls. The real part:
+// the reader of this machine qualifies on the controls.
 func TestTextCheckNamesTheWords(t *testing.T) {
-	t.Fatal("not built: text_check, the package internal/textread and the controls")
+	mustPass(t, "./internal/generate", "TestDifferKeepsTheContract")
+	mustPass(t, "./cmd/horus", "TestEditImageWithRegions")
+	mustFail(t, "a check that always answers that no word differs", "internal/generate/regions.go",
+		"d := Differ(r.Text, got)", "d := Differ(r.Text, r.Text)", "./cmd/horus", "TestEditImageWithRegions")
+	horus := buildHorus(t)
+	if ok, out := controls(t, horus, nil, true); ok {
+		t.Fatalf("a reader that corrects each wrong word qualifies on the controls:\n%s", tail(out, 8))
+	}
+	if os.Getenv("HORUS_EDIT_REAL") != "1" {
+		t.Skip("the real part needs the reader: the program claude with its sign-in, and HORUS_EDIT_REAL=1")
+	}
+	ok, out := controls(t, horus, []string{"HORUS_READER=claude"}, false)
+	t.Logf("the 16 controls with the real reader:\n%s", tail(out, 6))
+	if !ok {
+		t.Fatalf("the reader of this machine does not qualify on the controls")
+	}
 }
 
 // checkPython gives a Python that has the packages of the contract test, as
@@ -269,10 +364,7 @@ func checkPython(t *testing.T) string {
 // tests/mcp_contract.py on the program of this repo. The stubs: a tool that
 // adds a word, and a manifest that does not say what the model does badly.
 func TestInstructionAsWritten(t *testing.T) {
-	horus := filepath.Join(t.TempDir(), "horus")
-	if code, out := run(t, root, nil, "go", "build", "-o", horus, "./cmd/horus"); code != 0 {
-		t.Fatalf("go build: %s", tail(out, 15))
-	}
+	horus := buildHorus(t)
 	_, out := run(t, root, nil, checkPython(t), "tests/mcp_contract.py", "--server-cmd", horus, "mcp")
 	for _, line := range []string{
 		"PASS  horus sends the instruction to the model as written, byte for byte (0 characters added)",
@@ -284,7 +376,7 @@ func TestInstructionAsWritten(t *testing.T) {
 		}
 	}
 	mustFail(t, "a tool that adds a word to the instruction", editFile,
-		`"caption": p.Instruction,`, `"caption": p.Instruction + " Clean.",`, "./cmd/horus", "TestEditImageThroughTheAdapter")
+		`Caption(p.Instruction, regions,`, `Caption(p.Instruction+" Clean.", regions,`, "./cmd/horus", "TestEditImageThroughTheAdapter")
 	mustFail(t, "a manifest that does not say that the model draws kept text again", manifestFile,
 		"the model draws the whole picture again", "the model is exact", "./internal/catalog", "TestKindImageEditShowsTheMegapixelsAndTheInstruction")
 }

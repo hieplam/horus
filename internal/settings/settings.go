@@ -239,6 +239,11 @@ func UploadMaxBytes() int64 {
 	return n
 }
 
+// Reader is HORUS_READER: the reader of the text of an image (ADR 0063).
+// "": no reader. "claude": the program claude with the model sonnet.
+// "claude:<model>": the program claude with another model.
+func Reader() string { return strings.TrimSpace(Get("HORUS_READER", "")) }
+
 // DatabaseURL is HORUS_DATABASE_URL: the connection to horus-db. When it is
 // set, the job queue is on. Empty: the direct path.
 func DatabaseURL() string { return strings.TrimSpace(Get("HORUS_DATABASE_URL", "")) }

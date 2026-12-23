@@ -1,6 +1,6 @@
 # 0062. The caller gives regions with text, and horus adds only the layout table to the instruction
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-22
 - **Deciders:** the owner, in the session of issue #365
 
@@ -18,10 +18,13 @@ the goal row `region-text-drawn`, and its section "Measured".
 - Measured on the fixture at 4.0 megapixels on 2026-12-22, one seed: without
   the table, the text was right but moved, and 2 of 8 lines left their box.
   With the table, each line stayed in its box.
-- Not shown yet: that the table makes the model draw the text of a row. In 2
-  runs, a row with a text that differs from the input image changed nothing:
-  the result kept the text of the input image. This record stays Proposed
-  until a run shows the text of a row in the result.
+- Measured on a real scan of the owner at 4.0 megapixels, with 75 words of
+  kept text in 8 regions: a reader did not find 13 words with no table, and 2
+  words with the table. The owner looked at the crops of both results next to
+  the scan on 2026-12-23 and accepted the result with the table.
+- Not shown: that the table makes the model draw another text. In 2 runs, a
+  row with a text that differs from the input image changed nothing: the
+  result kept the text of the input image.
 - The owner wants a later feature: change the language of the text in the
   picture. Then the caller gives a new text for each box.
 - Rule 11 of `AGENTS.md`: horus sends the words of the caller as written and
@@ -30,10 +33,13 @@ the goal row `region-text-drawn`, and its section "Measured".
 ## Decision
 
 - `edit_image` has the optional argument `regions`: a list of objects with
-  `box` (`[x0, y0, x1, y1]` in pixels of the input image) and `text`.
+  `box` (`[x0, y0, x1, y1]` in pixels of the input image), `text`, and an
+  optional `description` in the words of the caller.
 - For each region, horus adds one row to a layout table at the end of the
   instruction: `id` is `obj_N` in the order of the list, `bbox` is the box on
-  the grid of 0 to 1000, and `desc` holds the text of the region.
+  the grid of 0 to 1000, and `desc` holds the description of the region and
+  then its text in double quotes. The table has the form that the ComfyUI
+  node `Flux3LayoutPrompt` writes.
 - The table is the only thing that horus adds to the instruction. Each word
   of it comes from the arguments of the caller. horus builds it in Go, and the
   graph gets no new node.

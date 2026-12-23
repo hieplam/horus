@@ -387,6 +387,7 @@ shows how.
 | `instruction` | The whole caption of the wanted result, with the edit in it. horus sends it to the model exactly as written, with each space and each line end, and adds nothing. |
 | `megapixels` | The size of the result: 1.0 is about 1024 x 1024 pixels. The default and the limits are in `output` of `describe_workflow`. The default of `image-edit` is 4.0. |
 | `seed` | An integer for a repeatable result. Default: a random seed. |
+| `regions` | Optional. The boxes of the input image whose text must be right in the result ([the regions](#the-regions-and-the-check-of-the-text)). |
 
 The result has the aspect ratio of the input. The caller gives no width and no
 height: `width` and `height` of the result are those of the PNG. A 2.2:1
@@ -402,7 +403,8 @@ horus gives the image to ComfyUI as a file `horus/horus-<first 16 characters of
 its SHA-256>.<ending>` of the input folder of ComfyUI. The same image is the
 same file, and the file stays there.
 
-The result has the fields of `generate_image`, and `megapixels`.
+The result has the fields of `generate_image`, then `megapixels`,
+`text_check` and `text_check_note`.
 
 In the stack, a container cannot read a file path of the caller. A call with
 a path as `image` gets `INVALID_ARGUMENT`, and `next_step` names the upload
@@ -410,6 +412,31 @@ route at the address of the call. The edit job runs in an image slot of
 `horus worker`, in the work queue `jobs.comfyui`. A chain of two tools needs
 no download and no upload: give the `job_id` of the first result as the
 `image` of the second call.
+
+#### The regions and the check of the text
+
+A region is a box of the input image and the text that the result must show
+in it ([ADR 0062](adr/0062-the-caller-gives-regions-with-text-and-horus-adds-only-the-layout-table.md),
+[ADR 0063](adr/0063-a-vision-model-reads-the-text-back-behind-controls.md)).
+Give regions for text that must stay right, for example the lines of a
+newspaper in a scanned page.
+
+| Field of a region | What it is |
+|---|---|
+| `box` | `[x0, y0, x1, y1]` in pixels of the input image. It must be inside the image. |
+| `text` | The text that the result must show in the box. Without it, the reader reads the text in the box of the input image, before the run. With no reader, a region needs its `text`. |
+| `description` | Optional: your words about the region, for example `printed black text`. |
+
+- **horus adds one layout table after the instruction, and nothing else.** The prompt is the instruction as written, one space, and a JSON list with one row for each region: `{"id": "obj_N", "bbox": [ymin, xmin, ymax, xmax], "desc": "<description> \"<text>\""}`, with the box on a grid of 0 to 1000. It is the table that the ComfyUI node `Flux3LayoutPrompt` writes. Each word of it comes from the arguments. Cite the region N in the instruction as `<obj_N>`.
+- **`text_check`** names what a reader read in each box of the result: `reader`, `regions` (for each one `box`, `text`, `read` and `differ`: the pairs `want` and `got` of the words that differ), `words` and `words_that_differ`. Two texts are compared word by word, in the Unicode form NFC: case, tone marks, digits and punctuation count.
+- **horus gives no verdict.** `ok` stays `true`. Read the pairs, and look at that part of the PNG: a pair is an error of the model or an error of the reader.
+- **The reader** is an agent program of the machine of horus, which uses the sign-in of the user: `HORUS_READER=claude` starts `claude -p` with the model `sonnet` and only the tool `Read`. horus gives it only the crop of each region, never the whole image. The crops go to the service of that program. With no reader, `text_check` is `null`, and `text_check_note` says why. The containers of the stack have no agent program, so the stack has no reader.
+- **Measure a reader before you trust it.** `python3 tests/edit/controls.py --horus <horus> <work folder>` gives the 16 controls to `horus read-text`: 8 crops with a known text and 8 with one changed character. A reader qualifies with 8 of 8 known texts and 8 of 8 changed words. Claude Sonnet 5.6 qualified. Claude Haiku 5.5 did not: it wrote the right word for 3 of the 8 changed words.
+
+On a real scan at 4.0 megapixels, a reader did not find 13 of the 75 words of
+the kept text with no regions, and 2 of 75 with regions. A region does not
+change the text of a part: in 2 runs, a row with another text than the input
+image kept the text of the input image.
 
 ### `generate_speech`
 
@@ -501,7 +528,7 @@ and each command calls the MCP tool with the same name
 | `horus describe-workflow <workflow>` | `describe_workflow` | the name as the first argument, or `-workflow <name>` |
 | `horus generate-image` | `generate_image` | `-workflow <name>`, `-subject <text>` or `-subject-file <file>`, `-seed <n>`, `-width <n>`, `-height <n>`, `-idempotency-key <key>` |
 | `horus generate-speech` | `generate_speech` | `-workflow <name>`, `-text <text>` or `-text-file <file>`, `-voice <name>` |
-| `horus edit-image` | `edit_image` | `-workflow <name>`, `-image <file>`, `-instruction <text>` or `-instruction-file <file>`, `-megapixels <n>`, `-seed <n>`, `-idempotency-key <key>`. `-image` takes a path of the folder of the script: the command gives the tool the absolute path. |
+| `horus edit-image` | `edit_image` | `-workflow <name>`, `-image <file>`, `-instruction <text>` or `-instruction-file <file>`, `-regions-file <file>` (a JSON list of regions), `-megapixels <n>`, `-seed <n>`, `-idempotency-key <key>`. `-image` takes a path of the folder of the script: the command gives the tool the absolute path. An upload id or a job id stays as it is. |
 
 **The output.** The standard output is one JSON document on one line:
 [the envelope](#the-envelope) of the tool, with the same fields as the tool
@@ -703,6 +730,7 @@ Each setting is an environment variable or a line in `.env`. The environment win
 | `HORUS_AUTOSTART` | `1` | `0`: never start ComfyUI; return `BACKEND_UNAVAILABLE`. |
 | `HORUS_GENERATE_TIMEOUT` | `1800` | Seconds before horus cancels a job, or stops the speech worker, and returns `GENERATION_TIMEOUT`. In the stack, they count from the start of the run of the job. |
 | `HORUS_UPLOAD_MAX_BYTES` | `52428800` (50 MiB) | The most bytes of the input image of `edit_image`. A larger file gets `INVALID_ARGUMENT`, and a larger body of [the upload route](#the-upload-route) gets 413. The containers of the stack use the default. |
+| `HORUS_READER` | none | The reader of the text of an image, for `regions` of `edit_image` ([the regions](#the-regions-and-the-check-of-the-text)): `claude`, or `claude:<model>`. It starts the program `claude` of the PATH, with the sign-in of the user. horus holds no key of it. Empty: no reader, and `text_check` is `null`. |
 | `HORUS_SPEECH_DIR` | `<user folder>/speech` | The speech folder: the speech venv (`venv/`), the model files of the speech workflows (`models/`) and the file of the speech worker (`worker.py`). |
 | `HORUS_WORKFLOWS_DIR` | `workflows` in this repo, else the copy of the built-in workflows | Another workflows folder (tests use it). It replaces the built-in workflows. `horus workflow`, `horus setup` and `horus doctor -workflow` also use it. |
 | `HORUS_LOG_FILE` | none | Also write the server log to this file. Each call logs its tool name and its `progressToken`. |
@@ -1452,7 +1480,7 @@ fake worker in the modes `die` and `error`.
 
 It ends with `contract: N of M passed` and exits 0 only when all pass. The total
 M is 44 server checks of the image tools, the kind and the code table, plus 14 speech checks,
-plus 7 checks of the speech setup, the install and the uninstall, plus 6 checks of `edit_image`, plus 2 for each shipped workflow (77 with the 3 shipped workflows). The second check of a workflow depends on its
+plus 7 checks of the speech setup, the install and the uninstall, plus 7 checks of `edit_image`, plus 2 for each shipped workflow (78 with the 3 shipped workflows). The second check of a workflow depends on its
 kind: an image workflow and an image-edit workflow have no style words in their graph, and a speech workflow
 has no graph, no subject and no output. `--report <file>` also writes each
 check, and the answers of the server to the speech checks, as JSON. The goal

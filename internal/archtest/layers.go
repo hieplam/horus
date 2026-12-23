@@ -32,6 +32,7 @@ var layers = map[string]string{
 	"internal/modelfiles":              adapter,
 	"internal/backend":                 adapter,
 	"internal/speechworker":            adapter,
+	"internal/textread":                adapter, // the reader of the text of an image: an agent program of the machine (ADR 0063)
 	"internal/postgres":                adapter, // the job store and the Postgres broker (pgx)
 	"internal/catalog":                 base,
 	"internal/graph":                   base,

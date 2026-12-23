@@ -29,7 +29,8 @@
       "Name the input image as <ref_image_0>, for example: 'The same harbour scene as <ref_image_0>, as one clean, sharp illustration.'",
       "Write full sentences. Say what stays and where it is: each main object, with its place. The model keeps better what you name.",
       "For each thing to remove, say that it is gone and what is in its place: 'Remove the lines of printed text in the sky, and fill that place with the sky behind them.'",
-      "The model draws the whole picture again. Text that you keep can come back with wrong letters. Ask for 4.0 megapixels for a page with text that must stay, write the text that must stay in the instruction, and look at that text in the result.",
+      "The model draws the whole picture again. Text that you keep can come back with wrong letters. Ask for 4.0 megapixels for a page with text that must stay, give regions for that text (the box and the text of each line or block), and read text_check of the result or look at that text in the PNG.",
+      "With regions, cite the region N as <obj_N>: 'The text lines <obj_1> and <obj_2> stay where they are and read exactly as written.' A region does not change a text to another text: it helps the model keep the text of the input.",
       "Write the look that you want for the whole picture: even light, no glare, sharp edges. Without it the model keeps the faults of a photo of a page.",
       "Never write hex colour codes such as #2D7FF9. The model draws them as text. Use colour names."
     ],

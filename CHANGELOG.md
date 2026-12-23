@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.2.2](https://github.com/hieplam/horus/compare/v0.2.1...v0.2.2) (2026-12-23)
+
+
+### Features
+
+* **backend:** set up and run horus on Linux ([#354](https://github.com/hieplam/horus/issues/354)) ([7b41923](https://github.com/hieplam/horus/commit/7b41923a9c4ddba671c13240e930f5daafcfc8b6))
+* **mcp:** edit_image in the stack: the upload route and the job id ([#365](https://github.com/hieplam/horus/issues/365)) ([#368](https://github.com/hieplam/horus/issues/368)) ([84fdae7](https://github.com/hieplam/horus/commit/84fdae7f947e33dfe41e6f5413624b11824992aa))
+* **mcp:** edit_image keeps text right: regions and the check of the text ([#365](https://github.com/hieplam/horus/issues/365)) ([#369](https://github.com/hieplam/horus/issues/369)) ([57a9b3d](https://github.com/hieplam/horus/commit/57a9b3d84a51222ea9d6ddb9a35110ed96e2c3d9))
+* **mcp:** edit_image, edit an image by instruction on the direct path ([#365](https://github.com/hieplam/horus/issues/365)) ([#367](https://github.com/hieplam/horus/issues/367)) ([99a594c](https://github.com/hieplam/horus/commit/99a594c1166372134314799b7ac606adf8e1fe6c))
+
+
+### Bug Fixes
+
+* **speak:** a word with aligned false starts and ends in sound ([#350](https://github.com/hieplam/horus/issues/350)) ([#364](https://github.com/hieplam/horus/issues/364)) ([ebd5ef5](https://github.com/hieplam/horus/commit/ebd5ef53941814f6360576d4338578b0da09f00f))
+
 ## [0.2.1](https://github.com/hieplam/horus/compare/v0.2.0...v0.2.1) (2026-12-09)
 
 

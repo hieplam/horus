@@ -1,0 +1,81 @@
+{
+  "manifest_version": 1,
+  "name": "image-edit",
+  "kind": "image-edit",
+  "title": "FLUX 3 Image Klein, edit an image by instruction",
+  "summary": "Edit one image with FLUX 3 Image Klein (int8 build). You give the image and the whole caption of the wanted result, with the edit in it. horus sends your instruction to the model exactly as written and adds nothing. The result has the aspect ratio of the input.",
+  "good_for": [
+    "Clean a scanned or photographed page: remove the fold, the edges of other pages, the glare and printed text that is not a part of the picture",
+    "Remove or replace an object, and keep the rest of the picture in place",
+    "Prepare one clean picture for later work, for example image to video"
+  ],
+  "not_good_for": [
+    "An exact copy of small text: the model draws the whole picture again, also the parts that you keep, so letters, tone marks and digits can change",
+    "An exact copy of the pixels of a part that you keep: details move by some pixels",
+    "A change of the aspect ratio or of the framing"
+  ],
+  "output": {
+    "format": "png",
+    "default_megapixels": 4.0,
+    "min_megapixels": 1.0,
+    "max_megapixels": 4.0,
+    "note": "4.0 megapixels is the standard for a page with text that must stay. At 2.0 megapixels, kept text came back with many wrong letters. The result has the aspect ratio of the input: a 2.2:1 input gives 3024x1376 at 4.0 megapixels."
+  },
+  "instruction": {
+    "min_chars": 40,
+    "max_chars": 6000,
+    "how_to_write": "The instruction is the whole prompt. horus adds nothing. Describe the picture as it is after the edit, or say what to remove and what to keep. Name the input image as <ref_image_0>.",
+    "rules": [
+      "Name the input image as <ref_image_0>, for example: 'The same harbour scene as <ref_image_0>, as one clean, sharp illustration.'",
+      "Write full sentences. Say what stays and where it is: each main object, with its place. The model keeps better what you name.",
+      "For each thing to remove, say that it is gone and what is in its place: 'Remove the lines of printed text in the sky, and fill that place with the sky behind them.'",
+      "The model draws the whole picture again. Text that you keep can come back with wrong letters. Ask for 4.0 megapixels for a page with text that must stay, write the text that must stay in the instruction, and look at that text in the result.",
+      "Write the look that you want for the whole picture: even light, no glare, sharp edges. Without it the model keeps the faults of a photo of a page.",
+      "Never write hex colour codes such as #2D7FF9. The model draws them as text. Use colour names."
+    ],
+    "examples": [
+      {
+        "instruction": "The same flat picture-book harbour scene as <ref_image_0>, as one clean, sharp, evenly lit illustration with no page fold. Remove the dark vertical fold in the middle so that the two pages become one continuous picture. Remove the strips of other pages at the left edge and at the right edge. Remove the white glare. Remove the three lines of printed story text in the sky at the top left and the two lines of printed story text on the sea at the bottom right, and fill those places with the sky and the sea behind them. Keep everything else exactly in place: the sun, the three houses, the three sailing boats, the cream newspaper at the top right and the cream sign on the houses. Keep the printed text of the newspaper and of the sign exactly as it is, letter for letter, with every Vietnamese tone mark. The newspaper reads: \"TIN CẢNG\" / \"Số 27\" / \"Ngày 5 tháng 9 năm 1902\" / \"TÀU LẠ ĐẾN BẾN LÚC RẠNG ĐÔNG\" / \"AI ĐÃ THẤY NGỌN ĐÈN XANH?\" / \"Người gác đèn chưa từng gặp chuyện gì như vậy!\" / \"Thuyền trưởng nói: đừng sợ, hãy chờ đến sáng.\". The sign reads \"QUÁN NHỎ\".",
+        "image": "examples/scanned-spread.jpg",
+        "result": "examples/scanned-spread-clean.png",
+        "megapixels": 4.0,
+        "seed": 7,
+        "note": "A synthetic scanned spread (tests/edit). The fold, the edges, the glare and the 5 lines of story text are gone. The 8 lines of text of the newspaper and of the sign (44 words) read right: one reading by an agent found no wrong word. 224 s."
+      }
+    ]
+  },
+  "timing": {
+    "measured_seconds": [
+      90,
+      245
+    ],
+    "hardware": "AMD GPU with 32 GB VRAM, ComfyUI 0.44.0 with --enable-dynamic-vram --fast-disk, 16 steps: 90 s at 2.0 megapixels, 230 to 245 s at 4.0 megapixels",
+    "note": "The first edit after the backend starts also loads 11 GB of model files. The VRAM that the graph needs is not measured."
+  },
+  "graph": {
+    "file": "workflow.json",
+    "node_count": 10,
+    "inputs": {
+      "caption": {
+        "class_type": "CLIPTextEncode",
+        "input": "text"
+      },
+      "seed": {
+        "class_type": "KSampler",
+        "input": "seed"
+      },
+      "megapixels": {
+        "class_type": "ReferenceMultiLatent",
+        "input": "resolution.megapixels"
+      },
+      "image": {
+        "class_type": "LoadImage",
+        "input": "image"
+      },
+      "filename_prefix": {
+        "class_type": "SaveImage",
+        "input": "filename_prefix"
+      }
+    }
+  }
+}

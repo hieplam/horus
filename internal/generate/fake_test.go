@@ -46,6 +46,8 @@ type fakeComfy struct {
 	// the node ids of the calls of Step.
 	steps map[string][2]float64
 	asked []string
+	// uploads holds the input images, by the name of a LoadImage node.
+	uploads map[string][]byte
 }
 
 func newFake(t *testing.T, objectInfo string) *fakeComfy {
@@ -119,6 +121,20 @@ func (f *fakeComfy) IsUp(ctx context.Context) (bool, error) {
 }
 
 func (f *fakeComfy) Address() string { return "http://fake" }
+
+// Upload keeps the input image, as the fake server does.
+func (f *fakeComfy) Upload(ctx context.Context, name string, data []byte) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.down {
+		return "", f.unavailable()
+	}
+	if f.uploads == nil {
+		f.uploads = map[string][]byte{}
+	}
+	f.uploads["horus/"+name] = append([]byte(nil), data...)
+	return "horus/" + name, nil
+}
 
 // SetStep makes the server report step value of total for the job. total 0:
 // the server reports no step, or the adapter lost the steps.

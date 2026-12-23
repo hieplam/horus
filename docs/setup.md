@@ -33,7 +33,7 @@ steps are the same as on macOS. Intel Macs are not supported.
 | ComfyUI | A program that makes images from a graph of steps (a "workflow"). It has a browser page and an HTTP server at `http://127.0.0.1:8188`. | It does the real work on your GPU. |
 | Model files | Large files (`.safetensors`) that hold the learned weights. FLUX 3 Image Klein has three: a diffusion model, a text encoder and a VAE. | ComfyUI cannot make an image without them. They are 11 GB in total. |
 | `horus` | One program. The release has it as one file for each system. It holds the commands and the horus MCP server. | It installs and checks everything in this table. |
-| horus MCP server | `horus mcp`. MCP (Model Context Protocol) is the standard way for an agent to call tools. The tools: `list_workflows`, `describe_workflow`, `install_workflow`, `uninstall_workflow`, `generate_image`, `generate_speech`. | The agent calls it to make an image or speech. For an image, it sends the job to ComfyUI over HTTP and returns the path of the PNG. See [`mcp.md`](mcp.md). |
+| horus MCP server | `horus mcp`. MCP (Model Context Protocol) is the standard way for an agent to call tools. The tools: `list_workflows`, `describe_workflow`, `install_workflow`, `uninstall_workflow`, `generate_image`, `generate_speech`, `edit_image`. | The agent calls it to make an image or speech, or to edit an image. For an image, it sends the job to ComfyUI over HTTP and returns the path of the PNG. See [`mcp.md`](mcp.md). |
 | comfy-cli | A command-line tool from the ComfyUI team, the program `comfy`, version 1.25.0. | macOS and Linux: `horus` installs, starts and stops ComfyUI with it. |
 | Agent | Claude Code or Codex. | You describe the image. The agent calls the horus tools. |
 

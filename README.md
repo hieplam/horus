@@ -127,7 +127,7 @@ For an image, the agent returns the path of a PNG. For speech, it returns the pa
 the audio file, its transcript and the share of wrong words. Files go to
 `outputs/` in the user folder (`~/horus` or `%USERPROFILE%\horus`).
 
-A script has no agent. It runs `horus generate-image` or `horus generate-speech`, and reads the
+A script has no agent. It runs `horus generate-image`, `horus generate-speech` or `horus edit-image`, and reads the
 result of the tool as one JSON document from the standard output
 ([the tool commands](docs/mcp.md#the-tool-commands)).
 
@@ -135,15 +135,16 @@ result of the tool as one JSON document from the standard output
 
 | Tool | What it does |
 |---|---|
-| `list_workflows` | Lists the workflows and their kind (image or speech). |
+| `list_workflows` | Lists the workflows and their kind (image, speech or image-edit). |
 | `describe_workflow` | Gives the rules and the inputs of one workflow. |
 | `install_workflow` | Sets up a workflow. It asks consent first. |
 | `uninstall_workflow` | Removes the files of a workflow. |
 | `generate_image` | Makes a PNG from a workflow and a subject. |
 | `generate_speech` | Makes an audio file and its transcript from a workflow, a text and a voice. |
+| `edit_image` | Edits an image by an instruction, for example cleans a scanned page, and makes a PNG. |
 
 The usual flow: `list_workflows`, `describe_workflow`, `install_workflow`, then
-`generate_image` or `generate_speech`. `install_workflow` asks you before a package
+`generate_image`, `generate_speech` or `edit_image`. `install_workflow` asks you before a package
 step (`accept_setup`) and before the model download (`accept_license`). An error has
 `error.code`, `error.next_step` and `error.action_by`, so the agent knows if it must
 retry, change its call or ask you. An agent in any folder can use the tools. Details:

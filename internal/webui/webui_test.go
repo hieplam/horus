@@ -224,7 +224,7 @@ func TestPageOfTheReference(t *testing.T) {
 		"tile-running":    {"2 / 2 running / slots"},
 		"tile-succeeded":  {"15 succeeded today"},
 		"tile-failed":     {"1 failed today"},
-		"tile-workflows":  {"2 workflows, 1 installed"},
+		"tile-workflows":  {"3 workflows, 1 installed"},
 		"panel-running":   {"Running image: slot 1 of 1 · speech: slot 1 of 1 it-illustration job ", " · Claude Code · folder horus A flat vector illustration", "step 9 of 15 · running 2 min 31 s · waited 0 s run limit in 27 min"},
 		"panel-queue":     {"1 it-illustration Codex · folder blog An isometric diagram of a Kubernetes cluster with three nodes 2:10 1:30", "2 it-illustration Claude Code · folder docs A line drawing of a database with a clock, muted colours 1:05 5:30", "3 it-illustration Claude Code · folder horus A poster of a falcon eye made of circuit lines 0:12 9:30"},
 		"panel-recent":    {"Recent last 10 Ended Workflow Result Queue Run 10:43 vi-speech WAV …\\outputs\\vi-speech\\20261119T", "10:42 it-illustration PNG …\\outputs\\it-illustration\\20261119T", "10:31 it-illustration OUT_OF_MEMORY 1536 × 1536 0:40 1:55", "10:20 it-illustration abandoned no waiter for 60 s 6:30 –"},
@@ -271,7 +271,7 @@ func TestSummaryOfBothFixtures(t *testing.T) {
 			t.Fatalf("%s: %v\n%s", c.f.Name, err, body)
 		}
 		got := []int{v.Waiting, v.Running, v.Slots, v.SucceededToday, v.FailedToday, v.SameKeyToday, v.Worker.Messages,
-			len(v.Queue), len(v.Recent), v.Workflows[0].Today, v.Installed}
+			len(v.Queue), len(v.Recent), v.Workflows[1].Today, v.Installed} // Workflows[1] is it-illustration
 		want := []int{c.waiting, c.running, c.slots, c.succ, c.fail, c.same, c.messages, c.queue, c.recent, c.today, c.installed}
 		if !slices.Equal(got, want) {
 			t.Errorf("%s: waiting, running, slots, succeeded, failed, same key, messages, queue, recent, today, installed:\n got  %v\n want %v",
@@ -296,7 +296,7 @@ func TestPageOfTheOtherFixture(t *testing.T) {
 		"tile-running":    "3 / 4 running / slots",
 		"tile-succeeded":  "4 succeeded today",
 		"tile-failed":     "2 failed today",
-		"tile-workflows":  "2 workflows, 1 installed",
+		"tile-workflows":  "3 workflows, 1 installed",
 		"panel-queue":     "5 it-illustration Claude Code · folder docs A photo-style render of a fibre cable 1:40 10:20",
 		"panel-running":   "Running image: slots 1 to 2 of 2 · speech: slot 1 of 2",
 		"panel-worker":    "State down: the last heartbeat of the worker is 1m0s old, the database postgres://horus:***@horus-db",

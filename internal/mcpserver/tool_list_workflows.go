@@ -44,8 +44,9 @@ func listWorkflows(images Images, setup Setup, q *Queue) tool {
 		ungated: true,
 		title:   "List workflows",
 		description: "List the workflows on this machine. Each entry has the name to pass to the other tools, its kind " +
-			"(image or speech), a summary, what the workflow is good and bad for, the output size of an image workflow, " +
-			"the measured time, and install_state. Make an image with generate_image and speech with generate_speech. " +
+			"(image, speech or image-edit), a summary, what the workflow is good and bad for, the output size of an image workflow, " +
+			"the measured time, and install_state. Make an image with generate_image and speech with generate_speech, and " +
+			"edit an image with edit_image. " +
 			"Call this first.",
 		annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: ptr(false)},
 		output: envelope("ListResult", obj{
@@ -73,12 +74,12 @@ func listWorkflows(images Images, setup Setup, q *Queue) tool {
 			),
 			"WorkflowSummary": model("WorkflowSummary",
 				f("name", tString).d("Pass this to the other tools."),
-				f("kind", tKind).d("What the workflow makes. image: use generate_image. speech: use generate_speech."),
+				f("kind", tKind).d("What the workflow makes. image: use generate_image. speech: use generate_speech. image-edit: use edit_image."),
 				f("title", tString),
 				f("summary", tString),
 				f("good_for", tList(tString)),
 				f("not_good_for", tList(tString)),
-				f("output", tDict).null().d("Image workflow: format, default_width, default_height. Speech workflow: null."),
+				f("output", tDict).null().d("Image workflow: format, default_width, default_height. Image-edit workflow: format, default_megapixels. Speech workflow: null."),
 				f("typical_seconds", tList(tInt)).null().d("Measured time for one image or one file, [fastest, slowest]."),
 				f("install_state", tInstallState),
 				f("download_bytes", tInt).d("Total size of the model files."),

@@ -434,6 +434,10 @@ func (f *fakeImages) Check(r generate.Request) (generate.Plan, error) {
 	return generate.New(nil, nil).Check(r)
 }
 
+func (f *fakeImages) Edit(context.Context, generate.EditRequest, generate.Options) (*generate.EditResult, error) {
+	return nil, errors.New("not in this test")
+}
+
 func (f *fakeImages) Running(context.Context) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

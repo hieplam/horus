@@ -22,7 +22,7 @@ can call when it needs an image.
 ## Next
 
 - **More example workflows.** Each one has a `models.json`, a verified run and
-  example images. Candidates: a photo-style workflow and an image-to-image edit.
+  example images. Candidate: a photo-style workflow.
 - **A Linux program in the release.** `horus` sets up and runs on Linux
   ([what differs](docs/setup.md#linux-what-differs)), but only from a build in a
   clone: the release and `install.sh` have no Linux program.
@@ -96,6 +96,18 @@ found no open defect (task [#315](https://github.com/hieplam/horus/issues/315)):
 3 real agent sessions, over stdio, over HTTP and over the LAN address, each
 got an audio file with a right transcript. The owner's test on the Mac is a
 follow-up outside the epic.
+
+## Now: edit an image by instruction
+
+[Issue #365](https://github.com/hieplam/horus/issues/365), spec
+[`2026-12-22-edit-image.md`](docs/specs/2026-12-22-edit-image.md). The tool
+`edit_image` takes an image and an instruction and makes one PNG, with the
+workflow [`image-edit`](workflows/image-edit/README.md). Its first use is to
+clean a scanned page. It works on the direct path with a file path.
+
+Next in this work: the upload route and the job id, so that it works in the
+stack and from another device; then the regions with text and the check of
+the text of the result.
 
 ## Later
 

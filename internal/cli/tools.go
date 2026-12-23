@@ -1,5 +1,5 @@
-// The tool commands: horus list-workflows, describe-workflow, generate-image
-// and generate-speech. A script runs them where an agent calls the MCP tool
+// The tool commands: horus list-workflows, describe-workflow, generate-image,
+// generate-speech and edit-image. A script runs them where an agent calls the MCP tool
 // of the same name (ADR 0056).
 //
 // Each command calls one tool of a horus MCP server, and prints the envelope
@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -61,7 +62,7 @@ type CallTool func(ctx context.Context, c ToolCall) ([]byte, error)
 func ListWorkflows(ctx context.Context, args []string, out, errOut io.Writer, call CallTool) int {
 	fs := newFlags("horus list-workflows", errOut)
 	route := routeFlags(fs)
-	toolUsage(fs, "horus list-workflows [route]", "Prints the result of the tool list_workflows: the workflows, their kind (image or speech) and their install state.")
+	toolUsage(fs, "horus list-workflows [route]", "Prints the result of the tool list_workflows: the workflows, their kind (image, speech or image-edit) and their install state.")
 	if code, done := parse(fs, args); done {
 		return code
 	}
@@ -138,6 +139,52 @@ func GenerateSpeech(ctx context.Context, args []string, in io.Reader, out, errOu
 		a["voice"] = *voice
 	}
 	return runTextTool(ctx, fs, route, "generate_speech", a, textFlags{"text", *text, *textFile}, in, out, errOut, call)
+}
+
+// EditImage is horus edit-image. in is the standard input, for
+// -instruction-file -.
+func EditImage(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer, call CallTool) int {
+	fs := newFlags("horus edit-image", errOut)
+	workflow := fs.String("workflow", "", "a name from horus list-workflows of the kind image-edit, for example image-edit")
+	image := fs.String("image", "", "the input image: the path of a PNG, a JPEG or a WebP file")
+	instruction := fs.String("instruction", "", "the instruction: the whole caption of the wanted result, sent to the model as written")
+	instructionFile := fs.String("instruction-file", "", "a UTF-8 file with the instruction, or - for the standard input")
+	megapixels := fs.String("megapixels", "", "the size of the result in megapixels (default: the workflow)")
+	seed := fs.String("seed", "", "integer for a repeatable result (default: a random seed)")
+	key := fs.String("idempotency-key", "", "optional key of this request")
+	route := routeFlags(fs)
+	toolUsage(fs, "horus edit-image -workflow <name> -image <file> (-instruction <text> | -instruction-file <file>) [-megapixels n] [-seed n] [route]",
+		"Prints the result of the tool edit_image. It waits until the PNG is on disk. result.path is the PNG on the machine of horus.")
+	if code, done := parse(fs, args); done {
+		return code
+	}
+	a := map[string]any{"workflow": *workflow, "image": *image}
+	if *image != "" {
+		// The tool takes an absolute path. A script gives a path of its folder.
+		if abs, err := filepath.Abs(*image); err == nil {
+			a["image"] = abs
+		}
+	}
+	if *megapixels != "" {
+		mp, err := strconv.ParseFloat(*megapixels, 64)
+		if err != nil {
+			fmt.Fprintf(errOut, "horus edit-image: -megapixels %q is not a number\n", *megapixels)
+			return 2
+		}
+		a["megapixels"] = mp
+	}
+	if *seed != "" {
+		n, err := strconv.ParseInt(*seed, 10, 64)
+		if err != nil {
+			fmt.Fprintf(errOut, "horus edit-image: -seed %q is not an integer\n", *seed)
+			return 2
+		}
+		a["seed"] = n
+	}
+	if *key != "" {
+		a["idempotency_key"] = *key
+	}
+	return runTextTool(ctx, fs, route, "edit_image", a, textFlags{"instruction", *instruction, *instructionFile}, in, out, errOut, call)
 }
 
 // toolUsage sets the usage text of a tool command.

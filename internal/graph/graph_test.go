@@ -116,6 +116,43 @@ func TestUIToAPIRules(t *testing.T) {
 	}
 }
 
+// TestUIToAPIDynamicCombo converts a node with a dynamic combo: the widget
+// value of the combo chooses an option, and the widget inputs of that option
+// come next, with the name of the combo and a dot before their own name. The
+// expected inputs are those that ComfyUI 0.44.0 accepted for the node
+// ReferenceMultiLatent (source: the run of issue #365 on 2026-12-22).
+func TestUIToAPIDynamicCombo(t *testing.T) {
+	const info = `{
+	 "Ref": {"input": {"required": {"positive": ["CONDITIONING", {}],
+	   "resolution": ["COMFY_DYNAMICCOMBO_V3", {"options": [
+	     {"key": "keep resolution", "inputs": {"required": {}}},
+	     {"key": "resize", "inputs": {"required": {"megapixels": ["FLOAT", {"default": 1.0}], "vae": ["VAE", {}]}, "optional": {"note": ["STRING", {}]}}}]}],
+	   "after": ["INT", {}]},
+	  "optional": {"images": ["COMFY_AUTOGROW_V3", {"template": {"input": {"optional": {"image": ["IMAGE", {}]}}, "prefix": "image"}}]}}}
+	}`
+	var oi ObjectInfo
+	if err := json.Unmarshal([]byte(info), &oi); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ name, widgets, want string }{
+		{"an option with widget inputs", `["resize", 4.0, "n", 7]`,
+			`{"positive":["1",0],"images.image0":["2",0],"resolution":"resize","resolution.megapixels":4.0,"resolution.note":"n","after":7}`},
+		{"an option with no input", `["keep resolution", 7]`,
+			`{"positive":["1",0],"images.image0":["2",0],"resolution":"keep resolution","after":7}`},
+	} {
+		graph := `{"nodes": [{"id": 5, "type": "Ref", "inputs": [{"name": "positive", "link": 1}, {"name": "images.image0", "link": 2}, {"name": "images.image1", "link": null}],
+		  "widgets_values": ` + c.widgets + `}], "links": [[1, 1, 0, 5, 0, "CONDITIONING"], [2, 2, 0, 5, 3, "IMAGE"]]}`
+		api, err := UIToAPI([]byte(graph), oi)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		got, _ := json.Marshal(api.Node("5").Inputs)
+		if string(got) != c.want {
+			t.Errorf("%s:\ngot  %s\nwant %s", c.name, got, c.want)
+		}
+	}
+}
+
 func TestUIToAPIMissingNodePack(t *testing.T) {
 	_, err := UIToAPI([]byte(`{"nodes": [{"id": 1, "type": "Zeta"}, {"id": 2, "type": "Alpha"}, {"id": 3, "type": "Note"}], "links": []}`), ObjectInfo{})
 	var he *herr.Error

@@ -60,6 +60,10 @@ func TestToolCommandsSendTheArgumentsOfTheFlags(t *testing.T) {
 			return GenerateImage(context.Background(), []string{"-workflow", "it-illustration", "-subject-file", "-", "-seed", "7", "-width", "1024", "-idempotency-key", "k"}, stdin, out, errOut, f.call)
 		}, ToolCall{Command: "horus generate-image", Tool: "generate_image",
 			Args: map[string]any{"workflow": "it-illustration", "subject": "a red box", "seed": int64(7), "width": int64(1024), "idempotency_key": "k"}}},
+		{"edit-image", func(f *fakeTools, out, errOut *bytes.Buffer) int {
+			return EditImage(context.Background(), []string{"-workflow", "image-edit", "-image", text, "-instruction-file", text, "-megapixels", "2.5", "-seed", "7"}, stdin, out, errOut, f.call)
+		}, ToolCall{Command: "horus edit-image", Tool: "edit_image",
+			Args: map[string]any{"workflow": "image-edit", "image": text, "instruction": "Xin chào.\nTạm biệt.", "megapixels": 2.5, "seed": int64(7)}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := &fakeTools{answer: okEnvelope}

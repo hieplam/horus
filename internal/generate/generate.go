@@ -54,8 +54,9 @@ import (
 // /queue, and maps a rejected graph or a failed job to a horus error. The
 // service owns the steps, the wait loop, its time limits and the image file.
 type ComfyUI interface {
-	// IsUp reports if the server answers. Only "no answer" is false; another
-	// error passes through.
+	// IsUp reports if the server answers. "No answer" is false with no
+	// error. A server that answers with an error is false with the horus
+	// error that says to restart it. Another error passes through.
 	IsUp(ctx context.Context) (bool, error)
 	// Address is the address of the server, for the text of an error.
 	Address() string

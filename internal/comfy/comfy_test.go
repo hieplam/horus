@@ -360,3 +360,36 @@ func useSettings(t *testing.T, env map[string]string) {
 	settings.Reset()
 	t.Cleanup(settings.Reset)
 }
+
+// TestIsUpOfAServerThatAnswersWithAnError: a ComfyUI that answers
+// GET /system_stats with an HTTP error runs, and it is broken. IsUp gives
+// BACKEND_UNAVAILABLE with the status and a next_step that says to restart
+// ComfyUI, and never an error without a horus code (the tools show that one
+// as INTERNAL, "a bug in horus").
+func TestIsUpOfAServerThatAnswersWithAnError(t *testing.T) {
+	// The first and the last status of each class of HTTP errors, and 500:
+	// the status of the ComfyUI of the report.
+	for _, status := range []int{400, 499, 500, 599} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte("Internal Server Error"))
+		}))
+		up, err := New(srv.URL).IsUp(context.Background())
+		srv.Close()
+		var he *herr.Error
+		if up || !errors.As(err, &he) {
+			t.Fatalf("HTTP %d: IsUp = %v, %v, want false and a horus error", status, up, err)
+		}
+		info := he.Info()
+		// source: the owner, 2026-12-23: the error tells the user to restart ComfyUI, in the way of BACKEND_UNAVAILABLE.
+		if info.Code != "BACKEND_UNAVAILABLE" || info.ActionBy != "human" || !info.Retryable {
+			t.Errorf("HTTP %d: %+v", status, info)
+		}
+		if !strings.Contains(info.NextStep, "restart ComfyUI") || strings.Contains(info.NextStep, "start-comfyui") {
+			t.Errorf("HTTP %d: next_step = %q, want the restart of ComfyUI and not horus start-comfyui", status, info.NextStep)
+		}
+		if info.Details["http_status"] != status || !strings.Contains(info.Message, srv.URL) {
+			t.Errorf("HTTP %d: message %q, details %v", status, info.Message, info.Details)
+		}
+	}
+}

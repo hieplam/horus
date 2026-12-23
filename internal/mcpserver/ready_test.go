@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/hieplam/horus/internal/generate"
+	"github.com/hieplam/horus/internal/herr"
 	"github.com/hieplam/horus/internal/jobdata"
 )
 
@@ -65,6 +66,7 @@ func TestStackReady(t *testing.T) {
 		{"horus-db down", Stack{&fakeQueue{worker: true}, &fakeImages{running: true}, up}, []string{jobdata.DependencyDB}, "db detail"},
 		{"horus-worker down", Stack{&fakeQueue{db: true}, &fakeImages{running: true}, up}, []string{jobdata.DependencyWorker}, "worker detail"},
 		{"ComfyUI down", Stack{&fakeQueue{db: true, worker: true}, &fakeImages{}, up}, []string{jobdata.DependencyComfyUI}, "/system_stats"},
+		{"ComfyUI answers with an error", Stack{&fakeQueue{db: true, worker: true}, &fakeImages{runningErr: herr.New("BACKEND_UNAVAILABLE", "ComfyUI answers with HTTP 500: it runs, and it is broken", nil)}, up}, []string{jobdata.DependencyComfyUI}, "it runs, and it is broken"},
 		{"horus api does not answer", Stack{&fakeQueue{db: true, worker: true}, &fakeImages{running: true}, closedURL}, []string{jobdata.DependencyAPI}, "does not answer"},
 		{"horus api answers 500", Stack{&fakeQueue{db: true, worker: true}, &fakeImages{running: true}, liveServer(t, 500)}, []string{jobdata.DependencyAPI}, "500"},
 	} {

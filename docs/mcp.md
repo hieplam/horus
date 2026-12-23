@@ -55,7 +55,7 @@ sequenceDiagram
   P-->>S: return the install state of each workflow
   S->>G: is ComfyUI running?
   G->>C: ask GET /system_stats
-  G-->>S: return yes or no
+  G-->>S: return yes or no, or BACKEND_UNAVAILABLE when ComfyUI answers with an HTTP error
   S-->>A: return the list (installed or not, for each workflow) and backend_running
   A->>S: call describe_workflow
   S->>S: read manifest.json of the workflow
@@ -624,7 +624,7 @@ The single source is the Go package `internal/herr`. It has 25 codes. `horus err
 | `LICENSE_CONFIRMATION_REQUIRED` | no | human | Show the license and the download size to the user. When the user agrees, call `install_workflow` again with `accept_license=true`. |
 | `SETUP_CONFIRMATION_REQUIRED` | no | human | Show each step in `details.steps` to the user. When the user agrees, call `install_workflow` again with `accept_setup=true`. |
 | `CONFIRMATION_REQUIRED` | no | human | Show the plan in `details.files` to the user. When the user agrees, call again with `confirm=true`. |
-| `BACKEND_UNAVAILABLE` | yes | human | ComfyUI does not answer and horus could not start it. The user runs `horus start-comfyui`, then the caller calls again. |
+| `BACKEND_UNAVAILABLE` | yes | human | ComfyUI does not answer and horus could not start it. The user runs `horus start-comfyui`, then the caller calls again. When ComfyUI answers `GET /system_stats` with an HTTP error, it runs and it is broken: `details.http_status` is the status, and `next_step` says that the user restarts ComfyUI. `list_workflows` and `generate_image` give this error, and horus starts no second ComfyUI. |
 | `BACKEND_NOT_INSTALLED` | no | human | The caller calls `install_workflow`, which shows the setup steps and asks the user for consent. Or the user runs `horus setup <workflow> -yes`. |
 | `BACKEND_RESTART_REQUIRED` | yes | human | ComfyUI must restart to see new model files. The user restarts it, then the caller calls again. |
 | `NODE_PACK_MISSING` | no | human | ComfyUI lacks a custom node pack that the workflow needs (`details.missing`). The user installs it. |

@@ -147,3 +147,28 @@ func TestToolCallOverHTTP(t *testing.T) {
 		t.Fatalf("with a wrong token: exit %d, envelope %v", code, env)
 	}
 }
+
+// TestListWorkflowsWhenComfyUIAnswersWithAnError: horus list-workflows with a
+// ComfyUI that answers GET /system_stats with HTTP 500 prints
+// BACKEND_UNAVAILABLE with a next_step that says to restart ComfyUI, and
+// exits 1. It does not print INTERNAL: a broken ComfyUI is no bug in horus.
+func TestListWorkflowsWhenComfyUIAnswersWithAnError(t *testing.T) {
+	speechEnv(t, "")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+	t.Setenv("HORUS_COMFYUI_URL", srv.URL)
+	settings.Reset()
+	var out, errOut bytes.Buffer
+	code := cli.ListWorkflows(context.Background(), nil, &out, &errOut, toolClient)
+	env := commandEnvelope(t, out.String())
+	e, _ := env["error"].(map[string]any)
+	details, _ := e["details"].(map[string]any)
+	next, _ := e["next_step"].(string)
+	// source: the owner, 2026-12-23: the error tells the user to restart ComfyUI, in the way of BACKEND_UNAVAILABLE.
+	if code != 1 || env["ok"] != false || e["code"] != "BACKEND_UNAVAILABLE" || e["action_by"] != "human" || e["retryable"] != true ||
+		!strings.Contains(next, "restart ComfyUI") || details["http_status"] != float64(500) {
+		t.Fatalf("exit %d, envelope %s\n%s", code, out.String(), errOut.String())
+	}
+}

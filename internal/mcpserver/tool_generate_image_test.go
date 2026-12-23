@@ -28,10 +28,12 @@ const testSubject = "On the left, a mint-green server box sends sun-yellow envel
 type fakeImages struct {
 	mu      sync.Mutex
 	running bool
-	nFrees  int
-	reqs    []generate.Request
-	result  *generate.Result
-	err     error
+	// runningErr is the error of Running.
+	runningErr error
+	nFrees     int
+	reqs       []generate.Request
+	result     *generate.Result
+	err        error
 	// edits and editResult are the requests and the result of Edit.
 	edits      []generate.EditRequest
 	editResult *generate.EditResult
@@ -75,7 +77,7 @@ func (f *fakeImages) CheckEdit(r generate.EditRequest) (generate.EditPlan, error
 func (f *fakeImages) Running(ctx context.Context) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.running, nil
+	return f.running, f.runningErr
 }
 
 func (f *fakeImages) FreeMemory(ctx context.Context) {

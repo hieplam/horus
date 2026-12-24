@@ -1,6 +1,6 @@
 # 0015. One install line for each system, and the README shows it first
 
-- **Status:** Accepted
+- **Status:** Accepted; the test of `install.sh` on each pull request is superseded by [0064](0064-a-pull-request-needs-no-macos-runner.md)
 - **Date:** 2026-11-15
 - **Deciders:** the owner (the goal), the planning session of Phase 4 (the folders)
 - **Old ids in issue #4:** D30, D34, D35, D61

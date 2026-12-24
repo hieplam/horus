@@ -65,11 +65,12 @@ The times are 1536x1024 images with 15 steps. The time limit of one image is
 | Hardware | An x86-64 PC with an AMD GPU that ROCm 7.2 supports, or an NVIDIA GPU. Tested on Ubuntu 26.04 with a Radeon AI PRO R9700 (32 GB). The NVIDIA path has no real run yet. Speech needs no GPU. |
 | Driver | AMD: the `amdgpu` driver of the Linux kernel. You install no ROCm package, because the PyTorch build holds the ROCm libraries. Your user must be able to write to `/dev/kfd`: `test -w /dev/kfd && echo ok`. If it prints nothing, run `sudo usermod -aG render $USER` and log in again. NVIDIA: the NVIDIA driver (`nvidia-smi`). |
 | How `horus` installs ComfyUI | It runs comfy-cli: `comfy --workspace <dir>/ComfyUI --skip-prompt install --amd --rocm-version 7.2 --version 0.44.0`, or `--nvidia` in place of `--amd --rocm-version 7.2`. horus reads the GPU vendor from `/sys/class/drm`. A PC with both vendors gets `--nvidia`. Without one of them, the install stops and changes nothing. |
+| A processor with integrated graphics (AMD) | Show only the graphics card to ComfyUI: set `HIP_VISIBLE_DEVICES=<number of the card>` in the environment of horus, for example in your shell profile. `curl -s http://127.0.0.1:8188/system_stats` must then name one device. With two devices, ComfyUI turns the fast int8 kernels off and shows no error: on the R9700 with a Ryzen 7 9700X, an image then takes 3 times as long. On that PC the number is 0. |
 | Default folders | The folders of macOS: `~/horus`, with ComfyUI in `~/horus/ComfyUI`. |
 | Disk | About 17 GB for ComfyUI with ROCm and 11 GB for models. During the install, pip needs about 10 GB more on the disk of the install folder. |
 | Python 3.12 | `uv python install 3.12`, because a distribution has only its own version of Python. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) first. |
 | FFmpeg | `sudo apt-get install -y ffmpeg`. On a distribution without `apt-get`, and when an agent runs the setup (`sudo` needs a terminal to ask for the password), install FFmpeg yourself. |
-| Time of an image | 42 s for the first image after a cold start, 30 s for the next one (R9700, 1536x1024, 15 steps). |
+| Time of an image | 11 s for a warm image when ComfyUI sees only the graphics card (R9700, 1536x1024, 15 steps). With the integrated graphics visible: 42 s for the first image after a cold start, 30 s for the next one. |
 | The `horus` program | The releases have no Linux program. Build it in a clone: [build horus](#build-horus). |
 
 ### The macOS privacy folders

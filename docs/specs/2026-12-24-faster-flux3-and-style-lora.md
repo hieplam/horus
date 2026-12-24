@@ -1,9 +1,9 @@
 # Spec: a faster FLUX 3, and a LoRA with the owner's drawing style
 
-Date: 2026-12-24. Status: **a draft, research only.** No picture was made and
-no time was measured for this document. It has facts from code and from pages,
-and arithmetic. The owner measures on the PC, and then changes and ratifies
-the goal rows. The ordered tasks are in the body of the pull request that adds
+Date: 2026-12-24. Status: **a draft.** It has facts from code and from pages,
+arithmetic, and [the first measurements on the PC](#measured-on-the-pc-2026-12-24):
+the three checks, the time, and a first look at the pictures. The owner judges
+the pictures, and then changes and ratifies the goal rows. The ordered tasks are in the body of the pull request that adds
 this file.
 
 ## What this work delivers
@@ -36,9 +36,11 @@ So a cartoon is a call of `generate_image`, and the caller writes the look.
    line drawings we found no published number. Our own result with 8 steps was
    bad, but its sampler does not seem to fit this model. Test the official
    sampler first.
-3. **The first two suspects for lost time need no download.** Our graph turns
-   the fast attention off, because of a problem of old NVIDIA drivers. And the
-   integrated graphics of the processor can turn all fast int8 kernels off.
+3. **The integrated graphics cost two thirds of the time.** On the PC they
+   turn all fast int8 kernels off. With only the R9700 visible, a picture with
+   16 steps takes 11.3 s in place of 34.2 s (measured). Our graph also turns
+   the fast attention off, because of a problem of old NVIDIA drivers. With it
+   on, the picture takes 9.3 s (measured).
 4. **LoRAs that cut the steps exist, but only for the slow model.** They are
    the second choice.
 5. **A LoRA with the owner's style is realistic.** BFL names 15 to 40 pictures
@@ -61,6 +63,91 @@ So a cartoon is a call of `generate_image`, and the caller writes the look.
 | (summary) | We read only the summary of a search engine, because the site is blocked for the research session. Check it before you rely on it |
 | (FLUX.2) | BFL says it about FLUX.2 klein, the model before ours. The method is the same, and FLUX 3 can behave in another way |
 | (guess) | Our conclusion from the facts. No test shows it |
+| (measured) | We measured it on the PC on 2026-12-24 |
+
+## Measured on the PC (2026-12-24)
+
+The PC: Radeon AI PRO R9700, Ryzen 7 9700X, Ubuntu 26.04, ComfyUI 0.44.0,
+PyTorch 2.14.1 on ROCm 7.2, comfy-kitchen 0.2.40. Each picture is 1536x1024,
+through `horus run-illustration` on a second ComfyUI on port 8189. The seconds
+are `execution_seconds`. No model file was downloaded.
+
+### The three checks
+
+| Check | Result |
+|---|---|
+| 1. `devices` | **Two GPUs**: the R9700, and the integrated graphics of the Ryzen 7 9700X. Suspect 2 is true on this PC |
+| 2. The backend `hip` | `'available': True`, but no `int8_linear` in `capabilities`. The fast int8 kernels are off |
+| 3. `ModelAttentionBackend` | Only `pytorch attention`. ComfyUI does not offer the fast attention |
+
+With `HIP_VISIBLE_DEVICES=0` in the environment, ComfyUI sees only the R9700.
+Then `capabilities` has `int8_linear`, `int8_linear_modulated`,
+`int8_linear_rms_modulated` and `sol_attn`, and the node offers
+`comfy kitchen attention`. The variable also arrives when horus starts
+ComfyUI: `HIP_VISIBLE_DEVICES=0 horus start-comfyui` gave the same one device
+and the same two options.
+
+### The time
+
+The median of 3 warm pictures, with a new subject for each picture. "One step"
+is the rate that ComfyUI prints for the sampler.
+
+| Setting | 4 steps | 8 steps | 16 steps | One step |
+|---|---|---|---|---|
+| Today: two GPUs, `er_sde`, `pytorch attention` | 12.3 s | 19.4 s | 34.2 s (1 picture) | 1.87 s |
+| Only the R9700 (`HIP_VISIBLE_DEVICES=0`), the same graph | 4.5 s | 6.9 s | 11.3 s | 0.60 s |
+| Only the R9700, and `comfy kitchen attention` | 3.8 s | 5.4 s | 9.3 s | 0.47 s |
+
+- The fixed part of a picture (the text encoder, the decoder and the file) is
+  about 4.4 s today and about 2 s with only the R9700. The text encoder alone
+  is about 0.9 s.
+- The 16-step number of today is one picture. Another program used the GPU
+  during the two others (43.5 s and 49.2 s), so they do not count.
+- With the setting of today, 16 steps go from 34.2 s to 11.3 s, 67 % less,
+  with no change of the graph. With the fast attention it is 9.3 s, 73 % less.
+
+The graph of the blind test, the median of 24 pictures each (12 scenes, 2 seeds),
+all with only the R9700:
+
+| Graph | Steps | Median | One step |
+|---|---|---|---|
+| The graph of today (`er_sde`, `pytorch attention`) | 15 | 10.7 s | 0.60 s |
+| `euler` and `comfy kitchen attention` | 12 | 7.0 s | 0.40 s |
+| `euler` and `comfy kitchen attention` | 8 | 5.2 s | 0.39 s |
+| `euler` and `comfy kitchen attention` | 6 | 4.75 s | 0.37 s |
+
+So the limit of the proposed row `faster-picture` (15 s) is reached without a
+new graph, and way 4 (the small decoder) and way 6 (a turbo LoRA) are not
+needed for it.
+
+### The pictures
+
+An agent looked at them. The owner did not judge them yet, so no step count is
+chosen.
+
+- **The kernels.** The same 9 subjects and seeds with the three settings of the
+  first table: the same composition, small differences in details, no broken
+  shape and no fake text.
+- **`er_sde` with 8 steps.** In 3 pictures of this style we saw no fake text
+  and no confused shapes.
+- **`euler`, scenes 2, 5, 6 and 7, one seed.** 4 steps are clearly worse: a
+  ribbon is not on the hair, a face has a dark mark, the paper has stains. With
+  6, 8, 12 and 16 steps we saw no hard defect. With 8 steps the gap between the
+  teeth of scene 7 is gone.
+- **The blind test is ready, and it waits for the owner.** 24 pairs each of
+  the graph of today against `euler` with 6, 8 and 12 steps, made with
+  `tests/quality/blind_pairs.py make`. The two controls of the check gave the
+  right answer: a file that always picks the candidate passes, and a file that
+  never picks it fails.
+
+### Not done
+
+- Task 5 and the tasks after it: they need the owner's drawings, or a download
+  that the owner approves.
+- The time of `edit_image` with only the R9700.
+- horus does not set `HIP_VISIBLE_DEVICES`, and `horus doctor` does not warn
+  about a second GPU. Until a decision, the owner sets the variable
+  ([how](../setup.md#linux-what-differs)).
 
 ## Terms
 
@@ -146,14 +233,14 @@ comfy-kitchen gives its int8 matrix kernels only when **every** visible GPU
 has matrix cores (code: `_has_wmma` in `backends/hip/__init__.py`). The Ryzen
 7 9700X has small integrated graphics of the type gfx1036, and the package
 lists that type as one without matrix cores. If ROCm shows it to ComfyUI, the
-fast kernels go off without an error, and the pictures only take longer
-(guess). We do not know if the PC shows it.
+fast kernels go off without an error, and the pictures only take longer. The
+PC shows it, and the kernels are off (measured).
 
-If it does, show only the R9700 to ComfyUI: `HIP_VISIBLE_DEVICES=<number>` in
-the environment, or the flag `--cuda-device <number>` of ComfyUI. horus gives
-its own environment to the programs that it starts (code:
-`internal/platform/programs.go`), so the variable must be in the environment
-of horus. This way is not tested.
+Show only the R9700 to ComfyUI: `HIP_VISIBLE_DEVICES=<number>` in the
+environment. horus gives its own environment to the programs that it starts
+(code: `internal/platform/programs.go`), so the variable must be in the
+environment of horus. On the PC the number is 0, and the kernels come back
+(measured). The flag `--cuda-device <number>` of ComfyUI is not tested.
 
 ### Three checks that change nothing
 
@@ -474,7 +561,9 @@ point. All of them name the same drawing style in the subject.
    Drop each step count that is clearly bad.
 2. **Then the blind test.** Take the lowest step count that is left. Draw the
    12 scenes with 2 seeds, with the setting of today and with the candidate:
-   24 pairs. A script shows the two pictures in a random order. The owner says
+   24 pairs. `tests/quality/blind_pairs.py make` writes a page that shows the
+   two pictures in a random order, and `blind_pairs.py check` applies the rule
+   below to the answers. The owner says
    left, right or same, and counts the hard defects: broken limbs, broken
    lines, fake text, extra objects.
 3. **The rule.** The candidate passes when "worse" minus "better" is at most 4
@@ -538,9 +627,8 @@ The owner changes and ratifies them. Until then, this spec has no goal suite.
 
 ## What is not known
 
-- Where the 30.1 s go, and if the PC shows its integrated graphics to ComfyUI.
-- The speed of FLUX 3 with the fast attention on an R9700. We found no number.
-- The lowest good step count for line drawings.
+- The lowest good step count for line drawings. The pictures are made, and
+  the owner has not judged them.
 - If a style LoRA keeps its style on the distilled FLUX 3 below 16 steps. This
   is the largest open question, because it joins the two parts of this work.
 - If `edit_image` keeps a character, or the layout of a rough sketch, and if

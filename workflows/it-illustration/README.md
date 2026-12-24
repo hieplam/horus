@@ -135,7 +135,7 @@ On failure it prints `{"ok":false,"error":...}` to stderr and exits with code 1.
 - Measured: 217 s to 284 s per picture at 1536x1024 and 15 steps. One run took 470 s. The cause of that run is not verified. A job that ran just before it had been cancelled.
 - A GPU with more VRAM and a CUDA 13 driver is faster. Not tested.
 - macOS: tested on an Apple M4 with 16 GB of unified memory (macOS 26.5.1), ComfyUI 0.44.0 on MPS through comfy-cli 1.25.0. The same int8 model files work. Measured: 434 s for a cold picture at 1536x1024 and 15 steps (the model load included). See [macOS run](#macos-run-2026-11-12).
-- Linux: tested on a Radeon AI PRO R9700 (32 GB of VRAM, Ubuntu 26.04), ComfyUI 0.44.0 on ROCm 7.2 through comfy-cli 1.25.0. The same int8 model files work, and all of them stay in VRAM. Measured: 42 s for a cold picture at 1536x1024 and 15 steps, 30 s for the next one. See [Linux run](#linux-run-2026-12-17).
+- Linux: tested on a Radeon AI PRO R9700 (32 GB of VRAM, Ubuntu 26.04), ComfyUI 0.44.0 on ROCm 7.2 through comfy-cli 1.25.0. The same int8 model files work, and all of them stay in VRAM. Measured: 42 s for a cold picture at 1536x1024 and 15 steps, 30 s for the next one. See [Linux run](#linux-run-2026-12-17). That PC has integrated graphics too. When ComfyUI sees only the R9700 (`HIP_VISIBLE_DEVICES=0`), a warm picture takes 11 s. See [Linux run with one visible GPU](#linux-run-with-one-visible-gpu-2026-12-24).
 
 ## Evidence
 
@@ -178,6 +178,29 @@ background, no text."
 |---|---|---|---|---|
 | horus command | Message queue | 1001 | 41.8 (start of ComfyUI and model load included) | Passes, with one gap: three envelopes in place of five. Flat vector, on subject, no text. |
 | horus command | Message queue | 1002 | 30.1 | Passes. Five envelopes, flat vector, on subject, no text. |
+
+### Linux run with one visible GPU (2026-12-24)
+
+The same PC as the [Linux run](#linux-run-2026-12-17). Runs of
+`horus run-illustration` on a second ComfyUI on port 8189, 1536x1024, warm,
+with this graph. The subjects are 12 scenes of a hand-drawn children's comic,
+a new subject for each picture. "Two GPUs" is the default: ComfyUI also sees
+the integrated graphics of the Ryzen 7 9700X, and comfy-kitchen then turns its
+int8 kernels off. "One GPU" is `HIP_VISIBLE_DEVICES=0` in the environment.
+
+| Visible GPUs | Steps | Pictures | Median seconds | Seconds of one step | Result |
+|---|---|---|---|---|---|
+| Two | 4 | 3 | 12.3 | 1.87 | Passes: on subject, no text |
+| Two | 8 | 3 | 19.4 | 1.87 | Passes: on subject, no text |
+| One | 4 | 3 | 4.5 | 0.60 | Passes: on subject, no text |
+| One | 8 | 3 | 6.9 | 0.60 | Passes: on subject, no text |
+| One | 16 | 3 | 11.3 | 0.60 | Passes: on subject, no text |
+| One | 15 | 24 | 10.7 | 0.60 | Passes: on subject, no text. In the scene without a person, the bread and the jug get a face, because the subject asks for simple faces with dot eyes |
+
+With the same subject and seed, the pictures of one and of two visible GPUs
+have the same composition and differ in small details. The other measurements
+of that day are in
+[the spec](../../docs/specs/2026-12-24-faster-flux3-and-style-lora.md#measured-on-the-pc-2026-12-24).
 
 ### macOS run (2026-11-12)
 

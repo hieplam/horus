@@ -123,5 +123,11 @@ another text than the input kept the text of the input in 2 runs.
   long installs. Not built: it needs an SDK and harnesses that speak that
   revision.
 - **`add_style(description)`**: run Flow 2 from the server and save the new workflow.
+- **A faster FLUX 3, and a LoRA with the owner's drawing style**, for pictures
+  of children's comics. The spec is a draft, with the first measurements on
+  the PC:
+  [`2026-12-24-faster-flux3-and-style-lora.md`](docs/specs/2026-12-24-faster-flux3-and-style-lora.md).
+  The owner judges the pictures of the blind test, and then ratifies the goal
+  rows.
 
 Ideas and pull requests are welcome.

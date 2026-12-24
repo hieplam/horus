@@ -122,8 +122,9 @@ needed for it.
 
 ### The pictures
 
-An agent looked at them. The owner did not judge them yet, so no step count is
-chosen.
+An agent looked at them first. Then the owner judged the 24 blind pairs of
+`euler` with 6 steps: it passes, exactly at the limit. No step count is chosen
+yet.
 
 - **The kernels.** The same 9 subjects and seeds with the three settings of the
   first table: the same composition, small differences in details, no broken
@@ -134,8 +135,16 @@ chosen.
   ribbon is not on the hair, a face has a dark mark, the paper has stains. With
   6, 8, 12 and 16 steps we saw no hard defect. With 8 steps the gap between the
   teeth of scene 7 is gone.
-- **The blind test is ready, and it waits for the owner.** 24 pairs each of
-  the graph of today against `euler` with 6, 8 and 12 steps, made with
+- **The blind test of 6 steps (the owner, 2026-12-24).** The graph of today
+  (`er_sde`, 15 steps) against `euler` and `comfy kitchen attention` with 6
+  steps, 24 pairs: the candidate is better in 3, worse in 7, the same in 14.
+  "Worse" minus "better" is 4, and the limit is 4. No picture has a hard
+  defect. So it passes the rule, with no margin. The owner picked the picture
+  of today for both seeds of scene 11 (the tree), and for one seed each of
+  scenes 2, 7, 8, 9 and 12. The pairs of 8 and 12 steps are made, and nobody
+  has judged them.
+- **How the pairs were made.** 24 pairs each of the graph of today against
+  `euler` with 6, 8 and 12 steps, made with
   `tests/quality/blind_pairs.py make`. The two controls of the check gave the
   right answer: a file that always picks the candidate passes, and a file that
   never picks it fails.
@@ -627,8 +636,9 @@ The owner changes and ratifies them. Until then, this spec has no goal suite.
 
 ## What is not known
 
-- The lowest good step count for line drawings. The pictures are made, and
-  the owner has not judged them.
+- The lowest good step count for line drawings. 6 steps pass the blind test
+  of 24 pairs exactly at the limit (measured). The pairs of 8 steps are not
+  judged, and the test with 48 new pairs is not done.
 - If a style LoRA keeps its style on the distilled FLUX 3 below 16 steps. This
   is the largest open question, because it joins the two parts of this work.
 - If `edit_image` keeps a character, or the layout of a rough sketch, and if

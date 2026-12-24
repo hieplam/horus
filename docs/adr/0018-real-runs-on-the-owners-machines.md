@@ -1,6 +1,6 @@
 # 0018. How a real run uses the owner's machines and the CI runners
 
-- **Status:** Accepted
+- **Status:** Accepted; the runner `macos-latest` as the oracle of macOS in an epic is superseded by [0064](0064-a-pull-request-needs-no-macos-runner.md)
 - **Date:** 2026-11-16
 - **Deciders:** the owner (the Mac rule and the fresh-machine rule), the planning sessions of Phases 1 to 4
 - **Old ids in issue #4:** D25, D40, D41, D58, D67, D68

@@ -46,10 +46,10 @@ record. You do not need to remember it:
 | [0012](0012-uninstall-removes-only-what-horus-installed.md) | `horus uninstall` removes only what horus installed | Accepted |
 | [0013](0013-releases-with-release-please.md) | Release with release-please on GitHub Releases, versions `0.x`, three plain files | Accepted |
 | [0014](0014-who-merges-and-who-publishes.md) | An agent merges only a pull request of the owner. The owner publishes each release | Accepted |
-| [0015](0015-one-install-line.md) | One install line for each system, and the README shows it first | Accepted |
+| [0015](0015-one-install-line.md) | One install line for each system, and the README shows it first | Accepted; the test of `install.sh` on each pull request is superseded by 0064 |
 | [0016](0016-embed-the-built-in-workflows.md) | The program holds the built-in workflows, and a folder can replace them | Accepted |
 | [0017](0017-start-comfy-mcp-through-horus.md) | `.mcp.json` starts the comfy MCP server through `horus comfy-mcp` | Accepted |
-| [0018](0018-real-runs-on-the-owners-machines.md) | How a real run uses the owner's machines and the CI runners | Accepted |
+| [0018](0018-real-runs-on-the-owners-machines.md) | How a real run uses the owner's machines and the CI runners | Accepted; the runner `macos-latest` as the oracle of macOS in an epic is superseded by 0064 |
 | [0019](0019-register-for-claude-code-and-codex.md) | `horus register` serves Claude Code and Codex | Accepted |
 | [0020](0020-one-place-for-each-record-of-feature-work.md) | One place for each record of feature work: ADR, spec, issue, pull request | Accepted |
 | [0021](0021-goal-suites-are-go-test-packages.md) | A goal suite is a Go test package with the name of its spec, and it is frozen when the spec is finished | Accepted |
@@ -95,3 +95,4 @@ record. You do not need to remember it:
 | [0061](0061-an-input-image-is-an-upload-id-a-file-path-or-a-job-id.md) | An input image gets in as an upload id, a file path or a job id | Accepted |
 | [0062](0062-the-caller-gives-regions-with-text-and-horus-adds-only-the-layout-table.md) | The caller gives regions with text, and horus adds only the layout table to the instruction | Accepted |
 | [0063](0063-a-vision-model-reads-the-text-back-behind-controls.md) | The agent program of the machine reads the text back, behind controls, and horus gives no verdict | Accepted |
+| [0064](0064-a-pull-request-needs-no-macos-runner.md) | The CI of a pull request needs no macOS runner. macOS is tested at a release | Accepted |

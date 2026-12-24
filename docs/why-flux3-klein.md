@@ -113,8 +113,8 @@ Limits of these numbers:
 
 - **Newer driver.** Test a driver with CUDA 13 support. It can allow the int8 attention kernel and remove the need for `ModelAttentionBackend`.
 - **Reference-picture mode.** FLUX 3 Image Klein takes reference pictures through the node `ReferenceMultiLatent`. We did not test it. It can improve palette consistency. It also costs more attention time. The IP-Adapter trial on SD 1.5 showed content leakage, so test for leakage first.
-- **Fine-tuning.** A LoRA on the FLUX 3 Image Klein base model, trained on a set of approved illustrations, can close the last gap in the style score. Check the license terms of the model and of the training pictures first. Not started.
-- **Faster hardware.** Measure the same workflow on a card with more VRAM. Not started.
+- **Fine-tuning.** A LoRA on the FLUX 3 Image Klein base model, trained on a set of approved illustrations, can close the last gap in the style score. Check the license terms of the model and of the training pictures first. Not started. The research and the plan: [a faster FLUX 3, and a LoRA with the owner's drawing style](specs/2026-12-24-faster-flux3-and-style-lora.md#the-lora-with-the-owners-style).
+- **Faster hardware.** A Radeon AI PRO R9700 with 32 GB makes a warm picture in 30 s ([Linux run](../workflows/it-illustration/README.md#linux-run-2026-12-17)). It can probably be faster: the graph turns the fast attention off, and the step count of 15 was never compared with fewer steps on the sampler `euler`. The ways to test: [the same document](specs/2026-12-24-faster-flux3-and-style-lora.md#the-ways-to-a-faster-picture-in-the-order-of-the-tests). Not started.
 - **More subjects.** Run more subjects and more seeds, and add an automatic check for objects and relations. Not started.
 
 See also [running workflows](running-workflows.md#failure-modes) for the failures that you can expect, and [style to workflow](style-to-workflow.md) for the steps that add a new model.

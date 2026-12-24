@@ -96,3 +96,4 @@ record. You do not need to remember it:
 | [0062](0062-the-caller-gives-regions-with-text-and-horus-adds-only-the-layout-table.md) | The caller gives regions with text, and horus adds only the layout table to the instruction | Accepted |
 | [0063](0063-a-vision-model-reads-the-text-back-behind-controls.md) | The agent program of the machine reads the text back, behind controls, and horus gives no verdict | Accepted |
 | [0064](0064-a-pull-request-needs-no-macos-runner.md) | The CI of a pull request needs no macOS runner. macOS is tested at a release | Accepted |
+| [0065](0065-it-illustration-draws-with-euler-and-6-steps.md) | `it-illustration` draws with the sampler `euler` and 6 steps | Accepted |

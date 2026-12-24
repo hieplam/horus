@@ -79,7 +79,7 @@ horus follows the caption rules in [How to write the caption](../workflows/it-il
 4. **Strong points.** Every named main object appeared in all trial pictures. The palette, the background and the line style matched. No readable text appeared. Small barcode-like marks appeared on devices twice.
 5. **Concept names come back as text.** A phrase such as "these are the read replicas" produces the words "read replicas" in the picture. Describe only what you can see.
 6. **Hex colour codes come back as text.** Use colour names.
-7. **Step count.** 8 steps are about 1.8 times faster than 15 steps. They also add pseudo-text and confused shapes. The default stays at 15 steps.
+7. **Step count.** The default is 6 steps with the sampler `euler` ([ADR 0065](adr/0065-it-illustration-draws-with-euler-and-6-steps.md)). On the GTX 1660 Ti class card, 8 steps with the sampler `er_sde` added pseudo-text and confused shapes to flat-vector pictures. On the R9700, 6 steps with `euler` did not add them in 3 flat-vector pictures and in 24 comic pictures. Nobody has tested 6 steps on the GTX 1660 Ti class card. When a picture has such defects, give more steps: `horus run-illustration -steps 15`.
 
 ## 5. Measurement and its limits
 
@@ -114,7 +114,7 @@ Limits of these numbers:
 - **Newer driver.** Test a driver with CUDA 13 support. It can allow the int8 attention kernel and remove the need for `ModelAttentionBackend`.
 - **Reference-picture mode.** FLUX 3 Image Klein takes reference pictures through the node `ReferenceMultiLatent`. We did not test it. It can improve palette consistency. It also costs more attention time. The IP-Adapter trial on SD 1.5 showed content leakage, so test for leakage first.
 - **Fine-tuning.** A LoRA on the FLUX 3 Image Klein base model, trained on a set of approved illustrations, can close the last gap in the style score. Check the license terms of the model and of the training pictures first. Not started. The research and the plan: [a faster FLUX 3, and a LoRA with the owner's drawing style](specs/2026-12-24-faster-flux3-and-style-lora.md#the-lora-with-the-owners-style).
-- **Faster hardware.** A Radeon AI PRO R9700 with 32 GB makes a warm picture in 11 s when ComfyUI sees only this card, and in 30 s when it also sees the integrated graphics of the processor ([Linux run with one visible GPU](../workflows/it-illustration/README.md#linux-run-with-one-visible-gpu-2026-12-24)). With the fast attention and the sampler `euler`, 8 steps take 5 s. The owner has not yet judged those pictures against the pictures of today: [the measurements](specs/2026-12-24-faster-flux3-and-style-lora.md#measured-on-the-pc-2026-12-24).
+- **Faster hardware.** A Radeon AI PRO R9700 with 32 GB makes a warm picture in 11 s when ComfyUI sees only this card, and in 30 s when it also sees the integrated graphics of the processor ([Linux run with one visible GPU](../workflows/it-illustration/README.md#linux-run-with-one-visible-gpu-2026-12-24)). With the fast attention and the sampler `euler`, 8 steps take 5 s. The owner judged the pictures of 6 steps against those of 15 steps, and 6 steps are the default now: [the measurements](specs/2026-12-24-faster-flux3-and-style-lora.md#measured-on-the-pc-2026-12-24).
 - **More subjects.** Run more subjects and more seeds, and add an automatic check for objects and relations. Not started.
 
 See also [running workflows](running-workflows.md#failure-modes) for the failures that you can expect, and [style to workflow](style-to-workflow.md) for the steps that add a new model.

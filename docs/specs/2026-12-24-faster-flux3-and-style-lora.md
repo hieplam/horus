@@ -143,6 +143,10 @@ yet.
   of today for both seeds of scene 11 (the tree), and for one seed each of
   scenes 2, 7, 8, 9 and 12. The pairs of 8 and 12 steps are made, and nobody
   has judged them.
+- **The choice of the owner (2026-12-24).** 6 steps are good enough. The graph
+  of `it-illustration` now uses `euler` with 6 steps, and keeps
+  `pytorch attention`. The owner dropped the test with 48 pairs
+  ([ADR 0065](../adr/0065-it-illustration-draws-with-euler-and-6-steps.md)).
 - **How the pairs were made.** 24 pairs each of the graph of today against
   `euler` with 6, 8 and 12 steps, made with
   `tests/quality/blind_pairs.py make`. The two controls of the check gave the
@@ -636,9 +640,9 @@ The owner changes and ratifies them. Until then, this spec has no goal suite.
 
 ## What is not known
 
-- The lowest good step count for line drawings. 6 steps pass the blind test
-  of 24 pairs exactly at the limit (measured). The pairs of 8 steps are not
-  judged, and the test with 48 new pairs is not done.
+- If 6 steps are good on the GTX 1660 Ti class card and on the Mac, and for
+  flat-vector pictures. The owner chose 6 steps from 24 blind pairs of comic
+  scenes on the R9700 (measured). The test with 48 pairs is dropped.
 - If a style LoRA keeps its style on the distilled FLUX 3 below 16 steps. This
   is the largest open question, because it joins the two parts of this work.
 - If `edit_image` keeps a character, or the layout of a rough sketch, and if

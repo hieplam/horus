@@ -417,9 +417,9 @@
       "widgets_values": [
         424242,
         "fixed",
-        15,
+        6,
         1,
-        "er_sde",
+        "euler",
         "simple",
         1
       ]

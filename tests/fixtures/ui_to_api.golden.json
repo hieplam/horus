@@ -77,9 +77,9 @@
     0
    ],
    "seed": 424242,
-   "steps": 15,
+   "steps": 6,
    "cfg": 1,
-   "sampler_name": "er_sde",
+   "sampler_name": "euler",
    "scheduler": "simple",
    "denoise": 1
   }

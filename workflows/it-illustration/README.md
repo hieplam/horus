@@ -54,7 +54,7 @@ Slot addresses below come from `list_workflow_slots`. ComfyUI gave each node a l
 | **Prompt** | `CLIPTextEncode` | Turns the caption into conditioning. | **`2752976026169904.text`** |
 | Negative | `ConditioningZeroOut` | An empty negative prompt. CFG 1 ignores it. | none |
 | **Canvas** | `EmptyFlux2LatentImage` | Sets the picture size. | **`3955927623628478.width`**, **`3955927623628478.height`** |
-| **Sampler** | `KSampler` | 15 steps, CFG 1, sampler `er_sde`, scheduler `simple`. | **`3394534790677934.seed`**, `3394534790677934.steps` |
+| **Sampler** | `KSampler` | 6 steps, CFG 1, sampler `euler`, scheduler `simple`. A caller of `horus run-illustration` gives another count with `-steps`. | **`3394534790677934.seed`**, `3394534790677934.steps` |
 | VAE Decode | `VAEDecode` | Latent to pixels. | none |
 | **Save Image** | `SaveImage` | Writes the PNG to the ComfyUI `output/` folder. | **`126941226278325.filename_prefix`** |
 
@@ -178,6 +178,31 @@ background, no text."
 |---|---|---|---|---|
 | horus command | Message queue | 1001 | 41.8 (start of ComfyUI and model load included) | Passes, with one gap: three envelopes in place of five. Flat vector, on subject, no text. |
 | horus command | Message queue | 1002 | 30.1 | Passes. Five envelopes, flat vector, on subject, no text. |
+
+### Run with 6 steps (2026-12-24)
+
+The same PC as the [Linux run](#linux-run-2026-12-17), ComfyUI 0.50.0 on a
+second ComfyUI on port 8189 with `HIP_VISIBLE_DEVICES=0`. Runs of
+`horus run-illustration` with this graph and no `-steps`: `euler`, 6 steps,
+1536x1024. Another program used the GPU during these runs, so the seconds are
+not a clean measurement. The fastest picture took 5.4 s, with 0.50 s for one
+step.
+
+| Subject | Seed | Seconds | Result |
+|---|---|---|---|
+| [Message queue](../../prompts/flux3-klein/message-queue.md) | 2024 | 17.8 (model load included) | Passes: flat vector, on subject, five envelopes, no text. One envelope is coral, and the subject asks for yellow. Two small arrows point at nothing |
+| [Load balancer](../../prompts/flux3-klein/load-balancer.md) | 77 | 11.6 | Passes: flat vector, on subject, three arrows to three servers, no text |
+| [Read replicas](../../prompts/flux3-klein/read-replicas.md) | 1001 | 11.4 | Passes: on subject, three arrows to three small cylinders, no text |
+| Two children shake hands (comic scene 2) | 1 | 8.0 | Passes: on subject, the hands are right, no text |
+| A boy rides a bicycle (comic scene 5) | 1 | 5.4 | Passes: on subject, spokes and pedals are right, no text |
+| The face of a laughing girl (comic scene 7) | 1 | 9.5 | Passes: on subject, no text |
+| A child climbs a tree (comic scene 11) | 1 | 7.6 | Passes: on subject, no text |
+
+Next to the pictures of 15 steps in `examples/`, the three flat-vector
+pictures have thinner lines and softer shapes. The owner judged 24 blind pairs
+of comic scenes with 6 steps against 15 steps, and chose 6 steps
+([ADR 0065](../../docs/adr/0065-it-illustration-draws-with-euler-and-6-steps.md)).
+The pictures in `examples/` are from the graph with `er_sde` and 15 steps.
 
 ### Linux run with one visible GPU (2026-12-24)
 

@@ -11,7 +11,7 @@
     },
     "steps": {
       "type": "int",
-      "default": 15
+      "default": 6
     },
     "width": {
       "type": "int",
@@ -195,7 +195,7 @@
       "op": "set_widget",
       "node": "sampler",
       "widget": "sampler_name",
-      "value": "er_sde"
+      "value": "euler"
     },
     {
       "op": "set_widget",

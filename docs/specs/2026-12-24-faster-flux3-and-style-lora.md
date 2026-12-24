@@ -16,7 +16,9 @@ Klein. An older or weaker model is not an option.
    blind comparison.
 2. A LoRA that holds the owner's drawing style, tested with that faster
    setting.
-3. A decision on how a LoRA gets into horus. Rule 11 of
+3. An answer, by test, for the two other things that the owner wants to teach
+   the model: the characters, and the rough sketches of a comic.
+4. A decision on how a LoRA gets into horus. Rule 11 of
    [`AGENTS.md`](../../AGENTS.md) says that a workflow has no style.
 
 This work needs no new MCP tool. A cartoon is an image, and each kind of
@@ -39,10 +41,14 @@ So a cartoon is a call of `generate_image`, and the caller writes the look.
    integrated graphics of the processor can turn all fast int8 kernels off.
 4. **LoRAs that cut the steps exist, but only for the slow model.** They are
    the second choice.
-5. **A LoRA with the owner's style is realistic.** Two reports used 22 and 23
-   pictures. The official example used 65. The open risks are the training on
-   this AMD card, the strength of the style on the fast model, and characters.
-6. **The LoRA must beat a good prompt.** Without a LoRA, the model already
+5. **A LoRA with the owner's style is realistic.** BFL names 15 to 40 pictures
+   for a style (FLUX.2). Train on the slow model, and draw with the fast one.
+   The open risks are the training on this AMD card, and the style with few
+   steps.
+6. **Characters and sketches come after the style.** A character is harder to
+   teach than a style. A rough sketch may need no training at all: it can go
+   into the model as an input picture, or as a list of boxes.
+7. **The LoRA must beat a good prompt.** Without a LoRA, the model already
    draws pictures that look hand-made. This test costs nothing, so it comes
    before the training.
 
@@ -53,6 +59,7 @@ So a cartoon is a call of `generate_image`, and the caller writes the look.
 | (code) | We read the code: horus, or the version of ComfyUI that the PC runs |
 | (page) | We read the page, the model card or the license |
 | (summary) | We read only the summary of a search engine, because the site is blocked for the research session. Check it before you rely on it |
+| (FLUX.2) | BFL says it about FLUX.2 klein, the model before ours. The method is the same, and FLUX 3 can behave in another way |
 | (guess) | Our conclusion from the facts. No test shows it |
 
 ## Terms
@@ -105,8 +112,8 @@ So a cartoon is a call of `generate_image`, and the caller writes the look.
 | The same laptop, MXFP8 model (page) | 1.28 s for one step. For our picture size, about 1.0 s |
 
 The 30.1 s are the whole call. Nobody has measured its parts: the text encoder,
-the steps, the decoder and the file. A desktop card that is not faster than a laptop card is
-a sign that its fast kernels do not run (guess).
+the steps, the decoder and the file. A desktop card that is not faster than a
+laptop card is a sign that its fast kernels do not run (guess).
 
 ### Suspect 1: our graph turns the fast attention off
 
@@ -180,6 +187,7 @@ ends. Its answer is one jump between the two. `euler` makes exactly this jump.
 `er_sde` also calls the model one time for each step, but it mixes the answers
 of up to three steps and adds new noise. The model did not learn that. With 15
 small steps the difference can be small. With 8 large steps it can be large.
+The workflow `image-edit` of horus uses `euler` with 16 steps already.
 
 **What to expect.** This is arithmetic, not a measurement. It takes 30.1 s for
 15 steps, and a fixed part of 0 to 8 s for the text encoder, the decoder and
@@ -227,12 +235,16 @@ report of such a pair.
 - The recipe with the sampler `gauss-legendre_5s_ascending` and 4 steps. Its
   own author measured 7.03 s for it, and 3.17 s for `euler` (page,
   discussion 6). One of its steps calls the model many times.
-- `terminusresearch/flux-3-klein-image-distilled-lora-extract`. It still needs
-  16 steps, and its own loader (page).
+- `WAS/flux3_klein` and
+  `terminusresearch/flux-3-klein-image-distilled-lora-extract`. Both turn the
+  Base model into the distilled one that we have, and still need 16 steps and
+  a node or a loader of a third party (page).
 - The LoRAs of FLUX.2. They do not work with FLUX 3 (page: discussion 21 of
   `flux-3-image-klein`).
 - The core nodes `EasyCache`, `LazyCache` and `TorchCompileModel`. With 6 or 8
   steps there is little left to skip (guess).
+- The core node `FluxKVCache` for faster edits. The FLUX 3 code of ComfyUI
+  0.44.0 does not use its patches (code).
 
 ## The LoRA with the owner's style
 
@@ -255,12 +267,18 @@ is a file of about 160 MB (rank 32).
 
 ### What we learn from them
 
-1. Start with 20 to 40 drawings. More is not needed to see if it works.
+BFL also has a public LoRA guide for FLUX.2 klein, the model before ours. Our
+model stays FLUX 3. We use that guide only for the method, marked (FLUX.2).
+
+1. Start with 20 to 40 drawings. BFL names 15 to 40 pictures of one look
+   (FLUX.2).
 2. Train on the Base model. BFL says that the distilled model is not the
    starting point for training (page).
-3. Use the LoRA on the distilled model. Two reports show that it works with 16
-   steps, one author does not believe it, and we found no report with fewer
-   steps. So test each strength with the step count that way 3 found.
+3. Use the LoRA on the distilled model. BFL recommends this: it is faster, and
+   it "typically gives better results than the base model" (FLUX.2). For FLUX 3,
+   two reports show that it works with 16 steps, and one author does not
+   believe it. We found no report with fewer steps. So test each strength with
+   the step count that way 3 found.
 4. In these reports, a style moves to the distilled model better than a
    character. Start with the style only.
 5. A caption says what is in the picture, and never how it looks. The LoRA
@@ -268,26 +286,79 @@ is a file of about 160 MB (rank 32).
 6. Pick a trigger word without a meaning, such as `vqx`. Put it in a prompt
    without the LoRA first. If the picture changes, pick another word.
 7. Save the LoRA every 250 steps, and compare. The best one is often not the
-   last one.
+   last one: step 750 to 1,500 (FLUX.2), and step 2,000 of 4,000 in the
+   official example for FLUX 3.
 8. In the official example, the model without the LoRA already draws cards
    that look hand-made, from the prompt alone. The LoRA moves them to the ink
    colours and the letters of the training pictures (we looked at the
    published pictures).
 
-**A character without a training.** `edit_image` takes one picture and an
-instruction. Give it a drawing of the character and "the same character rides a
-bicycle". If the character stays the same, a LoRA for the character is not
-needed. This is an idea with no evidence yet, and it needs no download.
+### The three things to teach
+
+| The model must know | First, without a training | Then, only if that is not enough |
+|---|---|---|
+| **The drawing style** | `generate_image` with a subject that describes the lines, the colours and the paper | The style LoRA of this section |
+| **The characters** | `edit_image` with a drawing of the character, and a new scene for it | A LoRA for one character, with its own trigger word |
+| **The rough sketches of a comic** | `edit_image` with the rough sketch, and the finished picture in words. Or `generate_image` with a list of boxes in the subject | The words "rough sketch" in the captions of the style LoRA. Or an edit LoRA from pairs |
+
+The first column needs no download and no training. No test shows yet how well
+it works for drawings.
+
+**An edit (`edit_image`)**
+
+- Name the input picture `<ref_image_0>`, and describe the whole new picture,
+  not only the change. A short instruction moves the view (page).
+- The input picture does not lock the layout. The card of the model says:
+  "reference images anchor content, they do not lock structure" (page). So a
+  finished picture can move things of the sketch.
+- The model takes up to 10 input pictures (page), and `edit_image` takes one.
+  So put the front, the side and the back of a character on one sheet (guess).
+- An edit is slower than a new picture, because each step also reads the input
+  picture (code): [90 s at 2.0 megapixels](../../workflows/image-edit/README.md)
+  today. The fast kernels and fewer steps also help an edit.
+
+**A list of boxes** puts each person and object in its place. A box is `[top,
+left, bottom, right]` on a grid of 0 to 1000. It sets the place and the size,
+and it is not a hard edge (page). horus sends the subject as written and only
+joins its lines, so a caller can do this today:
+
+```
+A crayon drawing on white paper. A small orange cat <obj_1> sits left of a
+round blue robot <obj_2> on a green hill. The picture contains no text.
+[{"id": "obj_1", "bbox": [450, 80, 950, 420], "desc": "A small orange cat."},
+ {"id": "obj_2", "bbox": [300, 550, 950, 900], "desc": "A round blue robot."}]
+```
+
+horus uses the same list for the text regions of an edit
+([ADR 0062](../adr/0062-the-caller-gives-regions-with-text-and-horus-adds-only-the-layout-table.md)).
+Nobody has tested it with `generate_image`.
+
+**The training, if it is needed**
+
+- One LoRA can hold two looks. Put the words "rough sketch" only in the
+  captions of the sketches. Later, these words in a subject ask for a sketch,
+  and a subject without them gives the finished style (FLUX.2).
+- A character is the harder case. The one test that we found used 27 pictures
+  and 10,000 steps, and the character became less reliable on the distilled
+  model (page).
+- An edit LoRA learns a change from pairs: here a rough sketch and its finished
+  drawing. BFL names 50 to 200 pairs (FLUX.2), and SimpleTuner can train it for
+  FLUX 3 (page). That is much work, so it comes last.
+
+**One picture for one panel.** Put the panels on a page, and the text in the
+speech bubbles, in a drawing program. The author of the comic LoRA above says
+that it spells short texts badly (page).
 
 ### The training pictures
 
 - Only drawings that the owner made, or may use for this.
 - One style: the same pen, the same way to fill the colours.
-- Many subjects: people, animals, objects, inside, outside, near and far.
+- Many subjects: people, animals, objects, inside, outside, near and far. Do
+  not repeat one background.
 - No text, no speech bubble, no signature and no page number. Add the text of
   a comic later, in a drawing program.
 - A flat scan with even light, cut to the drawing, with 1,024 pixels or more
-  on the short side.
+  on the long side (FLUX.2).
 - Keep 5 drawings out of the training. They show what the style must look like.
 - **The drawings, the captions and the LoRA stay out of this repo.** It is
   public.
@@ -305,9 +376,22 @@ needed. This is an idea with no evidence yet, and it needs no download.
 own folder. Its PyTorch is for ROCm 10.0, and the PC has ROCm 7.2. We found no
 report of a FLUX 3 training on an R9700, so this step can fail.
 
-The first recipe: the 32 GB recipe of SimpleTuner without a change (rank 32,
-learning rate 1e-4, 2,000 steps, a file every 250 steps). If thin lines get
-lost, train again with 1,024 px and 1 picture at a time.
+**The first recipe** is the 32 GB recipe of SimpleTuner for the Base model:
+rank 32, learning rate 1e-4, 2,000 steps, a file every 250 steps. Change three
+things before the first run:
+
+1. **The pictures.** The recipe trains on an example of another character. Put
+   the owner's drawings in that place, with one caption file for each drawing.
+2. **The general pictures: take them out.** Half of the training pictures of
+   the recipe come from another image model. They are the set
+   `webshart/qwen-image-2.1-generated-images`, and its license allows only
+   "research or evaluation" (page). A comic that you sell is not that.
+3. **`crepa_enabled`: set it to `false`.** It loads one more model, DINOv2-g,
+   about 4.5 GB, to compare picture features (code).
+
+The official example of BFL has neither 2 nor 3 (code), and it learned its
+style. If thin lines get lost, train again with 1,024 px and 1 picture at a
+time, as in that example.
 
 If the R9700 cannot do it, a rented NVIDIA GPU can: one report paid $1.91 for
 one run. The drawings then leave the PC, so the owner decides.
@@ -427,6 +511,8 @@ The owner changes and ratifies them. Until then, this spec has no goal suite.
 | `faster-picture` | A 1536x1024 picture in half of the time of today | The median of 3 warm pictures on the R9700 is at most 15 s | Seconds for one warm picture, lower is better |
 | `quality-kept` | The faster pictures are as good as those of today | 48 blind pairs: "worse" minus "better" is at most 6, and at most 1 more hard defect | none (new behaviour) |
 | `own-style` | The pictures look like the owner's drawings | In 24 blind pairs against the best prompt without a LoRA, the owner picks the LoRA in 18 or more. Chance alone does this in about 1 % of such tests | none (new behaviour) |
+| `same-character` | One character is the same in each panel | In 12 new scenes with one character, the owner says "the same character" in 10 or more | none (new behaviour) |
+| `sketch-kept` | A rough sketch becomes a finished picture | For 12 rough sketches, the owner says "this is my layout" in 10 or more | none (new behaviour) |
 | `no-style-for-others` | A caller that asks for no LoRA gets no style | `tests/mcp_contract.py` passes, also its style checks | none (new behaviour) |
 
 ## Standing rules
@@ -444,7 +530,8 @@ The owner changes and ratifies them. Until then, this spec has no goal suite.
 | Download | For | Size | License |
 |---|---|---|---|
 | `black-forest-labs/FLUX.2-small-decoder`, `full_encoder_small_decoder.safetensors` | Way 4 | 0.25 GB | Apache-2.0 |
-| `black-forest-labs/flux-3-image-klein-base`, the Base model for the training | The LoRA | More than 11 GB. Read the exact size first | FLUX Kommunity License, with its own click on Hugging Face |
+| `black-forest-labs/flux-3-image-klein-base`, the folders `transformer`, `text_encoder` and `vae` | The LoRA | 20.3 GB (11.1, 8.9 and 0.3) | FLUX Kommunity License, with its own click on Hugging Face |
+| SimpleTuner 5.3.0 with PyTorch for ROCm 10.0, in its own venv | The LoRA | Not known. Read it before the install | AGPL-3.0 for SimpleTuner, and one license for each package |
 | `black-forest-labs/flux-3-image-klein-comfy`, `flux3-image-klein-base-int8-convrot.safetensors` | Way 6, and the LoRA on the Base model | 5.81 GB | FLUX Kommunity License |
 | `NoiseToNova/Flux-3-Klein-turbo-pdd-4_8-steps`, the file for ComfyUI | Way 6 | 0.70 GB | FLUX Kommunity License |
 | `Muinez/flux3-klein-distil-4step` | Way 6 | 0.17 GB | FLUX Kommunity License |
@@ -454,13 +541,17 @@ The owner changes and ratifies them. Until then, this spec has no goal suite.
 - Where the 30.1 s go, and if the PC shows its integrated graphics to ComfyUI.
 - The speed of FLUX 3 with the fast attention on an R9700. We found no number.
 - The lowest good step count for line drawings.
-- If a style LoRA keeps its style on the distilled model below 16 steps. This
+- If a style LoRA keeps its style on the distilled FLUX 3 below 16 steps. This
   is the largest open question, because it joins the two parts of this work.
+- If `edit_image` keeps a character, or the layout of a rough sketch, and if
+  the list of boxes works for people and objects. horus tested edits only to
+  clean scanned pages, and boxes only for text.
 - If SimpleTuner trains FLUX 3 on the R9700, and how long it takes.
-- The text of the official LoRA guide on `docs.bfl.ai`. The site is blocked for
-  the research session. We read the public repository of its author: the
-  notebook, the settings, the captions and the pictures. A summary says that
-  the guide likes strength 0.75 on the distilled model (summary).
+- The text of the official LoRA guide for FLUX 3 on `docs.bfl.ai`. The site is
+  blocked for the research session. We read the public repository of its
+  author: the notebook, the settings, the captions and the pictures. One
+  summary names the strength 0.75 for the distilled model, and a second search
+  did not find that number (summary). So the test goes from 0.5 to 1.0.
 
 ## Sources
 
@@ -468,7 +559,7 @@ Read on 2026-12-23 and 2026-12-24.
 
 - The model: [the ComfyUI guide](https://docs.comfy.org/tutorials/flux/flux-3-klein),
   [the discussions](https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy/discussions)
-  6, 20, 22 and 25, and the card and the license in the public copies
+  6, 20, 22 and 25, and the official card and the license in the public copies
   [unsloth/flux-3-image-klein-GGUF](https://huggingface.co/unsloth/flux-3-image-klein-GGUF)
   and [addlabsviral/flux-3-image-klein-distilled](https://huggingface.co/addlabsviral/flux-3-image-klein-distilled).
 - The speed: [ComfyUI v0.44.0](https://github.com/Comfy-Org/ComfyUI/tree/v0.44.0),
@@ -477,8 +568,10 @@ Read on 2026-12-23 and 2026-12-24.
   [the small decoder](https://huggingface.co/black-forest-labs/FLUX.2-small-decoder)
   and [the blog of AMD](https://www.amd.com/en/blogs/2026/generative-ai-comfyui-84-faster-radeon-ai-pro-r9700.html)
   (only a summary).
-- The turbo LoRAs: [PDD](https://huggingface.co/NoiseToNova/Flux-3-Klein-turbo-pdd-4_8-steps)
-  and [Muinez](https://huggingface.co/Muinez/flux3-klein-distil-4step).
+- The turbo LoRAs: [PDD](https://huggingface.co/NoiseToNova/Flux-3-Klein-turbo-pdd-4_8-steps),
+  [Muinez](https://huggingface.co/Muinez/flux3-klein-distil-4step) and
+  [WAS](https://huggingface.co/WAS/flux3_klein).
+- The method: [the LoRA guide of BFL for FLUX.2 klein](https://huggingface.co/blog/black-forest-labs/flux-2-klein-lora).
 - The style LoRAs: [the repository of the official example](https://github.com/MaanavD/flux3-klein-lora-guide),
   [baltazar](https://huggingface.co/jurecerkez/baltazar-style-lora),
   [Monet](https://huggingface.co/pjecuacion/flux3-klein-mnt-oil-monet-lora),
@@ -488,3 +581,5 @@ Read on 2026-12-23 and 2026-12-24.
   [the test of SimpleTuner](https://huggingface.co/SimpleTuner/flux-3-klein-image-LoRA-experiments).
 - The training programs: [SimpleTuner](https://github.com/bghira/SimpleTuner)
   at 9d07603 and [AI Toolkit](https://github.com/ostris/ai-toolkit) at 6eb28f0.
+  The general pictures of the recipe, with
+  [their license](https://huggingface.co/datasets/webshart/qwen-image-2.1-generated-images/blob/main/LICENSE).

@@ -114,6 +114,15 @@ the words that a reader (`HORUS_READER=claude`) read differently.
 Not built: a change of the language of the text in the picture. A region with
 another text than the input kept the text of the input in 2 runs.
 
+## Now: make music
+
+[Issue #378](https://github.com/hieplam/horus/issues/378), spec
+[`2026-12-25-generate-music.md`](docs/specs/2026-12-25-generate-music.md). The
+tool `generate_music` makes a song from a style, a theme and lyrics, with the
+workflows [`music-fast`](workflows/music-fast/README.md) and
+[`music-clear-voice`](workflows/music-clear-voice/README.md). It runs on the
+direct path. Next: the job queue and the download route of the stack.
+
 ## Later
 
 - **MCP tasks for long calls.** Claude Code moves a long MCP call to the

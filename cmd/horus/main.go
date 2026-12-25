@@ -113,6 +113,11 @@ var commands = map[string]command{
 			return cli.EditImage(ctx, args, os.Stdin, os.Stdout, os.Stderr, toolClient)
 		})
 	}},
+	"generate-music": {"make one song as the tool generate_music does, and print its result as JSON, for a script", func(args []string) int {
+		return withSignal(func(ctx context.Context) int {
+			return cli.GenerateMusic(ctx, args, os.Stdin, os.Stdout, os.Stderr, toolClient)
+		})
+	}},
 	"read-text": {"give image files to the reader of HORUS_READER and print the text of each one as JSON, to measure a reader", func(args []string) int {
 		return withSignal(func(ctx context.Context) int {
 			r, err := textread.New(settings.Reader())
@@ -153,7 +158,7 @@ var commands = map[string]command{
 			return cli.Ready(ctx, args, os.Stdout, os.Stderr, stack.Ready)
 		})
 	}},
-	"mcp": {"serve the 7 horus tools over stdio (MCP)", func(args []string) int {
+	"mcp": {"serve the 8 horus tools over stdio (MCP)", func(args []string) int {
 		return withSignal(func(ctx context.Context) int {
 			if settings.DatabaseURL() == "" {
 				return cli.MCP(ctx, args, os.Stderr, nil, func(ctx context.Context) error {

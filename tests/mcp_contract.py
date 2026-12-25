@@ -52,7 +52,7 @@ import zlib
 from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import httpx2
 from mcp import ClientSession, StdioServerParameters
@@ -64,13 +64,23 @@ FIXTURE = json.loads((ROOT / "tests" / "fixtures" / "object_info.json").read_tex
 SUBJECT = ("On the left, a mint-green server box sends sun-yellow envelopes onto a lilac conveyor belt. "
            "On the right, a sky-blue server box takes them off the belt.")
 EXPECTED_TOOLS = {"list_workflows", "describe_workflow", "install_workflow", "uninstall_workflow", "generate_image", "generate_speech",
-                  "edit_image"}
+                  "edit_image", "generate_music"}
 # The checks of edit_image (spec docs/specs/2026-12-22-edit-image.md). The instruction has two spaces, a line end and
 # Vietnamese marks: horus must send each of them. The image is the public fixture of tests/edit.
 EDIT = "image-edit"
 EDIT_IMAGE = ROOT / "tests" / "edit" / "fixture" / "fixture.jpg"
 EDIT_INSTRUCTION = ("The same harbour scene as <ref_image_0>,  as one clean picture.\n"
                     "The sign reads \"QUÁN NHỎ\". The fold in the middle is gone.")
+# The checks of generate_music (spec docs/specs/2026-12-25-generate-music.md), on each shipped music workflow. The three
+# texts have two spaces, a tab, line ends and Vietnamese marks: horus must send each of them. MUSIC gives, for each
+# workflow, the node and the inputs of the texts, and the style text that the model must get.
+MUSIC_STYLE = "Acoustic folk,  nylon guitar\tand sáo trúc.\nWarm female voice"
+MUSIC_THEME = " A hopeful morning  on the river: bến sông quê "
+MUSIC_LYRICS = "[Verse]\nTrời vừa hửng sáng  trên bến sông\n\n[Chorus]\nƠi con thuyền ra khơi\n"
+MUSIC = {
+    "music-clear-voice": ("MiniMaxMusic3TextEncode", "caption", "max_duration", f"Global Metadata: 96 BPM. G major. {MUSIC_THEME}\n{MUSIC_STYLE}"),
+    "music-fast": ("TextEncodeAceStepAudio1.5", "tags", "duration", f"{MUSIC_STYLE}\n{MUSIC_THEME}"),
+}
 ERROR_KEYS = {"code", "message", "retryable", "action_by", "next_step", "details"}
 # The speech checks. The stand-in speech workflow has the voices alpha and beta, the tags [laugh] and [sigh], and a text
 # of 2 to 500 characters. The fake speech worker answers with the text as the transcript.
@@ -89,15 +99,29 @@ def tiny_png() -> bytes:
             + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
 
 
+def tiny_flac(seconds: float) -> bytes:
+    """A FLAC file whose header says the length seconds: 48,000 samples of 2 channels and 16 bits for each second. It has
+    no frames."""
+    return (b"fLaC\x80\x00\x00\x22" + bytes.fromhex("12001200000000000000")
+            + struct.pack(">Q", 48000 << 44 | 1 << 41 | 15 << 36 | round(seconds * 48000)) + bytes(16))
+
+
 class Fake:
     """State of the fake ComfyUI."""
-    mode = "ok"            # ok | oom | slow
+    mode = "ok"            # ok | oom | slow | short (an audio file of 2 seconds)
+    requests = 0           # each HTTP request of any route
     prompts: dict[str, dict] = {}
     polls: dict[str, int] = {}
     cancelled: list[str] = []
     uploads: dict[str, bytes] = {}  # the input images of POST /upload/image, by the name of a LoadImage node
     counter = 0
     lock = threading.Lock()
+
+
+def job_node(pid: str, cls: str) -> dict:
+    """The inputs of the first node of the class in the graph of the job, or {}."""
+    graph = Fake.prompts.get(pid, {}).get("graph", {})
+    return next((n["inputs"] for n in graph.values() if n["class_type"] == cls), {})
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -108,6 +132,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, *a):  # quiet
         pass
+
+    def parse_request(self):
+        with Fake.lock:
+            Fake.requests += 1
+        return super().parse_request()
 
     def _send(self, obj, code=200, raw: bytes | None = None, ctype="application/json"):
         body = raw if raw is not None else json.dumps(obj).encode()
@@ -138,13 +167,20 @@ class Handler(BaseHTTPRequestHandler):
                     ["execution_error", {"node_type": "KSampler", "exception_type": "torch.OutOfMemoryError",
                                          "exception_message": "CUDA out of memory. Tried to allocate 2.00 GiB"}]]},
                     "outputs": {}}})
+            kind, ext = ("audio", "flac") if job_node(pid, "SaveAudioAdvanced") else ("images", "png")
             return self._send({pid: {"status": {"status_str": "success", "completed": True, "messages": [
                 ["execution_start", {"timestamp": 1000}], ["execution_success", {"timestamp": 4500}]]},
-                "outputs": {"9": {"images": [{"filename": f"{pid}.png", "subfolder": "", "type": "output"}]}}}})
+                "outputs": {"9": {kind: [{"filename": f"{pid}.{ext}", "subfolder": "", "type": "output"}]}}}})
         if p == "/queue":
             with Fake.lock:
                 running = [[0, pid] for pid, v in Fake.prompts.items() if pid not in Fake.cancelled and v["mode"] == "slow"]
             return self._send({"queue_running": running, "queue_pending": []})
+        name = parse_qs(urlsplit(p).query).get("filename", [""])[0]
+        if p.startswith("/view") and name.endswith(".flac"):
+            pid = name.removesuffix(".flac")
+            asked = [job_node(pid, cls).get(inp) for cls, _, inp, _ in MUSIC.values()]
+            seconds = 2 if Fake.prompts[pid]["mode"] == "short" else next(s for s in asked if s)
+            return self._send(None, raw=tiny_flac(seconds), ctype="audio/flac")
         if p.startswith("/view"):
             return self._send(None, raw=tiny_png(), ctype="image/png")
         return self._send({"error": "not found"}, 404)
@@ -398,6 +434,7 @@ async def run(server_cmd: list[str], sandbox: dict[str, str], port: int, tmp: Pa
     }
     params = StdioServerParameters(command=server_cmd[0], args=server_cmd[1:], env=env)
     await edit_checks(server_cmd, env, tmp, c)  # before session_checks, whose last check stops the fake ComfyUI
+    await music_checks(server_cmd, env, tmp, c)
     with open(tmp / "server.stderr.log", "w", encoding="utf-8") as errlog:
         await session_checks(lambda: stdio_client(params, errlog=errlog), sandbox, tmp, c)
     await speech_worker_checks(server_cmd, env, tmp, c)
@@ -472,17 +509,27 @@ STYLE_WORDS = ("palette", "pastel", "navy", "flat vector", "house style", "house
 
 def neutral_checks(c: Checks) -> None:
     """Every shipped workflow is style-neutral: no theme, no style file. An image workflow also has no style words in
-    its graph. A speech workflow has no graph, and the check says so."""
+    its graph. A speech workflow has no graph, and the check says so. In a music manifest, theme says how the caller
+    writes the theme, and its graph has no style, no theme and no lyrics."""
     for d in sorted(p for p in (ROOT / "workflows").iterdir() if (p / "manifest.json").is_file()):
         m = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
+        how = {"min_chars", "max_chars", "how_to_write", "rules", "examples"}  # the only keys of a text of a music manifest
+        theme = "theme" in m and not (m.get("kind") == "music" and isinstance(m["theme"], dict) and set(m["theme"]) <= how)
         c.check(f"{d.name}: manifest has no theme and no caption style file",
-                "theme" not in m and "caption" not in m and not list(d.glob("*style*.json")), json.dumps(m.get("theme") or m.get("caption")))
+                not theme and "caption" not in m and not list(d.glob("*style*.json")), json.dumps(m.get("theme") or m.get("caption")))
         if m.get("kind") == "speech":
             # A speech workflow has no ComfyUI graph, so there are no graph words to check. It must stay without one.
             c.check(f"{d.name}: a speech manifest has no graph, no subject and no output",
                     not ({"graph", "subject", "output"} & set(m)) and not (d / "workflow.json").exists(), str(sorted(m)))
             continue
         graph = json.loads((d / m["graph"]["file"]).read_text(encoding="utf-8"))
+        if m.get("kind") == "music":
+            node = MUSIC.get(d.name, ("",))[0]
+            own = [v for n in graph["nodes"] if n["type"] == node for v in n["widgets_values"][:2]]  # the style text and the lyrics
+            labels = [p.get(k, "") for p in m["graph"]["style_text"] for k in ("before", "after")]
+            c.check(f"{d.name}: the graph holds no style, no theme and no lyrics, and each label is a label of the model",
+                    own == ["", ""] and set(labels) <= {"", "\n", ". ", " BPM. ", "Global Metadata: "}, json.dumps([own, labels]))
+            continue
         texts = " ".join(str(v) for n in graph.get("nodes", []) for v in (n.get("widgets_values") or [])).lower()
         words = [w for w in STYLE_WORDS if w in texts]
         c.check(f"{d.name}: the graph holds no style words", not words, str(words))
@@ -499,7 +546,7 @@ async def session_checks(connect, sandbox: dict[str, str], tmp: Path, c: Checks,
                     init.server_info.name == "horus" and bool(init.instructions), str(init.server_info))
 
             tools = {t.name: t for t in (await s.list_tools()).tools}
-            c.check("tools/list has exactly the 7 tools", set(tools) == EXPECTED_TOOLS, str(sorted(tools)))
+            c.check("tools/list has exactly the 8 tools", set(tools) == EXPECTED_TOOLS, str(sorted(tools)))
             schema = tools["generate_speech"].input_schema if "generate_speech" in tools else {}
             c.speech_schema = schema
             props = schema.get("properties", {})
@@ -1027,6 +1074,76 @@ async def edit_checks(server_cmd: list[str], base_env: dict[str, str], tmp: Path
                         and len(Fake.prompts) == jobs, json.dumps(e)[:300])
 
 
+async def music_checks(server_cmd: list[str], base_env: dict[str, str], tmp: Path, c: Checks) -> None:
+    """The 9 checks of generate_music on the direct path, with their own server and their own workflows folder: the shipped
+    music workflows and it-illustration. The fake ComfyUI makes no sound: its FLAC files have only a header."""
+    sandbox = make_sandbox(tmp / "music")
+    wf, out_dir = Path(sandbox["workflows"]), tmp / "music" / "out"
+    for name in MUSIC:
+        shutil.copytree(ROOT / "workflows" / name, wf / name)
+    env = {**base_env, "HORUS_WORKFLOWS_DIR": sandbox["workflows"], "HORUS_COMFYUI_DIR": sandbox["comfy"],
+           "HORUS_MODELS_DIR": sandbox["models"], "HORUS_TEXT_ENCODER_DIR": str(Path(sandbox["models"]) / "text_encoders"),
+           "HORUS_OUTPUT_DIR": str(out_dir)}
+    params = StdioServerParameters(command=server_cmd[0], args=server_cmd[1:], env=env)
+    files = lambda: sorted(str(p) for p in out_dir.rglob("*") if p.is_file())
+    with open(tmp / "server-music.stderr.log", "w", encoding="utf-8") as errlog:
+        async with stdio_client(params, errlog=errlog) as (read, write):
+            async with ClientSession(read, write) as s:
+                await s.initialize()
+                texts = {"style": MUSIC_STYLE, "theme": MUSIC_THEME, "lyrics": MUSIC_LYRICS}
+                for name, (cls, style_input, seconds_input, want) in MUSIC.items():
+                    res = env_of(await s.call_tool("describe_workflow", {"workflow": name}))
+                    r = res.get("result") or {}
+                    lacks = [k for k in texts if not ((r.get(k) or {}).get("rules") and (r.get(k) or {}).get("examples")
+                                                     and (r.get(k) or {}).get("how_to_write") and (r.get(k) or {}).get("max_chars"))]
+                    lacks += [k for k in ("languages", "language_note", "keys", "typical_seconds") if r.get(k) is None or (k != "languages" and not r[k])]
+                    lacks += [f"output.{k}" for k in ("min_seconds", "max_seconds", "default_seconds") if not (r.get("output") or {}).get(k)]
+                    lacks += [f"bpm.{k}" for k in ("min", "max") if not (r.get("bpm") or {}).get(k)]
+                    calls = r.get("examples") or []
+                    lacks += ["examples"] if not calls or not all(x.get("style") and Path(x.get("audio") or "").is_file() for x in calls) else []
+                    c.check(f"describe_workflow of {name} gives the rules and the examples of the style, the theme and the lyrics, the "
+                            "languages, each limit, the measured time and a whole call with its audio",
+                            res["ok"] and r.get("kind") == "music" and (r.get("output") or {}).get("max_seconds") == 300 and not lacks,
+                            f"lacks {lacks}: {json.dumps(res)[:300]}")
+
+                    res = env_of(await s.call_tool("generate_music", {"workflow": name, **texts, "duration_seconds": 60, "bpm": 96,
+                                                                     "key": "G major", "seed": 7}))
+                    r = res.get("result") or {}
+                    out, got = Path(r.get("path", "")), job_node(r.get("backend_job_id", ""), cls)
+                    c.check(f"generate_music with {name} writes a FLAC file and returns its path, its length and the seed",
+                            res["ok"] and out.is_file() and out.read_bytes()[:4] == b"fLaC" and out.parent.name == name and r.get("seed") == 7
+                            and r.get("duration_seconds") == 60 and got.get(seconds_input) == 60 and got.get("seed") == 7, json.dumps(res)[:400])
+                    c.check(f"{name}: horus sends the style, the theme and the lyrics as written, byte for byte, and adds only the fixed "
+                            f"labels of the model ({len(got.get(style_input, '')) - len(want)} other characters)",
+                            got.get(style_input) == want and got.get("lyrics") == MUSIC_LYRICS, json.dumps(got, ensure_ascii=False)[:400])
+
+                # What generate_music refuses (the spec): one value over each limit, against a fake ComfyUI that counts.
+                requests, before, wrong = Fake.requests, files(), []
+                for name in MUSIC:
+                    for field, value, limit in (("style", "", "max"), ("theme", "t" * 5000, "max"), ("lyrics", "l" * 20000, "max"),
+                                                ("duration_seconds", 480, "max"), ("duration_seconds", 301, "max"), ("language", "xx", "allowed"),
+                                                ("bpm", 900, "max"), ("key", "H minor", "allowed"), ("seed", -1, "min"),
+                                                ("workflow", "it-illustration", "allowed"), ("duration", 120, "arguments"),
+                                                ("duration_seconds", "two minutes", "problems")):
+                        e = env_of(await s.call_tool("generate_music", {"workflow": name, **texts, field: value})).get("error") or {}
+                        d = e.get("details") or {}
+                        if not refusal([e], "INVALID_ARGUMENT", "caller") or d.get("field") != field or "got" not in d or limit not in d:
+                            wrong.append([name, field, e])
+                c.check("generate_music refuses each value over a limit -> INVALID_ARGUMENT with the field, the value and the limit",
+                        not wrong, json.dumps(wrong)[:500])
+                c.check("the refused calls did no work: ComfyUI got 0 requests, and the output folder has no new file",
+                        Fake.requests == requests and files() == before, f"{Fake.requests - requests} requests, {len(files()) - len(before)} files")
+
+                Fake.mode, before = "short", files()
+                res = env_of(await s.call_tool("generate_music", {"workflow": "music-fast", **texts, "duration_seconds": 60}))
+                Fake.mode = "ok"
+                e = res.get("error") or {}
+                d = e.get("details") or {}
+                c.check("a file of 2 seconds for a request of 60 -> GENERATION_FAILED action_by=retry with both lengths, and no file is kept",
+                        not res["ok"] and refusal([e], "GENERATION_FAILED", "retry") and d.get("duration_seconds") == 2
+                        and d.get("requested_seconds") == 60 and files() == before, json.dumps(res)[:400])
+
+
 async def speech_worker_checks(server_cmd: list[str], base_env: dict[str, str], tmp: Path, c: Checks) -> None:
     """The failure "the speech worker stops or reports an error while it makes the file": one server for each mode of
     the fake speech worker (die: the process ends in the request; error: it answers ok=false)."""
@@ -1338,6 +1455,8 @@ STACK_TOTAL = 41
 STACK_SKIPPED = {
     "the 7 checks of edit_image on the direct path":
         "the stack has its own 3 checks of edit_image: an upload id, a job id and a file path as the image.",
+    "the 9 checks of generate_music":
+        "generate_music runs on the direct path only: in the stack it checks the arguments and answers BACKEND_UNAVAILABLE (a Go test checks that).",
     "the checks of the speech workflow (describe, generate_image refusal, generate_speech, the speech worker)":
         "the stand-in speech workflow and the fake speech worker are files of the host sandbox. The container has no speech setup (the speech worker is outside the job queue).",
     "style without model files -> WORKFLOW_NOT_INSTALLED":
@@ -1402,8 +1521,9 @@ def main() -> int:
     passed = sum(1 for ok, _, _ in c.rows if ok)
     shipped = sum(1 for d in (ROOT / "workflows").iterdir() if (d / "manifest.json").is_file())
     # 44 server checks of the image tools, the kind and the code table, 14 speech checks, 5 checks of the speech setup,
-    # 2 checks of the speech uninstall, 7 checks of edit_image, plus 2 style-neutral checks for each shipped workflow
-    total = 44 + 14 + 5 + 2 + 7 + 2 * shipped
+    # 2 checks of the speech uninstall, 7 checks of edit_image, 9 checks of generate_music, plus 2 style-neutral checks for
+    # each shipped workflow
+    total = 44 + 14 + 5 + 2 + 7 + 9 + 2 * shipped
     if a.stack:
         total = STACK_TOTAL
     if a.report:

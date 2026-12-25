@@ -343,7 +343,7 @@ func TestKindSpeechManifestChecks(t *testing.T) {
 			m["voice_details"] = []any{map[string]any{"name": "alpha", "median_pitch_hz": 0}, map[string]any{"name": "beta"}}
 		}, "voice_details of 'alpha': median_pitch_hz must be a number above 0"},
 		{"theme", func(m map[string]any) { m["theme"] = "navy" }, "has theme: a workflow must not add a style"},
-		{"kind", func(m map[string]any) { m["kind"] = "video" }, "has kind 'video': allowed are 'image', 'speech' and 'image-edit'"},
+		{"kind", func(m map[string]any) { m["kind"] = "video" }, "has kind 'video': allowed are 'image', 'speech', 'image-edit' and 'music'"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

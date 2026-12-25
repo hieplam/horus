@@ -1,5 +1,5 @@
 // The tool commands: horus list-workflows, describe-workflow, generate-image,
-// generate-speech and edit-image. A script runs them where an agent calls the MCP tool
+// generate-speech, edit-image and generate-music. A script runs them where an agent calls the MCP tool
 // of the same name (ADR 0056).
 //
 // Each command calls one tool of a horus MCP server, and prints the envelope
@@ -26,6 +26,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -63,7 +64,7 @@ type CallTool func(ctx context.Context, c ToolCall) ([]byte, error)
 func ListWorkflows(ctx context.Context, args []string, out, errOut io.Writer, call CallTool) int {
 	fs := newFlags("horus list-workflows", errOut)
 	route := routeFlags(fs)
-	toolUsage(fs, "horus list-workflows [route]", "Prints the result of the tool list_workflows: the workflows, their kind (image, speech or image-edit) and their install state.")
+	toolUsage(fs, "horus list-workflows [route]", "Prints the result of the tool list_workflows: the workflows, their kind (image, speech, image-edit or music) and their install state.")
 	if code, done := parse(fs, args); done {
 		return code
 	}
@@ -76,7 +77,7 @@ func DescribeWorkflow(ctx context.Context, args []string, out, errOut io.Writer,
 	fs := newFlags("horus describe-workflow", errOut)
 	workflow := fs.String("workflow", "", "a name from horus list-workflows, for example vi-speech")
 	route := routeFlags(fs)
-	toolUsage(fs, "horus describe-workflow <workflow> [route]", "Prints the result of the tool describe_workflow: for a speech workflow the voices, the tags and the limits of the text; for an image workflow the sizes and the rules of the subject.")
+	toolUsage(fs, "horus describe-workflow <workflow> [route]", "Prints the result of the tool describe_workflow: for a speech workflow the voices, the tags and the limits of the text; for an image workflow the sizes and the rules of the subject; for a music workflow the rules of the style, the theme and the lyrics, and each limit.")
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		args = append([]string{"-workflow", args[0]}, args[1:]...)
 	}
@@ -200,6 +201,80 @@ func EditImage(ctx context.Context, args []string, in io.Reader, out, errOut io.
 		a["idempotency_key"] = *key
 	}
 	return runTextTool(ctx, fs, route, "edit_image", a, textFlags{"instruction", *instruction, *instructionFile}, in, out, errOut, call)
+}
+
+// GenerateMusic is horus generate-music. in is the standard input, for a
+// -style-file, a -theme-file or a -lyrics-file of -.
+func GenerateMusic(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer, call CallTool) int {
+	fs := newFlags("horus generate-music", errOut)
+	workflow := fs.String("workflow", "", "a name from horus list-workflows of the kind music, for example music-fast")
+	texts := make([]textFlags, 3)
+	for i, x := range []struct{ name, use string }{
+		{"style", "the sound: the genre, the instruments, the voice and the mix, sent to the model as written"},
+		{"theme", "the mood and the story, sent to the model as written"},
+		{"lyrics", "the words of the song, with section tags such as [Verse], sent to the model as written (default: no voice)"},
+	} {
+		t := &texts[i]
+		t.name = x.name
+		fs.StringVar(&t.value, x.name, "", x.use)
+		fs.StringVar(&t.file, x.name+"-file", "", "a UTF-8 file with the text of -"+x.name+", or - for the standard input")
+	}
+	duration := fs.String("duration-seconds", "", "the length of the song in seconds (default: the workflow)")
+	bpm := fs.String("bpm", "", "the tempo in beats for each minute")
+	seed := fs.String("seed", "", "integer for a repeatable song (default: a random seed)")
+	language := fs.String("language", "", "the language of the lyrics: one of languages of horus describe-workflow")
+	musicKey := fs.String("key", "", "the musical key: one of keys of horus describe-workflow")
+	key := fs.String("idempotency-key", "", "optional key of this request")
+	route := routeFlags(fs)
+	toolUsage(fs, "horus generate-music -workflow <name> (-style <text> | -style-file <file>) [-theme <text> | -theme-file <file>] [-lyrics <text> | -lyrics-file <file>] [-duration-seconds n] [-language <name>] [-bpm n] [-key <name>] [-seed n] [route]",
+		"Prints the result of the tool generate_music. It waits until the FLAC file is on disk. result.path is the file on the machine of horus.")
+	if code, done := parse(fs, args); done {
+		return code
+	}
+	stdin := 0
+	for _, t := range texts {
+		if t.file == "-" {
+			stdin++
+		}
+	}
+	if stdin > 1 {
+		fmt.Fprintf(errOut, "%s: only one text can come from the standard input\n", fs.Name())
+		return 2
+	}
+	a := map[string]any{"workflow": *workflow}
+	for name, v := range map[string]string{"language": *language, "key": *musicKey, "idempotency_key": *key} {
+		if v != "" {
+			a[name] = v
+		}
+	}
+	if *duration != "" {
+		secs, err := strconv.ParseFloat(*duration, 64)
+		if err != nil || math.IsNaN(secs) || math.IsInf(secs, 0) {
+			fmt.Fprintf(errOut, "horus generate-music: -duration-seconds %q is not a number\n", *duration)
+			return 2
+		}
+		a["duration_seconds"] = secs
+	}
+	for name, v := range map[string]string{"bpm": *bpm, "seed": *seed} {
+		if v == "" {
+			continue
+		}
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			fmt.Fprintf(errOut, "horus generate-music: -%s %q is not an integer\n", name, v)
+			return 2
+		}
+		a[name] = n
+	}
+	for _, t := range texts[1:] { // theme and lyrics are optional; runTextTool reads style
+		if t.value == "" && t.file == "" {
+			continue
+		}
+		if code, done := t.fill(fs, a, in, out, errOut); done {
+			return code
+		}
+	}
+	return runTextTool(ctx, fs, route, "generate_music", a, texts[0], in, out, errOut, call)
 }
 
 // TextReader is what horus read-text needs of the reader of ADR 0063.
@@ -330,20 +405,29 @@ func (r routeOptions) apply(c *ToolCall) string {
 // itself, or a file that holds it.
 type textFlags struct{ name, value, file string }
 
-// runTextTool reads the text argument, then runs the tool.
-func runTextTool(ctx context.Context, fs *flag.FlagSet, route routeOptions, tool string, a map[string]any, t textFlags, in io.Reader, out, errOut io.Writer, call CallTool) int {
+// fill puts the text in a. done is true when the command must end with code:
+// not exactly one of the two flags, or a file that it cannot read.
+func (t textFlags) fill(fs *flag.FlagSet, a map[string]any, in io.Reader, out, errOut io.Writer) (code int, done bool) {
 	if (t.value == "") == (t.file == "") {
 		fmt.Fprintf(errOut, "%s: pass exactly one of -%s and -%s-file\n", fs.Name(), t.name, t.name)
-		return 2
+		return 2, true
 	}
 	a[t.name] = t.value
 	if t.file != "" {
 		text, err := readText(t.file, in)
 		if err != nil {
 			return finishTool(failure(herr.New("INVALID_ARGUMENT", fmt.Sprintf("cannot read the file of -%s-file: %v", t.name, err),
-				map[string]any{"field": t.name + "-file"})), out, errOut)
+				map[string]any{"field": t.name + "-file"})), out, errOut), true
 		}
 		a[t.name] = text
+	}
+	return 0, false
+}
+
+// runTextTool reads the text argument, then runs the tool.
+func runTextTool(ctx context.Context, fs *flag.FlagSet, route routeOptions, tool string, a map[string]any, t textFlags, in io.Reader, out, errOut io.Writer, call CallTool) int {
+	if code, done := t.fill(fs, a, in, out, errOut); done {
+		return code
 	}
 	return runTool(ctx, fs, route, tool, a, out, errOut, call)
 }

@@ -105,7 +105,7 @@ func parseArgs(raw json.RawMessage, fields []field) (args, *herr.Error) {
 	if len(unknown) > 0 {
 		sort.Strings(unknown)
 		e := herr.New("INVALID_ARGUMENT", unknown[0]+" is not an argument of this tool",
-			map[string]any{"field": unknown[0], "unknown": unknown, "arguments": names})
+			map[string]any{"field": unknown[0], "got": gotOf(in[unknown[0]]), "unknown": unknown, "arguments": names})
 		e.NextStep = use
 		return nil, e
 	}
@@ -126,6 +126,9 @@ func parseArgs(raw json.RawMessage, fields []field) (args, *herr.Error) {
 			msg = fmt.Sprintf("has %d characters; the most is %d", utf8.RuneCountInString(s), maxKeyChars)
 		}
 		if msg != "" {
+			if strings.HasPrefix(msg, "must be ") {
+				msg += ", not " + short(string(v), 40)
+			}
 			problems = append(problems, problem{x.name, msg})
 			continue
 		}
@@ -134,10 +137,31 @@ func parseArgs(raw json.RawMessage, fields []field) (args, *herr.Error) {
 	if len(problems) > 0 {
 		e := herr.New("INVALID_ARGUMENT", problems[0].Field+" "+problems[0].Problem,
 			map[string]any{"field": problems[0].Field, "problems": problems})
+		if v, ok := in[problems[0].Field]; ok {
+			e.Details["got"] = gotOf(v)
+		}
 		e.NextStep = "Correct each argument of details.problems. Then call the tool again."
 		return nil, e
 	}
 	return out, nil
+}
+
+// gotOf gives the value that came, for the details of a refusal. A long value
+// comes back as the start of its JSON text.
+func gotOf(raw json.RawMessage) any {
+	const most = 200
+	if text := short(string(raw), most); text != string(raw) {
+		return text
+	}
+	return raw
+}
+
+// short gives text, or its first most characters and three dots.
+func short(text string, most int) string {
+	if r := []rune(text); len(r) > most {
+		return string(r[:most]) + "..."
+	}
+	return text
 }
 
 func checkValue(raw json.RawMessage, x field) (any, string) {

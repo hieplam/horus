@@ -10,6 +10,7 @@ package goal
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -111,29 +112,178 @@ func mustFail(t *testing.T, stub, file, old, new, pkg, name string) {
 	t.Helper()
 	dir := copyRepo(t)
 	plant(t, dir, file, old, new)
-	if ok, _ := goTest(t, dir, pkg, name); ok {
+	ok, out := goTest(t, dir, pkg, name)
+	if strings.Contains(out, "[build failed]") || strings.Contains(out, "[setup failed]") {
+		t.Fatalf("the stub %q does not build, so it proves nothing:\n%s", stub, tail(out, 15))
+	}
+	if ok {
 		t.Errorf("the stub %q passes %s: the test proves nothing against it", stub, name)
 	}
 }
 
-// TestMusicByDescription is the row music-by-description.
+// musicFile is the service of generate_music, and mainPkg has the tests of
+// the tool through the wiring of the program, against the fake ComfyUI.
+const (
+	musicFile = "internal/generate/music.go"
+	mainPkg   = "./cmd/horus"
+)
+
+// buildHorus builds the program of this repo, and gives its path.
+func buildHorus(t *testing.T) string {
+	t.Helper()
+	horus := filepath.Join(t.TempDir(), "horus")
+	if code, out := run(t, root, nil, "go", "build", "-o", horus, "./cmd/horus"); code != 0 {
+		t.Fatalf("go build: %s", tail(out, 15))
+	}
+	return horus
+}
+
+// checkPython gives a Python that has the packages of the contract test, as
+// scripts/stack-contract.sh finds it.
+func checkPython(t *testing.T) string {
+	t.Helper()
+	for _, c := range []string{os.Getenv("HORUS_CHECK_PYTHON"), filepath.Join(".scratch", "check-venv", "bin", "python"), "python3.12", "python3"} {
+		if c == "" {
+			continue
+		}
+		if filepath.Base(c) != c && !filepath.IsAbs(c) {
+			c, _ = filepath.Abs(filepath.Join(root, c))
+			if _, err := os.Stat(c); err != nil {
+				continue
+			}
+		}
+		if code, _ := run(t, root, nil, c, "-c", "import mcp, httpx2"); code == 0 {
+			return c
+		}
+	}
+	t.Fatal("no Python has the packages of tests/requirements.txt: run scripts/check.sh journey one time, or set HORUS_CHECK_PYTHON")
+	return ""
+}
+
+// contractPasses runs tests/mcp_contract.py on the program of this repo. Each
+// of lines must be the start of one PASS line.
+func contractPasses(t *testing.T, lines ...string) {
+	t.Helper()
+	_, out := run(t, root, nil, checkPython(t), "tests/mcp_contract.py", "--server-cmd", buildHorus(t), "mcp")
+	for _, line := range lines {
+		if !strings.Contains(out, "\nPASS  "+line) {
+			t.Errorf("tests/mcp_contract.py has no line %q\n%s", "PASS  "+line, tail(out, 12))
+		}
+	}
+}
+
+// audioCheck runs tests/music/audio.py --check on a file, for a request of 60 seconds.
+func audioCheck(t *testing.T, file string) (bool, string) {
+	t.Helper()
+	code, out := run(t, root, nil, "python3", "tests/music/audio.py", file, "--check", "60")
+	if code == 2 {
+		t.Fatalf("tests/music/audio.py read no audio in %s:\n%s", file, out)
+	}
+	return code == 0, out
+}
+
+// TestMusicByDescription is the row music-by-description: a real song of 60
+// seconds with each of the 2 workflows, then the audio check on the file. The
+// stubs are files that a wrong tool would return: one with no sound and one
+// of 2 seconds. The audio check must refuse both, and take a good file. The
+// real part runs only with HORUS_MUSIC_REAL=1.
 func TestMusicByDescription(t *testing.T) {
-	t.Fatal("not built: the kind music, the tool generate_music and the two music workflows")
+	if code, out := run(t, root, nil, "python3", "tests/music/audio.py", "--selftest"); code != 0 {
+		t.Fatalf("the limits of tests/music/audio.py are not those of the spec:\n%s", out)
+	}
+	dir := t.TempDir()
+	for _, c := range []struct {
+		name, source string
+		pass         bool
+	}{
+		{"a file of 60 seconds with sound", "anoisesrc=d=60:a=0.3", true},
+		{"the stub: a silent file", "anullsrc=d=60", false},
+		{"the stub: a file of 2 seconds", "anoisesrc=d=2:a=0.3", false},
+	} {
+		file := filepath.Join(dir, "audio.flac")
+		if code, out := run(t, root, nil, "ffmpeg", "-y", "-f", "lavfi", "-i", c.source, file); code != 0 {
+			t.Fatalf("ffmpeg: %s", tail(out, 5))
+		}
+		if ok, out := audioCheck(t, file); ok != c.pass {
+			t.Errorf("%s: pass %v, want %v\n%s", c.name, ok, c.pass, out)
+		}
+	}
+	if t.Failed() {
+		return
+	}
+	if os.Getenv("HORUS_MUSIC_REAL") != "1" {
+		t.Skip("the real part needs the GPU machine with ComfyUI and the model files of music-fast and music-clear-voice, and HORUS_MUSIC_REAL=1")
+	}
+	horus := buildHorus(t)
+	for _, workflow := range []string{"music-fast", "music-clear-voice"} {
+		code, out := run(t, root, nil, horus, "generate-music", "-workflow", workflow, "-style-file", "tests/music/song/style.txt",
+			"-theme-file", "tests/music/song/theme.txt", "-lyrics-file", "tests/music/song/lyrics.txt",
+			"-duration-seconds", "60", "-bpm", "96", "-key", "G major", "-seed", "7")
+		line := out[strings.LastIndex(strings.TrimSpace(out), "\n")+1:]
+		var env struct {
+			OK     bool
+			Result struct {
+				Path    string
+				Seconds float64
+			}
+		}
+		if err := json.Unmarshal([]byte(line), &env); err != nil || code != 0 || !env.OK {
+			t.Errorf("horus generate-music with %s: exit code %d\n%s", workflow, code, tail(out, 15))
+			continue
+		}
+		ok, report := audioCheck(t, env.Result.Path)
+		t.Logf("%s took %.0f s:\n%s", workflow, env.Result.Seconds, report)
+		if !ok {
+			t.Errorf("the song of %s fails the audio check", workflow)
+		}
+	}
 }
 
-// TestShortFileIsAnError is the row short-file-is-an-error.
+// TestShortFileIsAnError is the row short-file-is-an-error: a fake ComfyUI
+// gives a file of 2 seconds for a request of 60. The stub is a tool that
+// returns the short file with ok true.
 func TestShortFileIsAnError(t *testing.T) {
-	t.Fatal("not built: the check of the length of the result")
+	const name = "TestShortMusicIsAnError"
+	mustPass(t, mainPkg, name)
+	mustPass(t, "./internal/generate", "TestCheckLengthLimit")
+	mustFail(t, "a tool that returns the short file with ok true", musicFile,
+		"return checkLength(length, p.DurationSeconds, jobID)", "return nil", mainPkg, name)
 }
 
-// TestTextAsWritten is the row text-as-written.
+// TestTextAsWritten is the row text-as-written: the checks of
+// tests/mcp_contract.py on the inputs that the fake ComfyUI gets, and on the
+// committed graphs. The stubs are a tool that adds a word and a tool that
+// drops the theme.
 func TestTextAsWritten(t *testing.T) {
-	t.Fatal("not built: the tool generate_music and its check in tests/mcp_contract.py")
+	const sent = ": horus sends the style, the theme and the lyrics as written, byte for byte, and adds only the fixed labels of the model (0 other characters)"
+	const graph = ": the graph holds no style, no theme and no lyrics, and each label is a label of the model"
+	contractPasses(t, "music-fast"+sent, "music-clear-voice"+sent, "music-fast"+graph, "music-clear-voice"+graph,
+		"music-fast: manifest has no theme and no caption style file", "music-clear-voice: manifest has no theme and no caption style file")
+	const name = "TestMusicTextAsWritten"
+	mustPass(t, mainPkg, name)
+	mustFail(t, "a tool that adds a word", musicFile, "return b.String()\n}", "return b.String() + \" epic\"\n}", mainPkg, name)
+	mustFail(t, "a tool that drops the theme", musicFile, `"theme": p.Theme}`, `"theme": ""}`, mainPkg, name)
 }
 
-// TestRefusalStopsBeforeWork is the row refusal-stops-before-work.
+// TestRefusalStopsBeforeWork is the row refusal-stops-before-work, on the
+// direct path: each row of "What generate_music refuses" against a fake
+// ComfyUI that counts each request, and against the output folder. The part
+// of the row for the stack (no new row in the table of jobs) comes with the
+// job queue of music, as the row music-in-the-stack.
 func TestRefusalStopsBeforeWork(t *testing.T) {
-	t.Fatal("not built: the check of the arguments of generate_music")
+	const name = "TestMusicRefusalsDoNoWork"
+	contractPasses(t, "generate_music refuses each value over a limit -> INVALID_ARGUMENT with the field, the value and the limit",
+		"the refused calls did no work: ComfyUI got 0 requests, and the output folder has no new file")
+	mustPass(t, mainPkg, name)
+	mustPass(t, "./internal/generate", "TestPlanMusicLimits")
+	mustFail(t, "a tool that cuts 480 seconds to 300 and runs", musicFile,
+		"	if !ok || secs < out.MinSeconds", "	secs = min(secs, out.MaxSeconds)\n	if !ok || secs < out.MinSeconds", mainPkg, name)
+	mustFail(t, "a tool that checks after the run", musicFile,
+		"(*MusicResult, error) {\n	t0 := time.Now()\n	w, p, err := checkMusic(r)",
+		"(*MusicResult, error) {\n	t0 := time.Now()\n	if w, p, err := checkMusic(MusicRequest{Workflow: r.Workflow, Style: \"x\"}); err == nil {\n"+
+			"		_, _ = s.runMusic(ctx, w, p, o, t0)\n	}\n	w, p, err := checkMusic(r)", mainPkg, name)
+	mustFail(t, "a tool that ignores an unknown argument", "internal/mcpserver/args.go",
+		"if len(unknown) > 0 {", "if false {", mainPkg, name)
 }
 
 // TestMusicInTheStack is the row music-in-the-stack.
@@ -141,9 +291,19 @@ func TestMusicInTheStack(t *testing.T) {
 	t.Fatal("not built: generate_music in the job queue and the worker")
 }
 
-// TestDescribeSaysHowToWrite is the row describe-says-how-to-write.
+// TestDescribeSaysHowToWrite is the row describe-says-how-to-write: the check
+// of tests/mcp_contract.py on the manifest of each music workflow. The stubs
+// are a manifest with no rules and a manifest with no limits.
 func TestDescribeSaysHowToWrite(t *testing.T) {
-	t.Fatal("not built: the manifest of a music workflow")
+	const how = " gives the rules and the examples of the style, the theme and the lyrics, the languages, each limit, the measured time and a whole call with its audio"
+	contractPasses(t, "describe_workflow of music-fast"+how, "describe_workflow of music-clear-voice"+how)
+	const pkg, name = "./internal/catalog", "TestKindMusicSaysHowToWrite"
+	mustPass(t, pkg, name)
+	for _, workflow := range []string{"music-fast", "music-clear-voice"} {
+		manifest := "workflows/" + workflow + "/manifest.json"
+		mustFail(t, "a manifest with no rules", manifest, `"rules": [`, `"examples": [`, pkg, name)
+		mustFail(t, "a manifest with no limits", manifest, `"max_seconds": 300,`, "", pkg, name)
+	}
 }
 
 // TestEachToolRefusesInTheEnvelope is the row each-tool-refuses-in-the-envelope:

@@ -99,6 +99,7 @@ func TestToolsMatchPython(t *testing.T) {
 	addNoOutPath(t, &g)
 	addWordTimes(t, g.Tools)
 	addImageEdit(t, &g)
+	addMusic(t, &g)
 	cs := connect(t, New(&fakeImages{}, nil, nil), nil)
 
 	init := cs.InitializeResult()
@@ -119,8 +120,8 @@ func TestToolsMatchPython(t *testing.T) {
 	for _, tl := range list.Tools {
 		got[tl.Name] = asJSON(t, tl)
 	}
-	if len(got) != len(g.Tools) || len(got) != 7 {
-		t.Fatalf("Go has %d tools, the golden file %d, want 7", len(got), len(g.Tools))
+	if len(got) != len(g.Tools) || len(got) != 8 {
+		t.Fatalf("Go has %d tools, the golden file %d, want 8", len(got), len(g.Tools))
 	}
 	for _, py := range g.Tools {
 		name, _ := py["name"].(string)
@@ -201,6 +202,80 @@ func addImageEdit(t *testing.T, g *golden) {
 				"description": "Image-edit workflow only: min_chars, max_chars, how_to_write, rules, and examples (instruction, image: the path of the input image, result: the path of the result, megapixels, seed)."}
 		}
 		py["description"] = desc
+	}
+	if seen != 2 {
+		t.Fatalf("the golden file has %d of the 2 tools that show a kind", seen)
+	}
+}
+
+// addMusic puts the kind music into the golden tool list (ADR 0066): the
+// fourth value of kind, the texts of list_workflows and describe_workflow that
+// name it, the fields of describe_workflow, and the instructions of the
+// server. The tool generate_music itself is in the golden file, as the Go
+// server first gave it.
+func addMusic(t *testing.T, g *golden) {
+	t.Helper()
+	swap := func(s *string, old, new string) {
+		t.Helper()
+		if !strings.Contains(*s, old) {
+			t.Fatalf("no %q in %.80q", old, *s)
+		}
+		*s = strings.Replace(*s, old, new, 1)
+	}
+	swap(&g.Instructions, "horus makes images and speech, and edits images,", "horus makes images, speech and music, and edits images,")
+	swap(&g.Instructions, "a kind: image, speech or image-edit.", "a kind: image, speech, image-edit or music.")
+	swap(&g.Instructions, "horus sends your instruction as written and adds no words.\n", "horus sends your instruction as written and adds no words.\n"+
+		"   A music workflow: read the rules and the examples of style, theme and lyrics, and each limit. horus sends your texts as written and adds no style.\n")
+	swap(&g.Instructions, "Every result has ok, result and error.", "6. For music, call generate_music with the style (the sound), the theme (the mood and the story) and the lyrics. It waits until the\n"+
+		"   FLAC file is on disk (typical_seconds of the workflow) and returns its absolute path. A song that ends too early is an error: call\n"+
+		"   again. You cannot listen to the file, so give the user the path, and let the user judge the song.\nEvery result has ok, result and error.")
+	seen := 0
+	for _, py := range g.Tools {
+		desc := py["description"].(string)
+		switch py["name"] {
+		case "install_workflow":
+			swap(&desc, "so that generate_image or generate_speech can use it.", "so that the tool of its kind can use it.")
+			py["description"] = desc
+		case "uninstall_workflow":
+			swap(&desc, "of one workflow (image or speech) to free", "of one workflow to free")
+			py["description"] = desc
+		}
+		model := map[any]string{"list_workflows": "WorkflowSummary", "describe_workflow": "DescribeResult"}[py["name"]]
+		if model == "" {
+			continue
+		}
+		seen++
+		props := py["outputSchema"].(map[string]any)["$defs"].(map[string]any)[model].(map[string]any)["properties"].(map[string]any)
+		kind, out := props["kind"].(map[string]any), props["output"].(map[string]any)
+		kind["enum"] = []any{"image", "speech", "image-edit", "music"}
+		kind["description"] = kind["description"].(string) + " music: use generate_music."
+		outDesc := out["description"].(string)
+		if model == "WorkflowSummary" {
+			swap(&desc, "(image, speech or image-edit), a summary", "(image, speech, image-edit or music), a summary")
+			swap(&desc, "speech with generate_speech, and edit an image with edit_image. ", "speech with generate_speech, edit an image with edit_image, and make music with generate_music. ")
+			swap(&outDesc, "Speech workflow: null.", "Music workflow: format, default_seconds, max_seconds. Speech workflow: null.")
+		} else {
+			swap(&desc, "Its kind is image, speech or image-edit.", "Its kind is image, speech, image-edit or music.")
+			swap(&desc, "Each kind shows the license", "A music workflow shows how to write the style, the theme and the lyrics (rules and examples), the languages, "+
+				"the keys, the tempo and the seconds that it takes, and whole calls with their audio. Each kind shows the license")
+			swap(&desc, "and instruction.rules before the first edit_image.", "instruction.rules before the first edit_image, and style.rules, theme.rules and lyrics.rules before the first generate_music.")
+			swap(&outDesc, "Speech workflow: null.", "Music workflow: format, min_seconds, max_seconds, default_seconds. Speech workflow: null.")
+			for _, x := range []field{
+				f("style", tDict).d("Music workflow only: min_chars, max_chars, how_to_write, rules and examples of the argument style."),
+				f("theme", tDict).d("Music workflow only: max_chars, how_to_write, rules and examples of the argument theme."),
+				f("lyrics", tDict).d("Music workflow only: max_chars, how_to_write, rules and examples of the argument lyrics."),
+				f("languages", tList(tString)).d("Music workflow only: the values of the argument language. Empty: the workflow takes no language."),
+				f("default_language", tString).null().d("Music workflow only: the language of a call that gives none."),
+				f("language_note", tString).null().d("Music workflow only: what is known of the languages of the model."),
+				f("bpm", tDict).d("Music workflow only: min, max and default of the argument bpm. A default of null: the model chooses the tempo."),
+				f("keys", tList(tString)).d("Music workflow only: the values of the argument key."),
+				f("default_key", tString).null().d("Music workflow only: the key of a call that gives none. Null: the model chooses the key."),
+				f("examples", tList(tDict)).d("Music workflow only: whole calls. Each one has the arguments, and audio: the path of the audio file that it gave."),
+			} {
+				props[x.name] = asJSON(t, x.schema())
+			}
+		}
+		py["description"], out["description"] = desc, outDesc
 	}
 	if seen != 2 {
 		t.Fatalf("the golden file has %d of the 2 tools that show a kind", seen)
@@ -377,7 +452,7 @@ func TestErrorEnvelope(t *testing.T) {
 	if env["ok"] != false || env["result"] != nil || e["code"] != "WORKFLOW_NOT_FOUND" {
 		t.Fatalf("envelope %v", env)
 	}
-	if known, _ := e["details"].(map[string]any)["known"].([]any); len(known) != 3 || known[0] != "image-edit" || known[1] != "it-illustration" || known[2] != "vi-speech" {
+	if known, _ := e["details"].(map[string]any)["known"].([]any); len(known) != 5 || known[0] != "image-edit" || known[1] != "it-illustration" || known[2] != "music-clear-voice" || known[3] != "music-fast" || known[4] != "vi-speech" {
 		t.Fatalf("known = %v", e["details"])
 	}
 	text := res.Content[0].(*mcp.TextContent).Text
@@ -403,7 +478,7 @@ func TestArgumentErrors(t *testing.T) {
 		message string
 	}{
 		{map[string]any{}, "workflow", "workflow is required"},
-		{map[string]any{"workflow": 5}, "workflow", "workflow must be a string"},
+		{map[string]any{"workflow": 5}, "workflow", "workflow must be a string, not 5"},
 		{map[string]any{"workflow": "it-illustration", "extra": 1}, "extra", "extra is not an argument of this tool"},
 	} {
 		res := callTool(t, cs, "describe_workflow", c.args)

@@ -22,8 +22,8 @@ func TestEachToolRefusesInTheEnvelope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Tools) < 7 {
-		t.Fatalf("the server has %d tools, want 7 or more", len(list.Tools))
+	if len(list.Tools) < 8 {
+		t.Fatalf("the server has %d tools, want 8 or more", len(list.Tools))
 	}
 	refused := func(tool, what string, args map[string]any, field string) {
 		t.Helper()

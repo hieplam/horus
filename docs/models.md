@@ -78,6 +78,39 @@ Total size: 1,094,848,490 bytes, about 1.1 GB. The three sets work only
 together: the codec turns the output of the speech model into audio, and the
 speech recognition model reads the transcript of each file.
 
+## ACE-Step 1.5 Turbo (all in one)
+
+- Family: ACE-Step 1.5, a model that makes music
+- Source: `Comfy-Org/ACE-Step-1.5` on Hugging Face
+- Revision: `371bb1680f8c88d8c1083f6ffb6330d3d55bff76`
+- License: Apache-2.0. The repository is not gated.
+- Used by: [`workflows/music-fast`](../workflows/music-fast/README.md)
+
+| Role | File | Folder | Bytes | SHA-256 |
+|---|---|---|---:|---|
+| Checkpoint: the diffusion model, the text encoders and the audio VAE | `ace_step_1.5_turbo_aio.safetensors` | `checkpoints` | 10,025,478,736 | `67b0f43aa5c51c840bd0228e6a935d8ff416ec87e5df2fc0637da17a561252bc` |
+
+Total size: about 10 GB. Install it with `horus setup music-fast -yes`. The
+checkpoint has all its parts: do not load another text encoder or VAE. The
+model is distilled: 8 steps and CFG 1.
+
+## MiniMax Music 3 (int8 set)
+
+- Family: MiniMax Music 3, a model that makes songs
+- Source: `Comfy-Org/MiniMax-Music-3` on Hugging Face
+- Revision: `9e364ccd290a401561091fb441ed19cd7de92550`
+- License: Apache-2.0. The repository is not gated.
+- Used by: [`workflows/music-clear-voice`](../workflows/music-clear-voice/README.md)
+
+| Role | File | Folder | Bytes | SHA-256 |
+|---|---|---|---:|---|
+| Diffusion model (int8) | `minimax_music3_dit_int8_convrot.safetensors` | `diffusion_models` | 2,502,161,682 | `d6b959633e69899f99f3a92d6741c0fe79f26958a30811e50e372ef978b24d5f` |
+| Text encoder, which also writes the plan of the song (int8) | `minimax_music3_text_encoder_pruned_int8_convrot.safetensors` | `text_encoders` | 9,196,611,886 | `010b7416d2336a08c711bc22ee65849c9623069ddb7d89bec011a75699e52014` |
+| Audio VAE | `minimax_music3_dav.safetensors` | `vae` | 216,696,128 | `2a32155b769be01445fcc2a8663b910fc9e1751e18dc1c3ec528064512d9ef0c` |
+
+Total size: about 12 GB. Install it with
+`horus setup music-clear-voice -yes`. Use the three files together.
+
 ## Pairing rules
 
 A pairing rule says which files work together. Models from different families

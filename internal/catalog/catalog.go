@@ -7,12 +7,15 @@
 //	                  sizes, how to write the subject and which graph inputs
 //	                  horus sets (graph.inputs). A speech manifest has the
 //	                  limits of the text, the voices, the details of each voice, the tags and the formats.
-//	workflow.json     the ComfyUI graph in UI format (an image workflow only).
+//	                  A music manifest has how to write the style, the theme and the lyrics (music.go).
+//	workflow.json     the ComfyUI graph in UI format (not for a speech workflow).
 //	models.json       the model files, with size and SHA-256.
 //
 // A workflow is style-neutral. horus sends the caller's subject to the model
 // as written. The look, the palette and the design system belong to the
 // caller, so a manifest with "theme" or "caption" (a house style) is refused.
+// In a music manifest, "theme" is an object that says how the caller writes
+// the theme. It has no default text.
 //
 // A folder without manifest.json (or with a name that starts with "_") is not
 // offered by the MCP server.
@@ -41,16 +44,19 @@ const (
 	KindImage     = "image"
 	KindSpeech    = "speech"
 	KindImageEdit = "image-edit"
+	KindMusic     = "music"
 )
 
 // ToolOf gives the tool that makes the output of a workflow of the kind
-// (ADR 0023, ADR 0060).
+// (ADR 0023, ADR 0060, ADR 0066).
 func ToolOf(kind string) string {
 	switch kind {
 	case KindSpeech:
 		return "generate_speech"
 	case KindImageEdit:
 		return "edit_image"
+	case KindMusic:
+		return "generate_music"
 	}
 	return "generate_image"
 }
@@ -79,9 +85,9 @@ type Workflow struct {
 	Manifest *Object
 }
 
-// Kind is what the workflow makes: KindImage, KindSpeech or KindImageEdit. A
-// manifest without the field "kind" is of the kind image. All checks the
-// value, so a workflow that All returns has one of the three kinds.
+// Kind is what the workflow makes: KindImage, KindSpeech, KindImageEdit or
+// KindMusic. A manifest without the field "kind" is of the kind image. All
+// checks the value, so a workflow that All returns has one of the four kinds.
 func (w *Workflow) Kind() string { return kindOf(w.Manifest) }
 
 func kindOf(m *Object) string {
@@ -170,8 +176,8 @@ func checkManifest(name string, m *Object) error {
 	if m.Has("kind") {
 		var raw any
 		_ = m.Decode("kind", &raw)
-		if k, ok := raw.(string); !ok || (k != KindImage && k != KindSpeech && k != KindImageEdit) {
-			return fmt.Errorf("manifest.json of %s has kind %s: allowed are 'image', 'speech' and 'image-edit'", name, pyRepr(raw))
+		if k, ok := raw.(string); !ok || !slices.Contains([]string{KindImage, KindSpeech, KindImageEdit, KindMusic}, k) {
+			return fmt.Errorf("manifest.json of %s has kind %s: allowed are 'image', 'speech', 'image-edit' and 'music'", name, pyRepr(raw))
 		}
 		kind = kindOf(m)
 	}
@@ -181,6 +187,8 @@ func checkManifest(name string, m *Object) error {
 		required = speechKeys
 	case KindImageEdit:
 		required, inputNames = editKeys, editInputs
+	case KindMusic:
+		required, inputNames = musicKeys, musicInputs
 	}
 	var missing []string
 	for _, k := range required {
@@ -193,7 +201,7 @@ func checkManifest(name string, m *Object) error {
 	}
 	var styled []string
 	for _, k := range []string{"theme", "caption"} {
-		if m.Has(k) {
+		if m.Has(k) && (k != "theme" || kind != KindMusic) { // the theme of a music manifest: readMusic
 			styled = append(styled, k)
 		}
 	}
@@ -226,6 +234,11 @@ func checkManifest(name string, m *Object) error {
 	}
 	if len(absent) > 0 {
 		return fmt.Errorf("manifest.json of %s: graph.inputs lacks %s", name, strings.Join(absent, ", "))
+	}
+	if kind == KindMusic {
+		if _, err := readMusic(m); err != nil {
+			return fmt.Errorf("manifest.json of %s: %w", name, err)
+		}
 	}
 	return nil
 }
@@ -403,6 +416,18 @@ func SummaryOf(w *Workflow) (Summary, error) {
 			TypicalSeconds: typicalSeconds(m),
 		}, nil
 	}
+	if w.Kind() == KindMusic { // readMusic checked the keys of output
+		return Summary{
+			Name:           w.Name,
+			Kind:           KindMusic,
+			Title:          m.Raw("title"),
+			Summary:        m.Raw("summary"),
+			GoodFor:        orEmptyList(m.Raw("good_for")),
+			NotGoodFor:     orEmptyList(m.Raw("not_good_for")),
+			Output:         MusicOutput{out.Raw("format"), out.Raw("default_seconds"), out.Raw("max_seconds")},
+			TypicalSeconds: typicalSeconds(m),
+		}, nil
+	}
 	for _, k := range []string{"format", "default_width", "default_height"} {
 		if !out.Has(k) {
 			return Summary{}, fmt.Errorf("manifest.json of %s: output lacks %s", w.Name, k)
@@ -480,7 +505,9 @@ type Detail struct {
 	Instruction *Object
 	// Speech is set for a workflow of the kind speech: the limits of the text,
 	// the voices, the default voice, the tags and the formats.
-	Speech  *SpeechView
+	Speech *SpeechView
+	// Music is set for a workflow of the kind music.
+	Music   *MusicView
 	Timing  json.RawMessage `json:"timing"`
 	License License         `json:"license"`
 }
@@ -527,6 +554,11 @@ func (d Detail) MarshalJSON() ([]byte, error) {
 	if d.Instruction != nil {
 		rows = []kv{{"output", d.Output}, {"subject", nil}, {"instruction", d.Instruction}}
 	}
+	if mu := d.Music; mu != nil {
+		rows = []kv{{"output", d.Output}, {"subject", nil}, {"style", mu.Style}, {"theme", mu.Theme}, {"lyrics", mu.Lyrics},
+			{"languages", mu.Languages}, {"default_language", mu.DefaultLanguage}, {"language_note", mu.LanguageNote},
+			{"bpm", mu.BPM}, {"keys", mu.Keys}, {"default_key", mu.DefaultKey}, {"examples", mu.Examples}}
+	}
 	rows = append(rows, kv{"timing", d.Timing}, kv{"license", d.License})
 	for _, r := range rows {
 		if err := o.Set(r.k, r.v); err != nil {
@@ -558,6 +590,17 @@ func DetailOf(w *Workflow) (Detail, error) {
 		}}, nil
 	}
 	sum.Output = orNull(m.Raw("output"))
+	if w.Kind() == KindMusic {
+		view, err := musicView(w)
+		if err != nil {
+			return Detail{}, err
+		}
+		lic, err := w.License()
+		if err != nil {
+			return Detail{}, err
+		}
+		return Detail{Summary: sum, Music: view, Timing: orNull(m.Raw("timing")), License: lic}, nil
+	}
 	key, files := "subject", []string{"image"}
 	if w.Kind() == KindImageEdit {
 		key, files = "instruction", []string{"image", "result"}
@@ -566,35 +609,9 @@ func DetailOf(w *Workflow) (Detail, error) {
 	if err != nil || subject == nil {
 		return Detail{}, fmt.Errorf("manifest.json of %s: %s is not an object", w.Name, key)
 	}
-	var rawExamples []json.RawMessage
-	if subject.Has("examples") {
-		if err := subject.Decode("examples", &rawExamples); err != nil {
-			return Detail{}, fmt.Errorf("manifest.json of %s: %s.examples: %w", w.Name, key, err)
-		}
-	}
-	examples := []*Object{}
-	for _, raw := range rawExamples {
-		var ex Object
-		if err := json.Unmarshal(raw, &ex); err != nil {
-			return Detail{}, fmt.Errorf("manifest.json of %s: %s.examples: %w", w.Name, key, err)
-		}
-		// Each file of an example becomes its absolute path, or null when
-		// the file is not there.
-		for _, field := range files {
-			var image *string
-			var rel any
-			_ = ex.Decode(field, &rel)
-			if s, ok := rel.(string); ok && s != "" {
-				p := filepath.Join(w.Dir, s)
-				if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() {
-					image = &p
-				}
-			}
-			if err := ex.Set(field, image); err != nil {
-				return Detail{}, err
-			}
-		}
-		examples = append(examples, &ex)
+	examples, err := w.examples(subject, key+".examples", files...)
+	if err != nil {
+		return Detail{}, err
 	}
 	subj := subject.Copy()
 	if err := subj.Set("examples", examples); err != nil {
@@ -608,6 +625,42 @@ func DetailOf(w *Workflow) (Detail, error) {
 		return Detail{Summary: sum, Instruction: subj, Timing: orNull(m.Raw("timing")), License: lic}, nil
 	}
 	return Detail{Summary: sum, Subject: subj, Timing: orNull(m.Raw("timing")), License: lic}, nil
+}
+
+// examples gives the list "examples" of from, a part of the manifest that the
+// text at names. Each file of an example becomes its absolute path, or null
+// when the file is not there.
+func (w *Workflow) examples(from *Object, at string, files ...string) ([]*Object, error) {
+	out := []*Object{}
+	if !from.Has("examples") {
+		return out, nil
+	}
+	var list []json.RawMessage
+	if err := from.Decode("examples", &list); err != nil {
+		return nil, fmt.Errorf("manifest.json of %s: %s: %w", w.Name, at, err)
+	}
+	for _, raw := range list {
+		var ex Object
+		if err := json.Unmarshal(raw, &ex); err != nil {
+			return nil, fmt.Errorf("manifest.json of %s: %s: %w", w.Name, at, err)
+		}
+		for _, field := range files {
+			var path *string
+			var rel any
+			_ = ex.Decode(field, &rel)
+			if s, ok := rel.(string); ok && s != "" {
+				p := filepath.Join(w.Dir, s)
+				if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() {
+					path = &p
+				}
+			}
+			if err := ex.Set(field, path); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, &ex)
+	}
+	return out, nil
 }
 
 // pyRepr writes a value as Python's repr does, for the messages about a manifest:
@@ -649,4 +702,17 @@ func pyRepr(v any) string {
 	}
 	b.WriteByte(quote)
 	return b.String()
+}
+
+// NamesOf gives the names of the workflows of the kind. A catalog that does
+// not load has none.
+func NamesOf(kind string) []string {
+	names := []string{}
+	all, _ := All()
+	for _, w := range all {
+		if w.Kind() == kind {
+			names = append(names, w.Name)
+		}
+	}
+	return names
 }

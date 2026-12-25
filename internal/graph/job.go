@@ -15,16 +15,16 @@ func Round1(x float64) float64 {
 type Job struct {
 	// Done is true when the job finished with success.
 	Done bool
-	// Images are the output images of a finished job, in the order of the
-	// output nodes. Empty while the job runs.
-	Images []Image
+	// Files are the output files of a finished job (images or audio), in the
+	// order of the output nodes. Empty while the job runs.
+	Files []File
 	// BackendSeconds is the time from the start to the end of the job on
 	// the server, rounded to 0.1 s. nil when the server did not report it.
 	BackendSeconds *float64
 }
 
-// Image is one output image of a job, as the server names it.
-type Image struct {
+// File is one output file of a job, as the server names it.
+type File struct {
 	Filename  string
 	Subfolder string
 	Type      string

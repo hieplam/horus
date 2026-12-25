@@ -269,7 +269,7 @@ func checkRequest(r Request) (*catalog.Workflow, Plan, error) {
 	}
 	if k := w.Kind(); k != catalog.KindSpeech {
 		e := invalid(fmt.Sprintf("workflow %s is of the kind %s: generate_speech makes speech only", quote(w.Name), quote(k)),
-			map[string]any{"field": "workflow", "kind": k})
+			map[string]any{"field": "workflow", "got": w.Name, "kind": k, "allowed": catalog.NamesOf(catalog.KindSpeech)})
 		e.NextStep = fmt.Sprintf("Call %s with workflow=%s, or choose a workflow of the kind speech from list_workflows.", catalog.ToolOf(k), quote(w.Name))
 		return nil, Plan{}, e
 	}

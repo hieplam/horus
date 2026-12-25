@@ -42,7 +42,7 @@ func MCP(ctx context.Context, args []string, errOut io.Writer, ready Readiness, 
 	fs := newFlags("horus mcp", errOut)
 	fs.Usage = func() {
 		fmt.Fprintln(fs.Output(), "Usage: horus mcp")
-		fmt.Fprintln(fs.Output(), "Serves list_workflows, describe_workflow, install_workflow, uninstall_workflow, generate_image and generate_speech over stdio.")
+		fmt.Fprintln(fs.Output(), "Serves list_workflows, describe_workflow, install_workflow, uninstall_workflow, generate_image, generate_speech, edit_image and generate_music over stdio.")
 		fmt.Fprintln(fs.Output(), "With HORUS_DATABASE_URL (in the stack), the session starts also when a check of horus ready fails: the report goes to standard error.")
 	}
 	if code, done := parse(fs, args); done {

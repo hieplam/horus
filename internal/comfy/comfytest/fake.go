@@ -35,6 +35,8 @@ const (
 	Absent  = "absent"  // is neither in /history nor in /queue
 	NoImage = "noimage" // done, without an image
 	Reject  = "reject"  // /prompt answers HTTP 400 with node_errors for a model file
+	Short   = "short"   // done, with an audio file of 2 seconds (a music model that ends early)
+	NotFLAC = "notflac" // done, with an audio file that is no FLAC file
 )
 
 // MPSOutOfMemoryText is the error text of PyTorch when a Mac runs out of memory on MPS.
@@ -47,6 +49,8 @@ type Job struct {
 	Polls int
 	// ClientID is the client_id of the POST /prompt of the job.
 	ClientID string
+	// Frees is the count of POST /free before the POST /prompt of the job.
+	Frees int
 }
 
 // Fake is the state of the fake server.
@@ -66,6 +70,14 @@ type Fake struct {
 	sockets    map[string]*websocket.Conn // the open WebSockets, by client id
 	noSockets  bool                       // GET /ws answers 404
 	uploads    map[string][]byte          // the input images of POST /upload/image, by the name of a LoadImage node
+	requests   int                        // each HTTP request of any route
+}
+
+// Requests is the count of the HTTP requests of any route.
+func (f *Fake) Requests() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.requests
 }
 
 // Upload gives the bytes of the input image that the server got under the
@@ -309,6 +321,7 @@ func send(w http.ResponseWriter, code int, v any) {
 func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Path
 	f.mu.Lock()
+	f.requests++
 	down := f.down
 	if down && r.Method == http.MethodPost && p == "/prompt" {
 		f.refused++
@@ -355,6 +368,9 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 				pending = append([][]any{{1, "other-job"}}, pending...)
 			}
 			send(w, 200, map[string]any{"queue_running": running, "queue_pending": pending})
+		case p == "/view" && strings.HasSuffix(r.URL.Query().Get("filename"), ".flac"):
+			w.Header().Set("Content-Type", "audio/flac")
+			_, _ = w.Write(f.audio(strings.TrimSuffix(r.URL.Query().Get("filename"), ".flac")))
 		case p == "/view":
 			w.Header().Set("Content-Type", "image/png")
 			_, _ = w.Write(tinyPNG())
@@ -400,7 +416,7 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		id := fmt.Sprintf("job-%d", len(f.order)+1)
 		g, _ := body["prompt"].(map[string]any)
 		client, _ := body["client_id"].(string)
-		f.jobs[id] = &Job{Mode: f.mode, Graph: g, ClientID: client}
+		f.jobs[id] = &Job{Mode: f.mode, Graph: g, ClientID: client, Frees: f.frees}
 		f.order = append(f.order, id)
 		send(w, 200, map[string]any{"prompt_id": id, "number": len(f.order), "node_errors": map[string]any{}})
 	case "/interrupt":
@@ -421,6 +437,48 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 	default:
 		send(w, 404, map[string]any{"error": "not found"})
 	}
+}
+
+// Node gives the inputs of the node of the class in the graph of the job, or
+// nil. A test calls it for a class that the graph has one time.
+func (j *Job) Node(class string) map[string]any {
+	for _, v := range j.Graph {
+		if n, _ := v.(map[string]any); n["class_type"] == class {
+			in, _ := n["inputs"].(map[string]any)
+			return in
+		}
+	}
+	return nil
+}
+
+// audio gives the audio file of the job: a FLAC file with the length that the
+// graph asks for, and with no sound.
+func (f *Fake) audio(id string) []byte {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	job, ok := f.jobs[id]
+	switch {
+	case !ok || job.Mode == NotFLAC:
+		return []byte("not audio")
+	case job.Mode == Short:
+		return FLAC(2)
+	}
+	for class, input := range map[string]string{"EmptyAceStep1.5LatentAudio": "seconds", "MiniMaxMusic3TextEncode": "max_duration"} {
+		if secs, ok := job.Node(class)[input].(float64); ok {
+			return FLAC(secs)
+		}
+	}
+	return []byte("the graph has no length")
+}
+
+// FLAC gives a FLAC file whose header says the length seconds: 48,000 samples
+// of 2 channels and 16 bits for each second. It has no frames.
+func FLAC(seconds float64) []byte {
+	const rate = 48000
+	b := append([]byte("fLaC"), 0x80, 0, 0, 34) // the last block: STREAMINFO of 34 bytes
+	b = append(b, 0x12, 0, 0x12, 0, 0, 0, 0, 0, 0, 0)
+	b = binary.BigEndian.AppendUint64(b, rate<<44|1<<41|15<<36|uint64(seconds*rate))
+	return append(b, make([]byte, 16)...)
 }
 
 func (f *Fake) history(w http.ResponseWriter, id string) {
@@ -450,6 +508,9 @@ func (f *Fake) history(w http.ResponseWriter, id string) {
 			"outputs": map[string]any{}}})
 	default:
 		outputs := map[string]any{"9": map[string]any{"images": []any{map[string]any{"filename": id + ".png", "subfolder": "", "type": "output"}}}}
+		if job.Node("SaveAudioAdvanced") != nil {
+			outputs = map[string]any{"9": map[string]any{"audio": []any{map[string]any{"filename": id + ".flac", "subfolder": "", "type": "output"}}}}
+		}
 		if job.Mode == NoImage {
 			outputs = map[string]any{}
 		}

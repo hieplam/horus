@@ -20,6 +20,7 @@ prompt styles:
 |---|---|
 | FLUX and other models with a large language-model text encoder | Full sentences that describe the scene, the style, and the colors |
 | SDXL-based anime-style families | Comma-separated tag lists, with quality tags |
+| Music models (`ace-step`, `minimax-music`) | Three texts: the style, the theme and the lyrics with section tags |
 
 A prompt written for one family gives poor results in another. Save it under
 the family that you tested it with.
@@ -60,6 +61,7 @@ strokes, paper texture visible.
 | `seed` | Seed value. The same seed with the same settings gives the same image. |
 | `size` | Width and height in pixels, as `WIDTHxHEIGHT`. |
 | `steps` | Number of sampler steps. |
+| `duration_seconds`, `bpm`, `key` | A song only: the arguments of `generate_music`. |
 
 ## Apply a saved prompt
 

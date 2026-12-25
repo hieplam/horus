@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.3.0](https://github.com/hieplam/horus/compare/v0.2.2...v0.3.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* **mcp:** refuse an argument that a tool does not have, in the envelope ([#380](https://github.com/hieplam/horus/issues/380))
+
+### Features
+
+* **music:** add generate_music with two music workflows ([#382](https://github.com/hieplam/horus/issues/382)) ([443e3e6](https://github.com/hieplam/horus/commit/443e3e6775aea4ea5296c5af0f728a7908cc351d))
+* **workflows:** it-illustration draws with euler and 6 steps ([#376](https://github.com/hieplam/horus/issues/376)) ([9c06e79](https://github.com/hieplam/horus/commit/9c06e79460173acb17176d332c8e3ed8a5ac28b3))
+
+
+### Bug Fixes
+
+* **comfy:** a ComfyUI that answers with an HTTP error is BACKEND_UNAVAILABLE ([#370](https://github.com/hieplam/horus/issues/370)) ([#371](https://github.com/hieplam/horus/issues/371)) ([11ada9a](https://github.com/hieplam/horus/commit/11ada9a801934c85885f26cfcffff83bfa783ec0))
+* **mcp:** refuse an argument that a tool does not have, in the envelope ([#380](https://github.com/hieplam/horus/issues/380)) ([2eb784f](https://github.com/hieplam/horus/commit/2eb784fc1ceb2ecdf177fe37bf7301cd8bbb2bb9))
+
 ## [0.2.2](https://github.com/hieplam/horus/compare/v0.2.1...v0.2.2) (2026-12-23)
 
 

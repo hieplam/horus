@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/hieplam/horus/compare/v0.3.0...v0.3.1) (2026-12-25)
+
+
+### Features
+
+* **music:** run generate_music through the job queue in the stack ([#383](https://github.com/hieplam/horus/issues/383)) ([14f2260](https://github.com/hieplam/horus/commit/14f2260e15a72d712407b5132aef56ef8eda2166))
+
 ## [0.3.0](https://github.com/hieplam/horus/compare/v0.2.2...v0.3.0) (2026-12-25)
 
 

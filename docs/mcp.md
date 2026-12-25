@@ -612,6 +612,31 @@ A caller decides from three fields:
 - `action_by`: `retry` (send the same call again), `caller` (change the arguments), `human` (the user must act first).
 - `next_step`: one sentence that names the next action.
 
+### A call that horus refuses
+
+A tool checks each argument before any work: before a request to ComfyUI or to
+the speech worker, before a row in the table of jobs, and before a new file
+([ADR 0067](adr/0067-a-call-over-a-limit-stops-before-any-work.md)). A call
+that fails the check gets `INVALID_ARGUMENT` in the envelope, and horus does
+nothing else for it. horus never changes a value to make it fit a limit.
+
+| The call has | `error.details` |
+|---|---|
+| An argument that the tool does not have | `field` (the first one), `unknown` (each one) and `arguments` (the names of the arguments of the tool) |
+| No value for a required argument, or a value of a wrong type | `field` (the first one) and `problems`: for each argument, `field` and `problem` |
+| An `idempotency_key` of more than 200 characters | `field` and `problems` |
+| A value outside a limit of the workflow | `field`, and the limit: `min` and `max`, `min_chars` and `max_chars`, or the list of the known values |
+
+```json
+{"ok": false, "result": null, "error": {
+  "code": "INVALID_ARGUMENT",
+  "message": "size is not an argument of this tool",
+  "retryable": false,
+  "action_by": "caller",
+  "next_step": "Use only these arguments: workflow, subject, seed, width, height, idempotency_key. Then call the tool again.",
+  "details": {"field": "size", "unknown": ["size"], "arguments": ["workflow", "subject", "seed", "width", "height", "idempotency_key"]}}}
+```
+
 ## Error codes
 
 The single source is the Go package `internal/herr`. It has 25 codes. `horus errors` prints the table, and `horus errors -json` prints it as JSON. The contract test reads `horus errors -json` and fails when this table misses a code.

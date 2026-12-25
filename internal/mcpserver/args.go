@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"sort"
 	"strings"
-
-	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"unicode/utf8"
 
 	"github.com/hieplam/horus/internal/herr"
 )
@@ -66,36 +66,78 @@ func removedArgument(raw json.RawMessage) *herr.Error {
 	return nil
 }
 
-// parseArgs checks the raw arguments against the fields. Unknown arguments
-// are ignored. The problems are returned as lines
-// "<field>\n  <message>".
-func parseArgs(raw json.RawMessage, fields []field) (args, []string) {
+// maxKeyChars is the most characters of idempotency_key (ADR 0067).
+const maxKeyChars = 200
+
+// problem is one argument that fails the check, in details.problems.
+type problem struct {
+	Field   string `json:"field"`
+	Problem string `json:"problem"`
+}
+
+// parseArgs checks the raw arguments against the fields (ADR 0067). An
+// argument that the tool does not have, a missing required argument and a
+// value of a wrong type give INVALID_ARGUMENT: the tool does no work.
+func parseArgs(raw json.RawMessage, fields []field) (args, *herr.Error) {
+	names := make([]string, len(fields))
+	known := map[string]bool{}
+	for i, x := range fields {
+		names[i], known[x.name] = x.name, true
+	}
+	use := "This tool takes no arguments. Call it again with none."
+	if len(names) > 0 {
+		use = "Use only these arguments: " + strings.Join(names, ", ") + ". Then call the tool again."
+	}
 	in := map[string]json.RawMessage{}
 	if t := bytes.TrimSpace(raw); len(t) > 0 && string(t) != "null" {
 		if err := json.Unmarshal(t, &in); err != nil {
-			return nil, []string{"arguments\n  Input should be an object"}
+			e := herr.New("INVALID_ARGUMENT", "the arguments must be one JSON object", map[string]any{"field": "arguments", "arguments": names})
+			e.NextStep = use
+			return nil, e
 		}
 	}
+	var unknown []string
+	for name := range in {
+		if !known[name] {
+			unknown = append(unknown, name)
+		}
+	}
+	if len(unknown) > 0 {
+		sort.Strings(unknown)
+		e := herr.New("INVALID_ARGUMENT", unknown[0]+" is not an argument of this tool",
+			map[string]any{"field": unknown[0], "unknown": unknown, "arguments": names})
+		e.NextStep = use
+		return nil, e
+	}
 	out := args{}
-	var problems []string
+	var problems []problem
 	for _, x := range fields {
 		v, present := in[x.name]
 		if !present {
 			if !x.optional {
-				problems = append(problems, x.name+"\n  Field required")
+				problems = append(problems, problem{x.name, "is required"})
 				continue
 			}
 			out[x.name] = x.def
 			continue
 		}
 		val, msg := checkValue(v, x)
+		if s, ok := val.(string); ok && msg == "" && x.name == "idempotency_key" && utf8.RuneCountInString(s) > maxKeyChars {
+			msg = fmt.Sprintf("has %d characters; the most is %d", utf8.RuneCountInString(s), maxKeyChars)
+		}
 		if msg != "" {
-			problems = append(problems, x.name+"\n  "+msg)
+			problems = append(problems, problem{x.name, msg})
 			continue
 		}
 		out[x.name] = val
 	}
-	return out, problems
+	if len(problems) > 0 {
+		e := herr.New("INVALID_ARGUMENT", problems[0].Field+" "+problems[0].Problem,
+			map[string]any{"field": problems[0].Field, "problems": problems})
+		e.NextStep = "Correct each argument of details.problems. Then call the tool again."
+		return nil, e
+	}
+	return out, nil
 }
 
 func checkValue(raw json.RawMessage, x field) (any, string) {
@@ -103,7 +145,7 @@ func checkValue(raw json.RawMessage, x field) (any, string) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	if err := dec.Decode(&v); err != nil {
-		return nil, "Input is not valid JSON"
+		return nil, "is not valid JSON"
 	}
 	if v == nil {
 		if x.nullable {
@@ -115,24 +157,24 @@ func checkValue(raw json.RawMessage, x field) (any, string) {
 		if s, ok := v.(string); ok {
 			return s, ""
 		}
-		return nil, "Input should be a valid string"
+		return nil, "must be a string"
 	case "boolean":
 		if b, ok := v.(bool); ok {
 			return b, ""
 		}
-		return nil, "Input should be a valid boolean"
+		return nil, "must be true or false"
 	case "array":
 		if list, ok := v.([]any); ok {
 			return list, ""
 		}
-		return nil, "Input should be a valid list"
+		return nil, "must be a list"
 	case "number":
 		if n, ok := v.(json.Number); ok {
 			if _, err := n.Float64(); err == nil {
 				return n, ""
 			}
 		}
-		return nil, "Input should be a valid number"
+		return nil, "must be a number"
 	case "integer":
 		if n, ok := v.(json.Number); ok {
 			if i, err := n.Int64(); err == nil {
@@ -144,22 +186,9 @@ func checkValue(raw json.RawMessage, x field) (any, string) {
 			if fl, err := n.Float64(); err == nil && fl == math.Trunc(fl) && math.Abs(fl) < 1<<53 {
 				return int64(fl), ""
 			}
-			return nil, "Input should be a valid integer"
+			return nil, "must be an integer"
 		}
-		return nil, "Input should be a valid integer"
+		return nil, "must be an integer"
 	}
 	return v, ""
-}
-
-// argsError is the answer of the server to arguments that fail the
-// check: isError, no structuredContent, and the problems as text.
-func argsError(tool string, problems []string) *mcp.CallToolResult {
-	n := len(problems)
-	word := "error"
-	if n > 1 {
-		word = "errors"
-	}
-	text := fmt.Sprintf("Error executing tool %s: %d validation %s for %sArguments\n%s",
-		tool, n, word, tool, strings.Join(problems, "\n"))
-	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}, IsError: true}
 }

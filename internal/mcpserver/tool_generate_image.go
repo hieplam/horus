@@ -38,7 +38,7 @@ func generateImage(images Images, q *Queue) tool {
 			f("width", tInt).null().d("Pixels. Default and limits: describe_workflow output.").dflt(nil),
 			f("height", tInt).null().d("Pixels. Default and limits: describe_workflow output.").dflt(nil),
 			f("idempotency_key", tString).null().d("Optional key of this request, for a later call again with the same request. " +
-				"horus keeps it with the job in the stack, and makes a new image for each call.").dflt(nil),
+				"horus keeps it with the job in the stack, and makes a new image for each call. At most 200 characters.").dflt(nil),
 		},
 		output: envelope("ImageResult", obj{
 			"ImageResult": model("ImageResult",

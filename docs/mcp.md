@@ -330,7 +330,7 @@ it starts ComfyUI, and `horus stop-comfyui` reads it.
 | `generate_image(workflow, subject, seed?, width?, height?, idempotency_key?)` | Makes one PNG and waits until it is on disk. horus writes it into its output folder: the caller gives no file path ([ADR 0054](adr/0054-the-caller-gives-no-file-path-and-downloads-the-file.md)). Returns the absolute path, the seed, `job_id`, `backend_job_id`, `queue_seconds` and `download_url`. | Writes one PNG |
 | `generate_speech(workflow, text, voice?)` | Makes one audio file and waits until it is on disk. horus writes it into its output folder. Returns the absolute path, the transcript, `job_id` in the stack, and `download_url`. | Writes one audio file |
 | `edit_image(workflow, image, instruction, megapixels?, seed?, idempotency_key?)` | Edits one image by an instruction, and waits until the PNG is on disk. horus writes it into its output folder. Returns the absolute path, the size, the seed and the megapixels ([`edit_image`](#edit_image)). | Writes one PNG |
-| `generate_music(workflow, style, theme?, lyrics?, duration_seconds?, language?, bpm?, key?, seed?, idempotency_key?)` | Makes one song or one piece of music, and waits until the FLAC file is on disk. horus writes it into its output folder. Returns the absolute path, the measured length and the seed ([`generate_music`](#generate_music)). It runs on the direct path only. | Writes one FLAC file |
+| `generate_music(workflow, style, theme?, lyrics?, duration_seconds?, language?, bpm?, key?, seed?, idempotency_key?)` | Makes one song or one piece of music, and waits until the FLAC file is on disk. horus writes it into its output folder. Returns the absolute path, the measured length, the seed and `download_url` ([`generate_music`](#generate_music)). | Writes one FLAC file |
 
 The install state (`install_state`: `installed`, `partially_installed` or `not_installed`) counts the parts that the workflow needs. An image workflow, an image-edit workflow and a music workflow have their model files in the model folders of ComfyUI. A speech workflow has its parts in the speech folder (ADR 0032): the speech venv, each model file of `models.json` at `<speech folder>/models/<folder>/<file>` with its size, and the programs `ffmpeg` and `ffprobe` on the PATH. `install_state` is `installed` only when `generate_speech` finds each part. `describe_workflow` shows each model file as `present`, `missing` or `wrong_size`.
 
@@ -563,9 +563,9 @@ than 80 % of the request is `GENERATION_FAILED` with `action_by` `retry`, and
 `details` has `duration_seconds` and `requested_seconds`. horus keeps no file.
 A new call has a new random seed; with a fixed `seed`, give another one.
 
-**In the stack**, `generate_music` checks the arguments, then answers
-`BACKEND_UNAVAILABLE` with `retryable` `false`: it runs with horus on the
-direct path (`horus register` with no `-docker` and no `-http`).
+**In the stack**, the song runs as a job of the queue, and `download_url` gives
+the FLAC file ([`generate_music` in the stack](#generate_music-in-the-stack)).
+On the direct path, `queue_seconds` and `download_url` are `null`.
 
 ## The tool commands
 
@@ -859,9 +859,10 @@ process, so the token is in the memory of `horus mcp` while an install runs. The
 `horus worker` runs the jobs of the job queue (the spec
 [`2026-11-19-job-queue.md`](specs/2026-11-19-job-queue.md)). It is the main
 process of the container `horus-worker`. An API process checks the arguments
-of a call at once (`generate.Check` for an image, `speak.Check` for speech),
-writes the job to the job store and publishes one message. The worker takes
-the message and runs the job later (`generate.Run` or `speak.Run`).
+of a call at once (`generate.Check` for an image, `generate.CheckEdit` for an
+edit, `generate.CheckMusic` for a song, `speak.Check` for speech), writes the
+job to the job store and publishes one message. The worker takes the message
+and runs the job later (`generate.Run`, `RunEdit` or `RunMusic`, or `speak.Run`).
 
 Terms:
 
@@ -869,7 +870,7 @@ Terms:
 - **Broker:** the part that moves the messages to the worker. The Postgres broker uses the table `horus.messages`.
 - **Delivery:** the broker gives one message to the worker. The worker sends an ack when the job ends, and the broker deletes the message.
 - **Slot:** a place in the worker for one running job.
-- **Image job:** a job of `generate_image`, on the work queue `jobs.comfyui`.
+- **Image job:** a job that runs on ComfyUI, on the work queue `jobs.comfyui`: a job of `generate_image`, `edit_image` or `generate_music`. All of them share the image slots.
 - **Speech job:** a job of `generate_speech`, on the work queue `jobs.speech`.
 
 | Part | What the worker does |
@@ -877,7 +878,7 @@ Terms:
 | Slots | It has two counts of slots. It runs `HORUS_WORKER_CONCURRENCY` image jobs and `HORUS_SPEECH_CONCURRENCY` speech jobs at the same time, so a speech job does not wait for a running image job. Each count is also the prefetch of its work queue: the broker gives at most that many deliveries without an ack. |
 | Gate | No image job starts while ComfyUI does not answer at `HORUS_COMFYUI_URL`, and no job starts while the worker does not hold the worker lock. The queued jobs keep their place. The worker asks ComfyUI again every 2 s. It never starts ComfyUI. A speech job does not wait for ComfyUI. |
 | Idempotent consumer | A delivery runs only when the job store moves its job from `queued` to `running`. Else the worker sends the ack and does nothing. A second delivery of a job that runs on a worker that is gone ends the job with the error `WORKER_LOST`. |
-| Run | For an image job, the worker saves `backend_job_id` (the id of the job in ComfyUI) before it waits. It writes the PNG as `<file>.part`, then renames it. For a speech job, the speech worker of the slot makes the audio file ([the speech jobs](#the-speech-jobs)). `HORUS_GENERATE_TIMEOUT` counts from the start of the run. |
+| Run | For an image job, the worker saves `backend_job_id` (the id of the job in ComfyUI) before it waits. It writes the PNG or the FLAC file as `<file>.part`, then renames it. For a speech job, the speech worker of the slot makes the audio file ([the speech jobs](#the-speech-jobs)). `HORUS_GENERATE_TIMEOUT` counts from the start of the run. |
 | Progress | The worker writes the progress of a running job to its job row every 10 s, and at each new [step of the sampler node](#the-step-of-a-running-job) that ComfyUI reports. With a step, the row holds the step and the total (`"value": 9, "total": 15`) and the text `rendering, step 9 of 15, 42 s`. Without a step, the total is 0. |
 | Heartbeat | Every 5 s, the worker checks its worker lock. Then the row of the worker in `horus.workers` gets a new `heartbeat_at`. A worker without the lock writes no heartbeat. |
 | Worker lock | Only one worker runs. A second `horus worker` prints the first one and exits with 1. The lock is a session lock in Postgres, so a restart of `horus-db` releases it. The worker finds this at its next heartbeat. Then it starts no new delivery, and it takes the lock again on a new session every 2 s. When another worker took the lock first, the worker stops its jobs and exits with 1. |
@@ -967,9 +968,9 @@ and `docker compose up -d --wait` can end with exit code 1.
 - `horus ready` runs the 4 checks and prints one `ok` or `FAIL` line for each. Its exit code is 0 only when all pass. It needs `HORUS_DATABASE_URL`, so run it in the stack: `docker exec horus-api horus ready`. `-only <dependency>` runs one check.
 - `horus api` is the main process of `horus-api`. It serves [`/mcp`](#mcp-over-http-mcp): the tools over HTTP, and [the download route](#the-download-route) `GET /files/<job id>`. With `-lan-listen`, it also serves [the LAN listener](#the-lan-listener): only `/mcp` and the download route, for the home network. It serves `GET /readyz`: the report as JSON, with 200 when horus is ready, else 503. It serves `GET /livez`: 200 while it runs. It serves [the Horus UI](#the-horus-ui) at `/`. It writes the report to its log when the readiness changes (`docker logs horus-api`).
 - `horus mcp` with `HORUS_DATABASE_URL` runs the 4 checks at its start. In the stack, the agent starts it with `docker exec -i horus-api horus mcp`. When a check fails, `horus mcp` writes the report to the standard error and serves the session anyway ([ADR 0053](adr/0053-a-session-starts-when-a-dependency-is-down.md)). `/mcp` starts a session with no check. `/readyz` keeps its 503.
-- In an open session, each call runs the 4 checks first. `generate_image`, `generate_speech`, `install_workflow` and `uninstall_workflow` get `NOT_READY` while a dependency is down, with the names of the dependencies that are down in `details.down`. The `next_step` names the action for each one: `horus start-comfyui` on the PC for `comfyui`, `docker compose up -d --wait` in the horus clone for a container. `list_workflows` and `describe_workflow` have no gate. `list_workflows` gives `ready` with the 4 checks, and `queue` is `null` while `horus-db` is down. When the dependency is up again, the next call of the same session runs. horus needs no action.
+- In an open session, each call runs the 4 checks first. `generate_image`, `edit_image`, `generate_speech`, `generate_music`, `install_workflow` and `uninstall_workflow` get `NOT_READY` while a dependency is down, with the names of the dependencies that are down in `details.down`. The `next_step` names the action for each one: `horus start-comfyui` on the PC for `comfyui`, `docker compose up -d --wait` in the horus clone for a container. `list_workflows` and `describe_workflow` have no gate. `list_workflows` gives `ready` with the 4 checks, and `queue` is `null` while `horus-db` is down. When the dependency is up again, the next call of the same session runs. horus needs no action.
 - On the host without `HORUS_DATABASE_URL`, `horus mcp` makes no readiness check (the direct path).
-- `generate_image` goes through the job queue: see [`generate_image` in the stack](#generate_image-in-the-stack).
+- Each tool that makes a file goes through the job queue: see [`generate_image` in the stack](#generate_image-in-the-stack).
 
 ```mermaid
 sequenceDiagram
@@ -1005,7 +1006,7 @@ What an agent sees:
 | Docker is down, or `horus-api` is stopped | `docker exec` fails with `container <id> is not running`. The harness shows horus as failed. | The port does not answer. The harness shows horus as failed. |
 | A new session while a dependency is down | The session starts. `horus mcp` writes `horus ready: 3 of 4` and a `FAIL <dependency>: <cause>` line to its standard error. | The session starts. `/mcp` runs no readiness check. |
 | `list_workflows` while a dependency is down | `ok`, with `ready` false and the dependency in `ready.down`. `queue` is `null` while `horus-db` is down. | The same. |
-| `generate_image`, `generate_speech`, `install_workflow` or `uninstall_workflow` while a dependency is down | `NOT_READY`, `action_by` human, with `details.down` and a `next_step` for each dependency. | The same. |
+| `generate_image`, `edit_image`, `generate_speech`, `generate_music`, `install_workflow` or `uninstall_workflow` while a dependency is down | `NOT_READY`, `action_by` human, with `details.down` and a `next_step` for each dependency. | The same. |
 | The dependency is up again | The next call of the same session works. | The same. |
 
 ### MCP over HTTP (`/mcp`)
@@ -1087,7 +1088,7 @@ Terms:
 - **LAN address:** the IPv4 address of the PC on the home network, for example `192.168.1.20`.
 - **Main listener:** the listener of `horus api` on `HORUS_API_PORT` (`-listen`). It serves `/mcp`, the download route, the Horus UI, `/readyz` and `/livez`.
 - **LAN listener:** the listener of `horus api` on `HORUS_API_LAN_PORT` (`-lan-listen`). It serves only `/mcp`, the download route and [the upload route](#the-upload-route).
-- **Download route:** `GET /files/<job id>` on both listeners. It sends the file of one job of `generate_image` or `generate_speech` that succeeded: a PNG or an audio file.
+- **Download route:** `GET /files/<job id>` on both listeners. It sends the file of one job that succeeded: a PNG or an audio file.
 - **Listed host:** a name in `HORUS_API_HOSTS`, for example the LAN address of the PC.
 
 | | Main listener | LAN listener |
@@ -1130,19 +1131,20 @@ sequenceDiagram
 ### The download route
 
 `GET /files/<job id>` sends the file of one job of `generate_image`,
-`edit_image` or `generate_speech`, so that an agent on another device gets the PNG or the audio
-file on its own disk
+`edit_image`, `generate_speech` or `generate_music`, so that an agent on
+another device gets the PNG or the audio file on its own disk
 ([ADR 0046](adr/0046-give-a-png-to-a-client-on-another-device-through-a-download-route.md),
-[ADR 0049](adr/0049-the-download-route-also-gives-the-audio-file-of-a-speech-job.md)).
+[ADR 0049](adr/0049-the-download-route-also-gives-the-audio-file-of-a-speech-job.md),
+[ADR 0068](adr/0068-the-download-route-also-gives-the-flac-file-of-a-music-job.md)).
 The `download_url` of the result names it. `horus api` serves it on the main
 listener and on the LAN listener.
 
 - **The checks of the listener first.** The route runs the checks of `/mcp` of its listener, in the same order: the `Host` header (403), the `Origin` header (403), the bearer token of `HORUS_API_TOKEN` (401, with `WWW-Authenticate: Bearer`). With `HORUS_API_TOKEN` empty, the route serves the file with no token, on both listeners: the stack serves only the home network ([ADR 0054](adr/0054-the-caller-gives-no-file-path-and-downloads-the-file.md)). `/mcp` keeps its 401. It has no readiness gate.
 - **A job id, never a path.** The job id must have the form of a horus job id: a UUIDv7 in lower case. Each other value gets 404, and horus reads no file. The route never lists a folder.
-- **The job.** The job must exist, be a job of `generate_image`, `edit_image` or `generate_speech`, and be `succeeded`. Else 404, with a text that says which. A job that waits or runs gets 404 until it succeeds. `horus worker` deletes a job after `HORUS_JOB_RETENTION_DAYS`: then its route gets 404.
-- **The path.** horus reads the container path from the result of the job. After the clean of the path, it must be in a shared folder of `HORUS_SHARED_DIRS`. Else 404, and horus reads no file. A file that is not on the disk gets 404. The end of the file name must be `.png`, `.wav` or `.mp3`. A file with another end gets 404, and horus reads no byte of it.
+- **The job.** The job must exist, be a job of `generate_image`, `edit_image`, `generate_speech` or `generate_music`, and be `succeeded`. Else 404, with a text that says which. A job that waits or runs gets 404 until it succeeds. `horus worker` deletes a job after `HORUS_JOB_RETENTION_DAYS`: then its route gets 404.
+- **The path.** horus reads the container path from the result of the job. After the clean of the path, it must be in a shared folder of `HORUS_SHARED_DIRS`. Else 404, and horus reads no file. A file that is not on the disk gets 404. The end of the file name must be `.png`, `.wav`, `.mp3` or `.flac`. A file with another end gets 404, and horus reads no byte of it.
 - **The job store.** When `horus-db` does not answer, the route gets 503.
-- **The answer.** `200`, with the `Content-Type` of the end of the file name (`.png`: `image/png`, `.wav`: `audio/wav`, `.mp3`: `audio/mpeg`), `Content-Length`, `Cache-Control: no-store` and `Content-Disposition: attachment; filename="<file name>"`. The body is the file that the worker wrote, byte for byte.
+- **The answer.** `200`, with the `Content-Type` of the end of the file name (`.png`: `image/png`, `.wav`: `audio/wav`, `.mp3`: `audio/mpeg`, `.flac`: `audio/flac`), `Content-Length`, `Cache-Control: no-store` and `Content-Disposition: attachment; filename="<file name>"`. The body is the file that the worker wrote, byte for byte.
 
 An agent on another device downloads the PNG or the audio file with one
 request, for example with `curl` in a shell. The token comes from the environment of the agent,
@@ -1268,9 +1270,10 @@ sequenceDiagram
 - **Cancel.** A cancel of the call, or the end of the session (the agent leaves), cancels the job. A queued job moves to `cancelled` at once and never reaches ComfyUI. The worker stops a running job, and ComfyUI gets the cancel of the job. `horus mcp` writes one `INFO` log line for the cancel (`call <tool> cancelled: the client cancelled the call`). A panic, or an error that is not a cancel, stays an `ERROR` line with `crashed`.
 - **The key.** Each job row holds `request_hash` (the request fingerprint) and `idempotency_key` of recipe version 2 ([ADR 0027](adr/0027-the-idempotency-key-and-the-idempotent-consumer.md), [ADR 0054](adr/0054-the-caller-gives-no-file-path-and-downloads-the-file.md)). The dedupe is off: two equal calls make two jobs. Two calls with the same `idempotency_key` have one key in their two rows, and two different values give two keys: the property test `TestIdempotencyKeyKeepsTheContract` of `internal/jobs` checks it with generated requests.
 - **The agent and the models.** Each job row holds two more fields that the Horus UI shows. `caller` is the title of the MCP client (else its name), then ` · folder ` and the last element of the first root of the client (`roots/list`), for example `Claude Code · folder horus`. The API process asks for the roots one time for each session, at the first `generate_image` or `generate_speech` of the session. How it asks depends on the protocol version of the client ([the two ways](#the-roots-of-the-client)). A client that gives no root, that does not answer `roots/list` in 0.5 s, or that has no capability `roots` on the protocol version 2026-07-28, gives the name only. A client without a name gives an empty `caller`. `resource_key` is the SHA-256 of the sorted SHA-256 values of the model files of the workflow (`models.json`), as 64 hex characters. Two workflows with the same model files have the same key. A workflow without a model file has the SHA-256 of `workflow:<name>`. The worker writes `loaded_resource_key` in its row of `horus.workers` when a job reaches ComfyUI, and at once when the run ends: it is the `resource_key` of that job, the models that ComfyUI holds in memory. It is empty until the first job.
-- **The errors of a job.** The error of a failed job comes to the call with its code, for example `WORKER_LOST`. `details.job_id` is the horus job id, and `details.backend_job_id` is the id of the job in ComfyUI.
+- **The errors of a job.** The error of a failed job comes to the call with its code, for example `WORKER_LOST`. When the run gave its own `next_step` or `retryable`, the job row keeps it, and the call gets it in the place of the one of the code. `details.job_id` is the horus job id, and `details.backend_job_id` is the id of the job in ComfyUI.
 - **`list_workflows`.** In the stack, its result also has `ready` (the 4 dependencies and their state) and `queue` (`waiting`, `running` and `slots`). On this machine without the stack, both are `null`.
 - **`generate_speech`.** It goes through the job queue too, with the same shared folders, progress, cancel and errors: [`generate_speech` in the stack](#generate_speech-in-the-stack).
+- **`generate_music`.** It goes through the job queue too: [`generate_music` in the stack](#generate_music-in-the-stack).
 
 #### The roots of the client
 
@@ -1343,6 +1346,20 @@ sequenceDiagram
 - **Cancel.** A cancel of the call, or the end of the session, cancels the job. A queued job moves to `cancelled` at once and never reaches a speech worker. The worker stops a running job, and no audio file of the run stays at `out_path`.
 - **The errors of a job.** The error of a failed job comes to the call with its code, as on the host, and `details.job_id` is the horus job id. Missing speech model files in the stack give `BACKEND_NOT_INSTALLED`, with `install_workflow` in `next_step`.
 - **The agent and the models.** The job row holds `caller` and `resource_key`, as for an image. `resource_key` is the SHA-256 of the sorted SHA-256 values of the model files of the speech workflow (`models.json`).
+
+### `generate_music` in the stack
+
+With `HORUS_DATABASE_URL`, `generate_music` goes through the job queue in the
+same way as [`generate_image`](#generate_image-in-the-stack): the same shared
+folders, places in the queue, progress, cancel and errors. A music job runs on
+ComfyUI, so it is on the work queue `jobs.comfyui` and takes an image slot. With
+one image slot, an image job and a music job run one after the other.
+
+- **The checks.** The API process checks the arguments with `generate.CheckMusic`. A refused call makes no job, no file and no request to ComfyUI. The readiness check of each call (`GET /system_stats`) runs before the arguments are read.
+- **The payload.** The job row holds the JSON of `generate.MusicPlan`: the style, the theme and the lyrics as the caller wrote them, each other value after the defaults of the workflow, and the container path of the FLAC file.
+- **The fingerprint.** `request_hash` is the SHA-256 of the compact JSON of the fields `v` (2), `tool` (`generate_music`), `workflow`, `workflow_rev`, `style`, `theme`, `lyrics`, `seed`, `duration_seconds`, `language`, `bpm` and `key`. The three texts are as written, because horus sends each space and each line end. `idempotency_key` follows the rule of `generate_image`: the key of the caller, else the fingerprint of a call with a seed, else empty. Two equal calls make two jobs.
+- **A song that ends too early.** The worker checks the length. The job ends as `failed` with `GENERATION_FAILED`, and the call gets `action_by` `retry` and the same `next_step` as on the direct path. No file stays.
+- **The result.** `path` is the host path, `job_id` is the horus job id, and `GET download_url` gives the FLAC file as `audio/flac` ([the download route](#the-download-route)).
 
 ### The speech worker in the stack
 
@@ -1447,9 +1464,9 @@ has its 11 parts, with the same `data-part` names:
 | `tile-succeeded` | The jobs that ended as `succeeded` (with a PNG or an audio file) since [00:00 of today](#the-times-of-the-horus-ui) | The job store |
 | `tile-failed` | The jobs that ended as `failed` since 00:00 of today | The job store |
 | `tile-workflows` | The workflows that `list_workflows` shows, and how many are installed | The workflows and their install state, as `list_workflows` gives them |
-| `panel-running` | The note at the top gives the slots in use of each kind: `image: slot 1 of 1 · speech: slot 1 of 1`. Each running job: the workflow, the short job id (the last 8 characters of the job id, the random part of the UUIDv7: the first 8 characters are the same for jobs of the same 65 s; the hover text holds the whole id), the caller, the subject on one line that ends with `…` (the hover text holds the whole subject), the step that ComfyUI reports (`step 9 of 15`) with a bar of that part, the run time, the time in the queue, and the time that is left to `HORUS_GENERATE_TIMEOUT`. The bar counts the [steps of the sampler node](#the-step-of-a-running-job). While ComfyUI reports no step (it loads the models, or horus cannot read the steps of the job), the bar is empty, the line shows the text of the run (`rendering, 42 s`), and the hover text of the bar says so. A speech job shows its text in the place of the subject and has no bar: a speech job has no steps. Its line shows the text of the run that the worker writes (`speaking, 3 s`), and the hover text of the line says why it has no bar. | The job store: the worker writes the step and the total, or the text of the run, to the job row |
-| `panel-queue` | Each queued job, oldest first: the place, the workflow, the caller, the subject (the text of a speech job), the time in the queue, and the estimated start, rounded to 10 s. The place is the place of the job in its own work queue (`jobs.comfyui` or `jobs.speech`), as the progress text of the call gives it. The hover text of the place names the work queue. | The job store. The estimate counts the running jobs, the slots and the mean run time of the last 10 succeeded jobs of the work queue of the job, as the progress text of a waiting call does. |
-| `panel-recent` | The last 10 ended jobs, newest first: the end time, the workflow, the result (`PNG`, `WAV` or `MP3` with the path, the error code, `cancelled`, `expired` or `abandoned`), the time in the queue and the run time. The path of a file is its path on this machine, the path that the result of `generate_image` or `generate_speech` gives: the last 3 parts in the cell, and the whole path in the hover text. The color of the result: green for a file, red for an error, grey for a job that ended without a file and without an error. The hover text of each result says what it means. | The job store. `WAV` or `MP3` is the format of the result of the speech job. In the stack, the job row holds the container path, and the page changes it to the host path with the pairs of `HORUS_SHARED_DIRS`. A path in no shared folder stays as it is. |
+| `panel-running` | The note at the top gives the slots in use of each kind: `image: slot 1 of 1 · speech: slot 1 of 1`. Each running job: the workflow, the short job id (the last 8 characters of the job id, the random part of the UUIDv7: the first 8 characters are the same for jobs of the same 65 s; the hover text holds the whole id), the caller, the subject (the style of a music job) on one line that ends with `…` (the hover text holds the whole subject), the step that ComfyUI reports (`step 9 of 15`) with a bar of that part, the run time, the time in the queue, and the time that is left to `HORUS_GENERATE_TIMEOUT`. The bar counts the [steps of the sampler node](#the-step-of-a-running-job). While ComfyUI reports no step (it loads the models, or horus cannot read the steps of the job), the bar is empty, the line shows the text of the run (`rendering, 42 s`), and the hover text of the bar says so. A speech job shows its text in the place of the subject and has no bar: a speech job has no steps. Its line shows the text of the run that the worker writes (`speaking, 3 s`), and the hover text of the line says why it has no bar. | The job store: the worker writes the step and the total, or the text of the run, to the job row |
+| `panel-queue` | Each queued job, oldest first: the place, the workflow, the caller, the subject (the text of a speech job, the style of a music job), the time in the queue, and the estimated start, rounded to 10 s. The place is the place of the job in its own work queue (`jobs.comfyui` or `jobs.speech`), as the progress text of the call gives it. The hover text of the place names the work queue. | The job store. The estimate counts the running jobs, the slots and the mean run time of the last 10 succeeded jobs of the work queue of the job, as the progress text of a waiting call does. |
+| `panel-recent` | The last 10 ended jobs, newest first: the end time, the workflow, the result (`PNG`, `WAV`, `MP3` or `FLAC` with the path, the error code, `cancelled`, `expired` or `abandoned`), the time in the queue and the run time. The path of a file is its path on this machine, the path that the result of the tool gives: the last 3 parts in the cell, and the whole path in the hover text. The color of the result: green for a file, red for an error, grey for a job that ended without a file and without an error. The hover text of each result says what it means. | The job store. `WAV` or `MP3` is the format of the result of a speech job, and `FLAC` is that of a music job. In the stack, the job row holds the container path, and the page changes it to the host path with the pairs of `HORUS_SHARED_DIRS`. A path in no shared folder stays as it is. |
 | `panel-worker` | The state of the worker, the slots (the image slots and the speech slots), the models in memory, the broker with the count of messages of each work queue (`jobs.comfyui` and `jobs.speech`) that wait for a delivery, the job store (host and database), ComfyUI (address and version), and the count of jobs of today with the same idempotency key. The state gives the start time of the worker. | The worker row (the image slots), `HORUS_SPEECH_CONCURRENCY` of `horus api` (the worker row holds the count of speech slots too, but the panel reads the setting, and `compose.yaml` gives the same value to `horus-api` and `horus-worker`), the broker (`Depth`), `HORUS_DATABASE_URL` without its password, `GET /system_stats` of ComfyUI, the job store |
 | `panel-workflows` | Each workflow: its name, its backend (ComfyUI or the speech worker), if it is installed (green `yes`, grey `partly` or `no`, each with a hover text), and the count of its jobs that ended as `succeeded` or `failed` since 00:00 of today | The workflows, and the job store |
 
@@ -1625,10 +1642,15 @@ The fake answers with HTTP/1.1, and keeps a connection open for the next
 request. With HTTP/1.0, some requests that a container sends through
 `host.docker.internal` hang until their time limit.
 
-Each run on the stack has 41 checks, over stdio and over HTTP. Three of them
+Each run on the stack has 45 checks, over stdio and over HTTP. Three of them
 are the checks of `edit_image` in the stack: an upload reaches ComfyUI with
 the same SHA-256, the `job_id` of an edit is the image of the next edit, and
-a file path as the image is refused. Two checks are only on the stack. **The stack ran the call**: the PNG of `generate_image` is at the
+a file path as the image is refused. Four of them are the checks of
+`generate_music` in the stack: a job of each music workflow, whose three texts
+reach ComfyUI byte for byte and whose `download_url` gives the FLAC file as
+`audio/flac`; ten refused calls, which make no job row, no file and no request
+to ComfyUI but the readiness check; and a file of 2 seconds, which is an
+error. Two checks are only on the stack. **The stack ran the call**: the PNG of `generate_image` is at the
 host path in the shared folder. The job row in `horus-db` is `succeeded`, it
 has the id of a worker, and its `backend_job_id` is the id of the job that the
 fake ComfyUI got. `job_id` is the horus job id, not the id of the job in
@@ -1655,7 +1677,7 @@ The run on the stack leaves out the checks that need the sandbox of the host:
 
 | Left out | Reason |
 |---|---|
-| The 9 checks of `generate_music` | It runs on the direct path only. |
+| The 9 checks of `generate_music` on the direct path | The stack has its own 4 checks of `generate_music`. |
 | The speech checks and the speech worker checks | The stand-in speech workflow and the fake speech worker are files of the sandbox. The container has no speech setup. |
 | `WORKFLOW_NOT_INSTALLED` for `absent-style` | `absent-style` is a copy in the sandbox. |
 | The setup checks and the speech setup checks, with the 2 uninstall checks of the speech workflow | They run `install_workflow` with a fake package manager on the PATH of a server on the host. The stack has no speech venv: the stack installs only the speech model files. |
@@ -1729,7 +1751,7 @@ Postgres. These tests read its URL from `HORUS_TEST_DATABASE_URL`:
 - `TestWorkerTakesTheLockAgain` of `cmd/horus`: the test ends the session of the worker lock, then each session of the worker, with `pg_terminate_backend`. A session must hold the worker lock again in 10 s or less.
 - `TestWorkerRunsASpeechJobBesideAnImageJob` of `cmd/horus`: an image job holds the image slot in the fake ComfyUI, and two speech jobs still succeed in the speech slot, with the adapter `internal/speechworker` and the fake speech worker program. The speech worker starts one time.
 - `TestHorusUI` of `cmd/horus`: [the Horus UI](#the-horus-ui) with its two fixtures, against SQL counts.
-- `TestRunningStep`, `TestReadinessOnPostgres`, `TestAPIServesMCP`, `TestAPIServesLAN`, `TestAPIServesFiles` and `TestStackSpeechOnPostgres` of `cmd/horus`: the stack through the wiring of `cmd/horus`, on a new database.
+- `TestRunningStep`, `TestReadinessOnPostgres`, `TestAPIServesMCP`, `TestAPIServesLAN`, `TestAPIServesFiles`, `TestStackSpeechOnPostgres`, `TestStackEditOnPostgres` and `TestStackMusicOnPostgres` of `cmd/horus`: the stack through the wiring of `cmd/horus`, on a new database.
 
 Without the variable, they skip, and the goal rows `broker-contract` and
 `ui-matches-mockup` fail.

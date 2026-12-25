@@ -425,8 +425,8 @@ horus register -client codex
 scope). For Claude Code it runs `claude mcp add --scope user horus -- <path of
 horus> mcp`. For Codex it runs `codex mcp add horus -- <path of horus> mcp`. An
 agent in any folder then has the tools `list_workflows`, `describe_workflow`,
-`install_workflow`, `uninstall_workflow`, `generate_image` and
-`generate_speech`.
+`install_workflow`, `uninstall_workflow`, `generate_image`,
+`generate_speech`, `edit_image` and `generate_music`.
 
 Check it from any folder with `claude mcp get horus`: it shows `Connected`.
 Then restart the agent. In Claude Code, `/mcp` shows `horus` as connected.
@@ -708,7 +708,7 @@ machine: set it up with the steps above, and start it with
    ```
 
    `-client codex` works with `-docker` and with `-http`. The agent gives and
-   gets host paths: a PNG or an audio file of `generate_speech` is in a
+   gets host paths: a PNG or an audio file is in a
    shared folder of this machine.
 
 6. Open the Horus UI at `http://127.0.0.1:8190/` (the port is
@@ -858,8 +858,8 @@ listener only on a home network that you trust. To close it, remove the line
    hide there. Each refusal names the part, and the command registers nothing.
 4. Open a new terminal, then restart `claude` (or `codex`). Check it with
    `claude mcp get horus`.
-5. Get each PNG and each audio file from the PC. `generate_image` and
-   `generate_speech` give `path`, a path of the PC, and `download_url`, the URL
+5. Get each PNG and each audio file from the PC. Each tool that makes a file
+   gives `path`, a path of the PC, and `download_url`, the URL
    of the file at the LAN address of the PC. The
    agent sends `GET download_url` with the header
    `Authorization: Bearer <HORUS_API_TOKEN>`, and writes the answer to a file
@@ -880,7 +880,7 @@ listener only on a home network that you trust. To close it, remove the line
 
    A job that has not succeeded, an unknown job id and a request without the
    token get no file ([the download route](mcp.md#the-download-route)). The
-   caller gives no file path to `generate_image` and `generate_speech`: horus
+   caller gives no path for the output file: horus
    writes the file on the PC, and `download_url` gives it.
 
 ## For developers: work in a clone

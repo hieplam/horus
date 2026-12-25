@@ -161,7 +161,7 @@ type RecentRow struct {
 	State    jobdata.State `json:"state"`
 	Workflow string        `json:"workflow"`
 	// Path is the path of the file of a succeeded job (the PNG of an image
-	// job, the audio file of a speech job or a music job), on the machine of the owner: the
+	// job, the audio file of a speech or a music job), on the machine of the owner: the
 	// host path of a container path in a shared folder.
 	Path         string    `json:"path,omitempty"`
 	FinishedAt   time.Time `json:"finished_at"`

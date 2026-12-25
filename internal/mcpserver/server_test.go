@@ -288,7 +288,7 @@ func addJobQueue(t *testing.T, tools []map[string]any) {
 			found++
 			in := py["inputSchema"].(map[string]any)["properties"].(map[string]any)
 			key := nullable(map[string]any{"type": "string"}, "Idempotency Key", "Optional key of this request, for a later call again "+
-				"with the same request. horus keeps it with the job in the stack, and makes a new image for each call.")
+				"with the same request. horus keeps it with the job in the stack, and makes a new image for each call. At most 200 characters.")
 			key["default"] = nil
 			in["idempotency_key"] = key
 			res := py["outputSchema"].(map[string]any)["$defs"].(map[string]any)["ImageResult"].(map[string]any)
@@ -392,30 +392,45 @@ func TestErrorEnvelope(t *testing.T) {
 	}
 }
 
-// TestArgumentErrors checks the answer to arguments that fail the schema:
-// isError, no structuredContent, and the field in the text.
+// TestArgumentErrors checks the answer to arguments that fail the check
+// (ADR 0067): the envelope with INVALID_ARGUMENT, the field and the problem.
 func TestArgumentErrors(t *testing.T) {
 	useRepoWorkflows(t)
 	cs := connect(t, New(&fakeImages{}, nil, nil), nil)
 	for _, c := range []struct {
-		args map[string]any
-		want string
+		args    map[string]any
+		field   string
+		message string
 	}{
-		{map[string]any{}, "workflow\n  Field required"},
-		{map[string]any{"workflow": 5}, "workflow\n  Input should be a valid string"},
+		{map[string]any{}, "workflow", "workflow is required"},
+		{map[string]any{"workflow": 5}, "workflow", "workflow must be a string"},
+		{map[string]any{"workflow": "it-illustration", "extra": 1}, "extra", "extra is not an argument of this tool"},
 	} {
 		res := callTool(t, cs, "describe_workflow", c.args)
-		text := res.Content[0].(*mcp.TextContent).Text
-		if !res.IsError || res.StructuredContent != nil || !strings.HasPrefix(text, "Error executing tool describe_workflow: 1 validation error for describe_workflowArguments") || !strings.Contains(text, c.want) {
-			t.Errorf("%v: isError=%v sc=%v text=%q", c.args, res.IsError, res.StructuredContent, text)
+		env := envelopeOf(t, res)
+		e, _ := env["error"].(map[string]any)
+		details, _ := e["details"].(map[string]any)
+		if !res.IsError || env["ok"] != false || e["code"] != "INVALID_ARGUMENT" || e["action_by"] != "caller" || e["message"] != c.message || details["field"] != c.field {
+			t.Errorf("%v:\n got  %v\n want INVALID_ARGUMENT, the field %s and the message %q", c.args, env, c.field, c.message)
 		}
 	}
-	a, problems := parseArgs(json.RawMessage(`{"workflow":"w","subject":"s","seed":7.0,"width":null,"extra":1}`), generateImage(nil, nil).args)
-	if len(problems) > 0 || *a.intPtr("seed") != 7 || a.intPtr("width") != nil {
-		t.Fatalf("args %v, problems %v", a, problems)
+	fields := generateImage(nil, nil).args
+	a, e := parseArgs(json.RawMessage(`{"workflow":"w","subject":"s","seed":7.0,"width":null}`), fields)
+	if e != nil || *a.intPtr("seed") != 7 || a.intPtr("width") != nil {
+		t.Fatalf("args %v, error %v", a, e)
 	}
-	if _, problems := parseArgs(json.RawMessage(`{"workflow":"w","subject":"s","seed":7.5}`), generateImage(nil, nil).args); len(problems) != 1 {
-		t.Fatalf("problems %v", problems)
+	if _, e := parseArgs(json.RawMessage(`{"workflow":"w","subject":"s","seed":7.5}`), fields); e == nil || e.Details["field"] != "seed" {
+		t.Fatalf("a seed of 7.5: %v", e)
+	}
+	// The last key that passes and the first that fails (ADR 0067: 200 characters).
+	for n, refused := range map[int]bool{maxKeyChars: false, maxKeyChars + 1: true} {
+		raw, _ := json.Marshal(map[string]any{"workflow": "w", "subject": "s", "idempotency_key": strings.Repeat("ạ", n)})
+		if _, e := parseArgs(raw, fields); (e != nil) != refused {
+			t.Errorf("a key of %d characters: refused %v, want %v (%v)", n, e != nil, refused, e)
+		}
+	}
+	if _, e := parseArgs(json.RawMessage(`[1]`), fields); e == nil || e.Details["field"] != "arguments" {
+		t.Errorf("arguments that are a list: %v", e)
 	}
 }
 

@@ -1445,7 +1445,7 @@
        }
       ],
       "default": null,
-      "description": "Optional key of this request, for a later call again with the same request. horus keeps it with the job in the stack, and makes a new image for each call.",
+      "description": "Optional key of this request, for a later call again with the same request. horus keeps it with the job in the stack, and makes a new image for each call. At most 200 characters.",
       "title": "Idempotency Key"
      },
      "image": {

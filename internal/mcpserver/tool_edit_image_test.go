@@ -2,10 +2,7 @@ package mcpserver
 
 import (
 	"encoding/json"
-	"strings"
 	"testing"
-
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/hieplam/horus/internal/generate"
 )
@@ -34,11 +31,11 @@ func TestEditImageGivesTheArgumentsToTheService(t *testing.T) {
 		t.Fatalf("regions of the request: %s; of a call with none: %v", got, images.edits[0].Regions)
 	}
 	bad := callTool(t, cs, "edit_image", map[string]any{"workflow": "image-edit", "image": "/in/a.png", "instruction": "x", "regions": "all"})
-	if text := bad.Content[0].(*mcp.TextContent).Text; !bad.IsError || !strings.Contains(text, "regions\n  Input should be a valid list") {
-		t.Fatalf("regions that is no list: %s", text)
+	if e, _ := envelopeOf(t, bad)["error"].(map[string]any); !bad.IsError || e["message"] != "regions must be a list" {
+		t.Fatalf("regions that is no list: %v", e)
 	}
 	res := callTool(t, cs, "edit_image", map[string]any{"workflow": "image-edit", "image": "/in/a.png", "instruction": "x", "megapixels": "big"})
-	if text := res.Content[0].(*mcp.TextContent).Text; !res.IsError || !strings.Contains(text, "megapixels\n  Input should be a valid number") {
-		t.Fatalf("megapixels that is no number: %s", text)
+	if e, _ := envelopeOf(t, res)["error"].(map[string]any); !res.IsError || e["message"] != "megapixels must be a number" {
+		t.Fatalf("megapixels that is no number: %v", e)
 	}
 }

@@ -163,10 +163,10 @@ func (t tool) handler(ready ReadyFunc) mcp.ToolHandler {
 			logf("INFO", "call %s failed: %s", t.name, e)
 			return failResult(e), nil
 		}
-		a, problems := parseArgs(req.Params.Arguments, t.args)
-		if len(problems) > 0 {
-			logf("WARNING", "Tool '%s' rejected arguments", t.name)
-			return argsError(t.name, problems), nil
+		a, e := parseArgs(req.Params.Arguments, t.args)
+		if e != nil {
+			logf("INFO", "call %s failed: %s", t.name, e)
+			return failResult(e), nil
 		}
 		logf("INFO", "call %s progress_token=%v", t.name, pyNone(progressToken(req)))
 		if e := workflowsDirError(); e != nil {

@@ -49,7 +49,7 @@ func editImage(images Images, q *Queue) tool {
 				"the region, for example 'printed black text'). horus adds one table of these boxes and texts after the instruction, " +
 				"and nothing else. Cite the region N in the instruction as <obj_N>.").dflt(nil),
 			f("idempotency_key", tString).null().d("Optional key of this request, for a later call again with the same request. " +
-				"horus keeps it with the job in the stack, and makes a new image for each call.").dflt(nil),
+				"horus keeps it with the job in the stack, and makes a new image for each call. At most 200 characters.").dflt(nil),
 		},
 		output: envelope("EditImageResult", obj{
 			"EditImageResult": model("EditImageResult",

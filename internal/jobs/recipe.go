@@ -204,6 +204,67 @@ func EditRecipe(r EditRequest) (Fingerprint, error) {
 	return f, nil
 }
 
+// MusicRequest is the input of the recipe of generate_music: the arguments of
+// one call after the argument check.
+type MusicRequest struct {
+	Workflow    string
+	WorkflowRev string
+	// Style, Theme and Lyrics are the texts as the caller wrote them. The
+	// recipe keeps each space, because horus sends them as written.
+	Style, Theme, Lyrics string
+	// Seed is the seed of the caller. nil: the caller gave no seed.
+	Seed *uint64
+	// The values after the defaults of the workflow. nil: the model gets no
+	// such value.
+	DurationSeconds float64
+	Language        *string
+	BPM             *int64
+	Key             *string
+	// CallerKey is the idempotency_key of the caller. "": none.
+	CallerKey string
+}
+
+// musicText is the fingerprint text of generate_music: the keys v, tool,
+// workflow and workflow_rev of ADR 0027, then the fields of generate_music.
+type musicText struct {
+	V               int     `json:"v"`
+	Tool            string  `json:"tool"`
+	Workflow        string  `json:"workflow"`
+	WorkflowRev     string  `json:"workflow_rev"`
+	Style           string  `json:"style"`
+	Theme           string  `json:"theme"`
+	Lyrics          string  `json:"lyrics"`
+	Seed            *string `json:"seed"`
+	DurationSeconds float64 `json:"duration_seconds"`
+	Language        *string `json:"language"`
+	BPM             *int64  `json:"bpm"`
+	Key             *string `json:"key"`
+}
+
+// MusicRecipe computes the fingerprint and the key of a call of
+// generate_music. The key follows the rule of Recipe: the key of the caller,
+// else the fingerprint when the caller gave a seed, else "".
+func MusicRecipe(r MusicRequest) (Fingerprint, error) {
+	t := musicText{V: RecipeVersion, Tool: jobdata.ToolMusic, Workflow: r.Workflow, WorkflowRev: r.WorkflowRev,
+		Style: r.Style, Theme: r.Theme, Lyrics: r.Lyrics, DurationSeconds: r.DurationSeconds, Language: r.Language, BPM: r.BPM, Key: r.Key}
+	if r.Seed != nil {
+		s := strconv.FormatUint(*r.Seed, 10)
+		t.Seed = &s
+	}
+	text, err := compactJSON(t)
+	if err != nil {
+		return Fingerprint{}, err
+	}
+	f := Fingerprint{Text: text, Hash: sha256Hex([]byte(text))}
+	switch {
+	case r.CallerKey != "":
+		f.Key = "k1:" + sha256Hex([]byte(jobdata.ToolMusic+"\n"+r.CallerKey))
+	case r.Seed != nil:
+		f.Key = "f1:" + f.Hash
+	}
+	return f, nil
+}
+
 // compactJSON is the JSON text of v with no spaces and no line end. It keeps
 // <, > and & as they are.
 func compactJSON(v any) (string, error) {

@@ -84,6 +84,10 @@ type JobError struct {
 	Code    string         `json:"code"`
 	Message string         `json:"message"`
 	Details map[string]any `json:"details,omitempty"`
+	// NextStep and Retryable are the values of this error in the place of
+	// those of its code, as in herr.Error. "" and nil: those of the code.
+	NextStep  string `json:"next_step,omitempty"`
+	Retryable *bool  `json:"retryable,omitempty"`
 }
 
 // Job is one row of horus.jobs. An empty string, a zero time, a nil slice and
@@ -220,6 +224,10 @@ const (
 // ToolEdit is the tool of an edit job. It runs on ComfyUI, in the work queue
 // jobs.comfyui. Its payload is the JSON of generate.EditPlan.
 const ToolEdit = "edit_image"
+
+// ToolMusic is the tool of a music job. It runs on ComfyUI, in the work queue
+// jobs.comfyui. Its payload is the JSON of generate.MusicPlan.
+const ToolMusic = "generate_music"
 
 // The tool and the backend of a speech job: the work queue jobs.speech. The
 // payload of a speech job is the JSON of speak.Plan.

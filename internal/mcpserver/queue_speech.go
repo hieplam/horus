@@ -29,7 +29,7 @@ import (
 	"github.com/hieplam/horus/internal/speak"
 )
 
-// audioFile names the output of generate_speech in an error.
+// audioFile names the output of generate_speech and generate_music in an error.
 const audioFile = "an audio file"
 
 // speakJob is the body of generate_speech in the stack.
@@ -52,23 +52,7 @@ func (q *Queue) speakJob(ctx context.Context, speech Speech, c *call) (any, erro
 	if err != nil {
 		return nil, err
 	}
-	payload, err := json.Marshal(plan)
-	if err != nil {
-		return nil, err
-	}
-	resourceKey, err := workflowResourceKey(plan.Workflow)
-	if err != nil {
-		return nil, err
-	}
-	caller, err := callerOf(ctx, c)
-	if err != nil {
-		return nil, err
-	}
-	done, err := q.runJob(ctx, c, jobdata.Job{
-		Tool: jobdata.ToolSpeech, Workflow: plan.Workflow, Backend: jobdata.BackendSpeech,
-		ResourceKey: resourceKey, Payload: payload,
-		RequestHash: fp.Hash, IdempotencyKey: fp.Key, Caller: caller,
-	})
+	done, err := q.runPlan(ctx, c, jobdata.Job{Tool: jobdata.ToolSpeech, Workflow: plan.Workflow, Backend: jobdata.BackendSpeech}, plan, fp)
 	if err != nil {
 		return nil, err
 	}

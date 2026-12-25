@@ -17,7 +17,8 @@
 //     at the Host header of the call (ADR 0046), or at 127.0.0.1 over stdio
 //     (ADR 0054).
 //
-// generate_speech goes through the same steps (queue_speech.go).
+// edit_image, generate_speech and generate_music go through the same steps
+// (queue_edit.go, queue_speech.go and queue_music.go).
 package mcpserver
 
 import (
@@ -39,8 +40,7 @@ import (
 	"github.com/hieplam/horus/internal/settings"
 )
 
-// Queue is the job queue of the stack, for the tools generate_image and
-// generate_speech.
+// Queue is the job queue of the stack, for the tools that make a file.
 type Queue struct {
 	Jobs  *jobs.Service
 	Paths jobs.Paths
@@ -104,23 +104,7 @@ func (q *Queue) generate(ctx context.Context, images Images, c *call) (any, erro
 	if err != nil {
 		return nil, err
 	}
-	payload, err := json.Marshal(plan)
-	if err != nil {
-		return nil, err
-	}
-	resourceKey, err := workflowResourceKey(plan.Workflow)
-	if err != nil {
-		return nil, err
-	}
-	caller, err := callerOf(ctx, c)
-	if err != nil {
-		return nil, err
-	}
-	done, err := q.runJob(ctx, c, jobdata.Job{
-		Tool: jobdata.ToolImage, Workflow: plan.Workflow, Backend: jobdata.BackendComfyUI,
-		ResourceKey: resourceKey, Payload: payload,
-		RequestHash: fp.Hash, IdempotencyKey: fp.Key, Caller: caller,
-	})
+	done, err := q.runPlan(ctx, c, jobdata.Job{Tool: jobdata.ToolImage, Workflow: plan.Workflow, Backend: jobdata.BackendComfyUI}, plan, fp)
 	if err != nil {
 		return nil, err
 	}
@@ -155,6 +139,33 @@ func (q *Queue) downloadHost(c *call) string {
 		port = 8190
 	}
 	return "127.0.0.1:" + strconv.Itoa(port)
+}
+
+// runPlan runs the plan of the call c as the job j: j has the tool, the
+// workflow and the backend, and fp the hash and the key. It gives the job that
+// ended (runJob).
+func (q *Queue) runPlan(ctx context.Context, c *call, j jobdata.Job, plan any, fp jobs.Fingerprint) (jobdata.Job, error) {
+	var err error
+	if j.Payload, err = json.Marshal(plan); err != nil {
+		return jobdata.Job{}, err
+	}
+	if j.ResourceKey, err = workflowResourceKey(j.Workflow); err != nil {
+		return jobdata.Job{}, err
+	}
+	if j.Caller, err = callerOf(ctx, c); err != nil {
+		return jobdata.Job{}, err
+	}
+	j.RequestHash, j.IdempotencyKey = fp.Hash, fp.Key
+	return q.runJob(ctx, c, j)
+}
+
+// queueSeconds is the time that the job waited in the horus queue before its
+// run, or nil for a job that never started.
+func queueSeconds(j jobdata.Job) *float64 {
+	if j.StartedAt.IsZero() {
+		return nil
+	}
+	return ptr(graph.Round1(j.StartedAt.Sub(j.CreatedAt).Seconds()))
 }
 
 // runJob submits the job j of the call c, or gives QUEUE_FULL. It reports
@@ -217,24 +228,12 @@ func rising(r Reporter) Reporter {
 // fingerprint is the recipe of ADR 0027 for the call: the arguments as the
 // caller gave them.
 func (q *Queue) fingerprint(c *call, plan generate.Plan) (jobs.Fingerprint, error) {
-	w, err := catalog.Get(plan.Workflow)
-	if err != nil {
-		return jobs.Fingerprint{}, err
-	}
-	manifest, err := os.ReadFile(filepath.Join(w.Dir, "manifest.json"))
-	if err != nil {
-		return jobs.Fingerprint{}, err
-	}
-	gp, err := w.GraphPath()
-	if err != nil {
-		return jobs.Fingerprint{}, err
-	}
-	graphFile, err := os.ReadFile(gp)
+	rev, err := revisionOf(plan.Workflow)
 	if err != nil {
 		return jobs.Fingerprint{}, err
 	}
 	r := jobs.Request{
-		Tool: jobdata.ToolImage, Workflow: plan.Workflow, WorkflowRev: jobs.WorkflowRev(manifest, graphFile),
+		Tool: jobdata.ToolImage, Workflow: plan.Workflow, WorkflowRev: rev,
 		Subject: c.args.str("subject"), DefaultWidth: plan.Width, DefaultHeight: plan.Height,
 	}
 	if s, ok := c.args["seed"]; ok && s != nil {
@@ -246,6 +245,27 @@ func (q *Queue) fingerprint(c *call, plan generate.Plan) (jobs.Fingerprint, erro
 		r.CallerKey = *k
 	}
 	return jobs.Recipe(r)
+}
+
+// revisionOf is the revision of a workflow with a graph (jobs.WorkflowRev).
+func revisionOf(name string) (string, error) {
+	w, err := catalog.Get(name)
+	if err != nil {
+		return "", err
+	}
+	manifest, err := os.ReadFile(filepath.Join(w.Dir, "manifest.json"))
+	if err != nil {
+		return "", err
+	}
+	gp, err := w.GraphPath()
+	if err != nil {
+		return "", err
+	}
+	graphFile, err := os.ReadFile(gp)
+	if err != nil {
+		return "", err
+	}
+	return jobs.WorkflowRev(manifest, graphFile), nil
 }
 
 // workflowResourceKey is the resource key of a workflow: one key for its
@@ -296,10 +316,7 @@ func (q *Queue) result(j jobdata.Job, path, host string, t0 time.Time) (any, err
 	}
 	r.JobID, r.Path = j.ID, path
 	r.Seconds = graph.Round1(time.Since(t0).Seconds())
-	if !j.StartedAt.IsZero() {
-		s := graph.Round1(j.StartedAt.Sub(j.CreatedAt).Seconds())
-		r.QueueSeconds = &s
-	}
+	r.QueueSeconds = queueSeconds(j)
 	return &ImageResult{Result: r, DownloadURL: downloadURL(host, j.ID)}, nil
 }
 
@@ -320,8 +337,8 @@ func (q *Queue) endError(j jobdata.Job) error {
 	return herr.New("INTERNAL", "the job ended in the state "+string(j.State), map[string]any{"job_id": j.ID})
 }
 
-// jobFailure is the error of a failed job: the code, the message and the
-// details of its row. details.job_id is the horus job id, and
+// jobFailure is the error of a failed job: the code, the message, the details
+// and the next step of its row. details.job_id is the horus job id, and
 // details.backend_job_id the id of the job in ComfyUI. GENERATION_TIMEOUT
 // gets details.phase running: the run took longer than
 // HORUS_GENERATE_TIMEOUT.
@@ -340,14 +357,16 @@ func jobFailure(j jobdata.Job) *herr.Error {
 	code := j.Error.Code
 	if !herr.Has(code) {
 		details["code"] = code
-		code = "INTERNAL"
+		return herr.New("INTERNAL", j.Error.Message, details)
 	}
 	if code == "GENERATION_TIMEOUT" {
 		if _, ok := details["phase"]; !ok {
 			details["phase"] = "running"
 		}
 	}
-	return herr.New(code, j.Error.Message, details)
+	e := herr.New(code, j.Error.Message, details)
+	e.NextStep, e.Retryable = j.Error.NextStep, j.Error.Retryable
+	return e
 }
 
 // wholeSeconds is a duration as whole seconds when it has no fraction.

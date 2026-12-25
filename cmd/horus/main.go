@@ -169,7 +169,7 @@ var commands = map[string]command{
 			}
 			// In the stack (HORUS_DATABASE_URL is set), the session starts
 			// only when horus is ready, each call checks the readiness, and
-			// generate_image and generate_speech go through the job queue.
+			// the tools that make a file go through the job queue.
 			opts, done, err := stackMCP(ctx)
 			if err != nil {
 				fmt.Fprintln(os.Stderr, "horus mcp:", err)

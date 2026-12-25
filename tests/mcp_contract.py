@@ -110,6 +110,7 @@ class Fake:
     """State of the fake ComfyUI."""
     mode = "ok"            # ok | oom | slow | short (an audio file of 2 seconds)
     requests = 0           # each HTTP request of any route
+    work = 0               # each request but GET /system_stats, which the readiness checks of a stack send all the time
     prompts: dict[str, dict] = {}
     polls: dict[str, int] = {}
     cancelled: list[str] = []
@@ -134,9 +135,11 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def parse_request(self):
+        parsed = super().parse_request()
         with Fake.lock:
             Fake.requests += 1
-        return super().parse_request()
+            Fake.work += parsed and self.path != "/system_stats"
+        return parsed
 
     def _send(self, obj, code=200, raw: bytes | None = None, ctype="application/json"):
         body = raw if raw is not None else json.dumps(obj).encode()
@@ -319,7 +322,7 @@ def make_stack_sandbox(workflows: Path, models: Path) -> dict[str, str]:
         if f.name != MARKER and f.read_bytes()[:len(STAND_IN)] != STAND_IN:
             raise SystemExit(f"--models-dir {models} holds {f}, which this test did not write: give an empty test folder")
     for d in workflows.iterdir() if workflows.is_dir() else []:
-        if d.name not in (*IMAGE_WORKFLOWS, EDIT):  # EDIT: a run that stopped in the checks of edit_image left it
+        if d.name not in (*IMAGE_WORKFLOWS, EDIT, *MUSIC):  # EDIT and MUSIC: a run that stopped in their checks left them
             raise SystemExit(f"--workflows-dir {workflows} holds {d}, which this test did not write: give an empty test folder")
         shutil.rmtree(d)
     write_image_workflows(workflows, models)
@@ -771,6 +774,7 @@ async def session_checks(connect, sandbox: dict[str, str], tmp: Path, c: Checks,
 
             if stack:
                 await stack_edit_checks(s, sandbox, shared, c)
+                await stack_music_checks(s, sandbox, stack, shared, c)
 
             HTTPD.stop()
             res = env_of(await s.call_tool("generate_image", {"workflow": "it-illustration", "subject": SUBJECT}))
@@ -785,6 +789,11 @@ async def session_checks(connect, sandbox: dict[str, str], tmp: Path, c: Checks,
                         e.get("code") == "BACKEND_UNAVAILABLE" and e["action_by"] == "human", json.dumps(res)[:300])
 
 
+def api_base() -> str:
+    """The address of horus api: that of /mcp over HTTP, and 127.0.0.1 with the port of horus api over stdio."""
+    return f"http://{urlsplit(HTTP_URL).netloc}" if HTTP_RUN else f"http://127.0.0.1:{os.environ.get('HORUS_API_PORT', '8190')}"
+
+
 async def stack_edit_checks(s: ClientSession, sandbox: dict[str, str], shared: Path, c: Checks) -> None:
     """The 3 checks of edit_image in the stack (the goal row image-gets-in of docs/specs/2026-12-22-edit-image.md): an
     upload id, a job id and a file path as the argument image. The stack gets the workflow image-edit for these checks
@@ -793,8 +802,7 @@ async def stack_edit_checks(s: ClientSession, sandbox: dict[str, str], shared: P
     shutil.copytree(ROOT / "workflows" / EDIT, wf, ignore=shutil.ignore_patterns("examples"))
     shutil.copy(Path(sandbox["workflows"]) / "it-illustration" / "models.json", wf / "models.json")
     try:
-        # The upload route is at the address of /mcp over HTTP, and at 127.0.0.1 of the port of horus api over stdio.
-        base = (f"http://{urlsplit(HTTP_URL).netloc}" if HTTP_RUN else f"http://127.0.0.1:{os.environ.get('HORUS_API_PORT', '8190')}")
+        base = api_base()
         headers = {"Authorization": "Bearer " + os.environ.get("HORUS_API_TOKEN", "")}
         image = EDIT_IMAGE.read_bytes()
         async with httpx2.AsyncClient(timeout=60) as client:
@@ -834,10 +842,59 @@ async def stack_edit_checks(s: ClientSession, sandbox: dict[str, str], shared: P
         shutil.rmtree(wf, ignore_errors=True)
 
 
-async def download_check(r: dict, out: Path) -> tuple[bool, str]:
-    """GET download_url of the result r with the token of HORUS_API_TOKEN, and compare the answer with the PNG at out. The
-    URL must be http://<host of --http>/files/<job_id>. The detail never has the token."""
-    want = f"http://{urlsplit(HTTP_URL).netloc}/files/{r.get('job_id', '')}"
+async def stack_music_checks(s: ClientSession, sandbox: dict[str, str], stack: str, shared: Path, c: Checks) -> None:
+    """The 4 checks of generate_music in the stack (the goal rows music-in-the-stack and refusal-stops-before-work of
+    docs/specs/2026-12-25-generate-music.md). The stack gets the two music workflows for these checks only, as the
+    workflow image-edit for its checks."""
+    workflows = Path(sandbox["workflows"])
+    try:
+        for name in MUSIC:
+            shutil.copytree(ROOT / "workflows" / name, workflows / name, ignore=shutil.ignore_patterns("examples"))
+            shutil.copy(workflows / "it-illustration" / "models.json", workflows / name / "models.json")
+        texts = {"style": MUSIC_STYLE, "theme": MUSIC_THEME, "lyrics": MUSIC_LYRICS}
+        files = lambda: sorted(str(p) for name in MUSIC for p in (shared / name).rglob("*") if p.is_file())
+        for name, (cls, style_input, _, want) in MUSIC.items():
+            res = env_of(await s.call_tool("generate_music", {"workflow": name, **texts, "duration_seconds": 60, "bpm": 96, "key": "G major",
+                                                             "seed": 7, "idempotency_key": f"contract-{name}"}))
+            r = res.get("result") or {}
+            out, got = shared / name / Path(r.get("path", "x").replace("\\", "/")).name, job_node(r.get("backend_job_id", ""), cls)
+            row = job_row(stack, r.get("job_id", ""))
+            same, detail = await download_check(r, out, "audio/flac")
+            c.check(f"in the stack, generate_music with {name} runs as a job of the queue: horus worker sends the three texts byte for "
+                    "byte, writes the FLAC file into the shared folder, and GET download_url gives the same bytes as audio/flac",
+                    res["ok"] and r.get("duration_seconds") == 60 and row[:1] == ["succeeded"] and row[2:] == [r.get("backend_job_id")]
+                    and got.get(style_input) == want and got.get("lyrics") == MUSIC_LYRICS and same,
+                    f"row {row}, {detail}, {json.dumps(got, ensure_ascii=False)[:200]}, {json.dumps(res)[:300]}")
+
+        rows, work, before, wrong = job_count(stack), Fake.work, files(), []
+        for field, value in (("style", ""), ("theme", "t" * 5000), ("lyrics", "l" * 20000), ("duration_seconds", 301), ("language", "xx"),
+                             ("bpm", 900), ("key", "H minor"), ("seed", -1), ("workflow", "it-illustration"), ("duration", 120)):
+            e = env_of(await s.call_tool("generate_music", {"workflow": "music-fast", **texts, field: value})).get("error") or {}
+            if not refusal([e], "INVALID_ARGUMENT", "caller") or (e.get("details") or {}).get("field") != field:
+                wrong.append([field, e])
+        after = job_count(stack)
+        c.check("in the stack, a refused call of generate_music does no work: INVALID_ARGUMENT, no new job row, no new file, and no "
+                "request to ComfyUI but the readiness check",
+                not wrong and rows >= 0 and after == rows and Fake.work == work and files() == before,
+                f"{after - rows} job rows, {Fake.work - work} requests, {len(files()) - len(before)} files, {json.dumps(wrong)[:300]}")
+
+        Fake.mode = "short"
+        res = env_of(await s.call_tool("generate_music", {"workflow": "music-fast", **texts, "duration_seconds": 60}))
+        Fake.mode = "ok"
+        e = res.get("error") or {}
+        c.check("in the stack, a file of 2 seconds for a request of 60 -> GENERATION_FAILED action_by=retry with the next step of a song, "
+                "and no file is kept",
+                refusal([e], "GENERATION_FAILED", "retry") and "with no seed or with another seed" in e.get("next_step", "")
+                and (e.get("details") or {}).get("duration_seconds") == 2 and files() == before, json.dumps(res)[:400])
+    finally:
+        for name in MUSIC:
+            shutil.rmtree(workflows / name, ignore_errors=True)
+
+
+async def download_check(r: dict, out: Path, ctype: str = "image/png") -> tuple[bool, str]:
+    """GET download_url of the result r with the token of HORUS_API_TOKEN, and compare the answer with the file at out. The
+    URL must be <address of horus api>/files/<job_id>. The detail never has the token."""
+    want = f"{api_base()}/files/{r.get('job_id', '')}"
     if r.get("download_url") != want:
         return False, f"download_url {r.get('download_url')!r}, want {want!r}"
     headers = {"Authorization": "Bearer " + os.environ.get("HORUS_API_TOKEN", "")}
@@ -845,8 +902,23 @@ async def download_check(r: dict, out: Path) -> tuple[bool, str]:
         resp = await client.get(want, headers=headers)
     got = hashlib.sha256(resp.content).hexdigest()
     disk = hashlib.sha256(out.read_bytes()).hexdigest() if out.is_file() else "<no file>"
-    ok = resp.status_code == 200 and resp.headers.get("content-type") == "image/png" and got == disk
-    return ok, f"HTTP {resp.status_code} {resp.headers.get('content-type')}, SHA-256 of the download {got}, of the PNG {disk}"
+    ok = resp.status_code == 200 and resp.headers.get("content-type") == ctype and got == disk
+    return ok, f"HTTP {resp.status_code} {resp.headers.get('content-type')}, SHA-256 of the download {got}, of the file {disk}"
+
+
+def psql(stack: str, sql: str) -> str:
+    """The answer of a query in <stack>-db, or "" when docker or psql fails."""
+    try:
+        out = subprocess.run(["docker", "exec", f"{stack}-db", "psql", "-U", "horus", "-d", "horus", "-At", "-F", "|", "-c", sql],
+                             capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return out.stdout.strip() if out.returncode == 0 else ""
+
+
+def job_count(stack: str) -> int:
+    """The count of the rows of horus.jobs, or -1 when the query fails."""
+    return int(psql(stack, "select count(*) from horus.jobs") or -1)
 
 
 def job_row(stack: str, job_id: str) -> list[str]:
@@ -855,13 +927,8 @@ def job_row(stack: str, job_id: str) -> list[str]:
     if not job_id or not all(ch.isalnum() or ch == "-" for ch in job_id):
         return []
     sql = f"select state, coalesce(worker_id, ''), coalesce(backend_job_id, '') from horus.jobs where id = '{job_id}'"
-    try:
-        out = subprocess.run(["docker", "exec", f"{stack}-db", "psql", "-U", "horus", "-d", "horus", "-At", "-F", "|", "-c", sql],
-                             capture_output=True, text=True, timeout=60)
-    except (OSError, subprocess.SubprocessError):
-        return []
-    line = out.stdout.strip()
-    return line.split("|") if out.returncode == 0 and line else []
+    line = psql(stack, sql)
+    return line.split("|") if line else []
 
 
 async def speech_states(s: ClientSession) -> tuple:
@@ -1447,16 +1514,16 @@ HTTP_RUN = False
 # The URL of --http.
 HTTP_URL = ""
 # The count of checks of the run on the stack (the checks of the host run, less STACK_SKIPPED, the 2 stack checks: the
-# stack ran the call, and the stack mounts the models folder of the test; and the 3 checks of edit_image in the stack).
-STACK_TOTAL = 41
+# stack ran the call, and the stack mounts the models folder of the test; the 3 checks of edit_image and the 4 of generate_music in the stack).
+STACK_TOTAL = 45
 
 
 # The checks that the run on the stack leaves out, and why (the pull request of task #203 lists them too).
 STACK_SKIPPED = {
     "the 7 checks of edit_image on the direct path":
         "the stack has its own 3 checks of edit_image: an upload id, a job id and a file path as the image.",
-    "the 9 checks of generate_music":
-        "generate_music runs on the direct path only: in the stack it checks the arguments and answers BACKEND_UNAVAILABLE (a Go test checks that).",
+    "the 9 checks of generate_music on the direct path":
+        "the stack has its own 4 checks of generate_music: a job of each music workflow, the refused calls and a short song.",
     "the checks of the speech workflow (describe, generate_image refusal, generate_speech, the speech worker)":
         "the stand-in speech workflow and the fake speech worker are files of the host sandbox. The container has no speech setup (the speech worker is outside the job queue).",
     "style without model files -> WORKFLOW_NOT_INSTALLED":

@@ -1,7 +1,7 @@
 // The download route GET /files/<job id> of horus api (spec
 // docs/specs/2026-12-03-home-network.md, "The download route"; ADR 0046). It
-// sends the file of one job of generate_image or generate_speech that
-// succeeded (ADR 0049), so that an agent on another device gets the PNG or
+// sends the file of one job of a tool that makes a file, when the job
+// succeeded (ADR 0049 and ADR 0068), so that an agent on another device gets the PNG or
 // the audio file on its own disk. It is on the main
 // listener and on the LAN listener, behind the checks of /mcp of its
 // listener, in the same order: the Host header (403), the Origin header

@@ -1,10 +1,11 @@
 // The file of a job for the download route GET /files/<job id> of horus api
 // (spec docs/specs/2026-12-03-home-network.md, "The download route"; ADR
-// 0046; ADR 0049 for the audio file). The route gives a job id, never a
-// path. Image checks the form of the id, reads the job, checks that it is a
-// job of generate_image or generate_speech that succeeded, that the end of
-// its file name is .png, .wav or .mp3, and that the file is in a shared
-// folder, and only then opens the file. The names Image, ImagePath and
+// 0046; ADR 0049 for the audio file of a speech job; ADR 0068 for the one of a
+// music job). The route gives a job id, never a path. Image checks the form
+// of the id, reads the job, checks that it is a job of generate_image,
+// edit_image, generate_speech or generate_music that succeeded, that the end
+// of its file name is .png, .wav, .mp3 or .flac, and that the file is in a
+// shared folder, and only then opens the file. The names Image, ImagePath and
 // ImageError stay from ADR 0046: they now cover the audio file too.
 
 package jobs
@@ -24,8 +25,9 @@ import (
 	"github.com/hieplam/horus/internal/jobdata"
 )
 
-// Image is the file of one job of generate_image (a PNG) or generate_speech
-// (a .wav or .mp3 file) that succeeded.
+// Image is the file of one job of generate_image or edit_image (a PNG),
+// generate_speech (a .wav or .mp3 file) or generate_music (a .flac file) that
+// succeeded.
 type Image struct {
 	// Name is the file name, for the header Content-Disposition.
 	Name string
@@ -54,8 +56,8 @@ var idForm = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-
 func IsID(id string) bool { return idForm.MatchString(id) }
 
 // contentTypes is the closed list of the ends of a file name that the
-// download route sends, with the Content-Type of each (ADR 0049).
-var contentTypes = map[string]string{".png": "image/png", ".wav": "audio/wav", ".mp3": "audio/mpeg"}
+// download route sends, with the Content-Type of each (ADR 0049, ADR 0068).
+var contentTypes = map[string]string{".png": "image/png", ".wav": "audio/wav", ".mp3": "audio/mpeg", ".flac": "audio/flac"}
 
 // ContentType gives the Content-Type for the end of the file name name, and
 // false for an end that is not in the closed list.
@@ -65,18 +67,18 @@ func ContentType(name string) (string, bool) {
 }
 
 // ImagePath gives the container path of the file of the job j, after the
-// clean of the path: j is a job of generate_image or generate_speech in the
-// state succeeded, the path of its result ends with .png, .wav or .mp3, and
-// it is in a shared folder of p. Else it gives an *ImageError that says
+// clean of the path: j is a job of generate_image, edit_image,
+// generate_speech or generate_music in the state succeeded, and the path of
+// its result is in a shared folder of p. Else it gives an *ImageError that says
 // which check failed. It reads no file.
 func ImagePath(j jobdata.Job, p Paths) (string, error) {
 	kind := "PNG"
 	switch {
 	case j.Tool == jobdata.ToolImage, j.Tool == jobdata.ToolEdit:
-	case j.Tool == jobdata.ToolSpeech:
+	case j.Tool == jobdata.ToolSpeech, j.Tool == jobdata.ToolMusic:
 		kind = "audio file"
 	default:
-		return "", &ImageError{Why: fmt.Sprintf("the job %s is a job of %s, not of generate_image, edit_image or generate_speech", j.ID, j.Tool)}
+		return "", &ImageError{Why: fmt.Sprintf("the job %s is a job of %s, not of generate_image, edit_image, generate_speech or generate_music", j.ID, j.Tool)}
 	}
 	if j.State != jobdata.Succeeded {
 		return "", &ImageError{Why: fmt.Sprintf("the job %s is %s, not succeeded: download its %s after its tool returns", j.ID, j.State, kind)}
@@ -123,8 +125,8 @@ func (s *Service) PNGPath(ctx context.Context, id string, p Paths) (string, erro
 
 // Image gives the file of the job id, open, for the download route. An id
 // that is not in the form of NewID, an unknown job, a job that is not a
-// job of generate_image or generate_speech in the state succeeded, a file
-// name with another end than .png, .wav or .mp3, a path out of the shared
+// job of one of the 4 tools that make a file in the state succeeded, a file
+// name with another end than .png, .wav, .mp3 or .flac, a path out of the shared
 // folders of p, and a missing file each give an *ImageError, and only the
 // last one reads the disk. A job store that does not answer gives an
 // *ImageError with Down.
@@ -155,7 +157,7 @@ func (s *Service) Image(ctx context.Context, id string, p Paths) (Image, error) 
 	// end is never opened (ADR 0049).
 	ct, ok := ContentType(c)
 	if !ok {
-		return Image{}, &ImageError{Why: fmt.Sprintf("the file of the job %s does not end with .png, .wav or .mp3, and the download route sends only those", id)}
+		return Image{}, &ImageError{Why: fmt.Sprintf("the file of the job %s does not end with .png, .wav, .mp3 or .flac, and the download route sends only those", id)}
 	}
 	f, err := os.Open(filepath.FromSlash(c))
 	if err != nil {

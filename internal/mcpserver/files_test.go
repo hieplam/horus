@@ -245,7 +245,7 @@ func TestFilesRefusals(t *testing.T) {
 		name, text string
 		job        jobdata.Job
 	}{
-		{"a job of another tool", "is a job of generate_other, not of generate_image, edit_image or generate_speech", speech},
+		{"a job of another tool", "is a job of generate_other, not of generate_image, edit_image, generate_speech or generate_music", speech},
 		{"a job that failed", "is failed, not succeeded", failed},
 		{"a result without a path", "has no path of a PNG", noPath},
 		{"a path outside the shared folders", "is not in a shared folder", succeeded(outside)},
@@ -524,7 +524,7 @@ func TestFilesDownloadAudio(t *testing.T) {
 	}
 	for _, name := range []string{"note.txt", "noend"} {
 		resp, body = f.get(t, "/files/"+f.insert(t, speechJob(name)), f.token, nil)
-		if resp.StatusCode != http.StatusNotFound || bytes.Contains(body, txt) || !strings.Contains(string(body), "does not end with .png, .wav or .mp3") {
+		if resp.StatusCode != http.StatusNotFound || bytes.Contains(body, txt) || !strings.Contains(string(body), "does not end with .png, .wav, .mp3 or .flac") {
 			t.Errorf("the file %s: %d %q, want 404 that says the end is not allowed, and no byte of the file", name, resp.StatusCode, body)
 		}
 	}

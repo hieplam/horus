@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -121,11 +122,13 @@ func mustFail(t *testing.T, stub, file, old, new, pkg, name string) {
 	}
 }
 
-// musicFile is the service of generate_music, and mainPkg has the tests of
-// the tool through the wiring of the program, against the fake ComfyUI.
+// musicFile is the service of generate_music. mainPkg has the tests of the
+// tool through the wiring of the program, against the fake ComfyUI, and
+// serverPkg those of the tool with a job queue in memory.
 const (
 	musicFile = "internal/generate/music.go"
 	mainPkg   = "./cmd/horus"
+	serverPkg = "./internal/mcpserver"
 )
 
 // buildHorus builds the program of this repo, and gives its path.
@@ -168,6 +171,30 @@ func contractPasses(t *testing.T, lines ...string) {
 	for _, line := range lines {
 		if !strings.Contains(out, "\nPASS  "+line) {
 			t.Errorf("tests/mcp_contract.py has no line %q\n%s", "PASS  "+line, tail(out, 12))
+		}
+	}
+}
+
+// stackContract runs scripts/stack-contract.sh one time for the suite: the
+// contract test on a test stack in Docker, over stdio and then over HTTP.
+var stackContract = sync.OnceValues(func() (string, error) {
+	cmd := exec.Command("bash", "scripts/stack-contract.sh")
+	cmd.Dir = root
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+})
+
+// stackContractPasses reads the run on the test stack. Each of lines must be
+// the start of a PASS line of both runs.
+func stackContractPasses(t *testing.T, lines ...string) {
+	t.Helper()
+	out, err := stackContract()
+	if err != nil {
+		t.Fatalf("scripts/stack-contract.sh: %v\n%s", err, tail(out, 40))
+	}
+	for _, line := range lines {
+		if n := strings.Count(out, "\nPASS  "+line); n != 2 {
+			t.Errorf("the contract test on the stack has the line %q %d times, want 2 (stdio and HTTP)", "PASS  "+line, n)
 		}
 	}
 }
@@ -265,11 +292,11 @@ func TestTextAsWritten(t *testing.T) {
 	mustFail(t, "a tool that drops the theme", musicFile, `"theme": p.Theme}`, `"theme": ""}`, mainPkg, name)
 }
 
-// TestRefusalStopsBeforeWork is the row refusal-stops-before-work, on the
+// TestRefusalStopsBeforeWork is the row refusal-stops-before-work. On the
 // direct path: each row of "What generate_music refuses" against a fake
-// ComfyUI that counts each request, and against the output folder. The part
-// of the row for the stack (no new row in the table of jobs) comes with the
-// job queue of music, as the row music-in-the-stack.
+// ComfyUI that counts each request, and against the output folder. In the
+// stack: also the count of the rows in the table of jobs. There, the count of
+// requests leaves out GET /system_stats, the readiness check of the stack.
 func TestRefusalStopsBeforeWork(t *testing.T) {
 	const name = "TestMusicRefusalsDoNoWork"
 	contractPasses(t, "generate_music refuses each value over a limit -> INVALID_ARGUMENT with the field, the value and the limit",
@@ -284,11 +311,30 @@ func TestRefusalStopsBeforeWork(t *testing.T) {
 			"		_, _ = s.runMusic(ctx, w, p, o, t0)\n	}\n	w, p, err := checkMusic(r)", mainPkg, name)
 	mustFail(t, "a tool that ignores an unknown argument", "internal/mcpserver/args.go",
 		"if len(unknown) > 0 {", "if false {", mainPkg, name)
+
+	const inStack = "TestRefusedMusicMakesNoJob"
+	mustPass(t, serverPkg, inStack)
+	mustFail(t, "a tool that makes a job before the check", "internal/mcpserver/queue_music.go",
+		"	plan, err := images.CheckMusic(r)\n",
+		"	if early, err := images.CheckMusic(generate.MusicRequest{Workflow: r.Workflow, Style: \"x\"}); err == nil {\n"+
+			"		job := jobdata.Job{Tool: jobdata.ToolMusic, Workflow: early.Workflow, Backend: jobdata.BackendComfyUI}\n"+
+			"		if _, err := q.runPlan(ctx, c, job, early, jobs.Fingerprint{}); err != nil {\n			return nil, err\n		}\n"+
+			"	}\n	plan, err := images.CheckMusic(r)\n", serverPkg, inStack)
+	stackContractPasses(t, "in the stack, a refused call of generate_music does no work: INVALID_ARGUMENT, no new job row, no new file, and no request to ComfyUI")
 }
 
-// TestMusicInTheStack is the row music-in-the-stack.
+// TestMusicInTheStack is the row music-in-the-stack: the contract test on a
+// test stack, with a real Postgres, horus worker and horus api in Docker, and
+// a fake ComfyUI. The stubs are a tool that works only on the direct path,
+// and a download route that does not know the type of the file.
 func TestMusicInTheStack(t *testing.T) {
-	t.Fatal("not built: generate_music in the job queue and the worker")
+	const name = "TestMusicThroughTheQueue"
+	mustPass(t, serverPkg, name)
+	mustFail(t, "a tool that works only on the direct path", "internal/mcpserver/tool_generate_music.go", "if q != nil {", "if false {", serverPkg, name)
+	mustFail(t, "a download route with no type for a FLAC file", "internal/jobs/image.go", `, ".flac": "audio/flac"`, "", serverPkg, name)
+	const job = " runs as a job of the queue: horus worker sends the three texts byte for byte, writes the FLAC file into the shared folder, and GET download_url gives the same bytes as audio/flac"
+	stackContractPasses(t, "in the stack, generate_music with music-fast"+job, "in the stack, generate_music with music-clear-voice"+job,
+		"in the stack, a file of 2 seconds for a request of 60 -> GENERATION_FAILED action_by=retry")
 }
 
 // TestDescribeSaysHowToWrite is the row describe-says-how-to-write: the check

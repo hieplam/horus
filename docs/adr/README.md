@@ -97,3 +97,5 @@ record. You do not need to remember it:
 | [0063](0063-a-vision-model-reads-the-text-back-behind-controls.md) | The agent program of the machine reads the text back, behind controls, and horus gives no verdict | Accepted |
 | [0064](0064-a-pull-request-needs-no-macos-runner.md) | The CI of a pull request needs no macOS runner. macOS is tested at a release | Accepted |
 | [0065](0065-it-illustration-draws-with-euler-and-6-steps.md) | `it-illustration` draws with the sampler `euler` and 6 steps | Accepted |
+| [0066](0066-the-kind-music-and-the-tool-generate-music.md) | The kind `music` has the tool `generate_music` | Accepted |
+| [0067](0067-a-call-over-a-limit-stops-before-any-work.md) | A call over a limit stops before any work, and the error is in the envelope | Accepted |

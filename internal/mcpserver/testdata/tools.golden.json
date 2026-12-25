@@ -1741,6 +1741,371 @@
     "type": "object"
    },
    "title": "Edit an image"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false,
+    "readOnlyHint": false
+   },
+   "description": "Make one song or one piece of music with the given workflow of the kind music, from a style, a theme and lyrics. horus saves the result as a FLAC file, and gives no path to choose. The call waits until the file is done (typical_seconds of the workflow; the first call after a cold start takes longer) and reports progress. horus sends the style, the theme and the lyrics to the model exactly as written and adds no style: read the rules and the examples of describe_workflow first. With no lyrics, the music has no voice. A call over a limit is refused before any work, and horus never cuts a value to make it fit. A song that ends before 80 % of duration_seconds is the error GENERATION_FAILED: call again. The result has the absolute path of the file on the machine of horus. You cannot listen to the file, so horus gives no verdict on the music: the user listens and judges.",
+   "inputSchema": {
+    "properties": {
+     "bpm": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The tempo in beats for each minute. Limits and default: bpm of describe_workflow.",
+      "title": "Bpm"
+     },
+     "duration_seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The length of the song. Default and limits: output of describe_workflow.",
+      "title": "Duration Seconds"
+     },
+     "idempotency_key": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Optional key of this request, for a later call again with the same request. horus makes a new song for each call. At most 200 characters.",
+      "title": "Idempotency Key"
+     },
+     "key": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The musical key, one of keys of describe_workflow, for example 'G major'.",
+      "title": "Key"
+     },
+     "language": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The language of the lyrics, one of languages of describe_workflow. A workflow with no languages refuses it: its model reads the language from the lyrics.",
+      "title": "Language"
+     },
+     "lyrics": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Optional. The words of the song, with section tags such as [Verse] and [Chorus], each on its own line. Follow lyrics.rules. Without lyrics, the music has no voice.",
+      "title": "Lyrics"
+     },
+     "seed": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Integer for a repeatable result. Default: a random seed (returned in the result).",
+      "title": "Seed"
+     },
+     "style": {
+      "description": "Your words for the sound: the genre, the instruments, the voice and the mix. Follow style.rules of describe_workflow.",
+      "title": "Style",
+      "type": "string"
+     },
+     "theme": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Optional. Your words for the mood and the story, for example 'a hopeful morning on a river harbour'. Follow theme.rules.",
+      "title": "Theme"
+     },
+     "workflow": {
+      "description": "Name from list_workflows of a workflow of the kind music, for example 'music-fast'.",
+      "title": "Workflow",
+      "type": "string"
+     }
+    },
+    "required": [
+     "workflow",
+     "style"
+    ],
+    "title": "generate_musicArguments",
+    "type": "object"
+   },
+   "name": "generate_music",
+   "outputSchema": {
+    "$defs": {
+     "ErrorInfo": {
+      "properties": {
+       "action_by": {
+        "description": "caller: change the arguments. retry: send the same call again. human: the user must act first.",
+        "enum": [
+         "caller",
+         "retry",
+         "human"
+        ],
+        "title": "Action By",
+        "type": "string"
+       },
+       "code": {
+        "description": "Stable error code, for example WORKFLOW_NOT_INSTALLED. See docs/mcp.md.",
+        "title": "Code",
+        "type": "string"
+       },
+       "details": {
+        "additionalProperties": true,
+        "description": "Facts: file names, allowed values, backend message.",
+        "title": "Details",
+        "type": "object"
+       },
+       "message": {
+        "description": "What went wrong, for a person.",
+        "title": "Message",
+        "type": "string"
+       },
+       "next_step": {
+        "description": "The exact thing to do next.",
+        "title": "Next Step",
+        "type": "string"
+       },
+       "retryable": {
+        "description": "True: the same call can pass when it is sent again.",
+        "title": "Retryable",
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "code",
+       "message",
+       "retryable",
+       "action_by",
+       "next_step"
+      ],
+      "title": "ErrorInfo",
+      "type": "object"
+     },
+     "GenerateMusicResult": {
+      "properties": {
+       "backend_job_id": {
+        "description": "The id of the job in the backend (ComfyUI).",
+        "title": "Backend Job Id",
+        "type": "string"
+       },
+       "backend_seconds": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "description": "Time the GPU spent on the job.",
+        "title": "Backend Seconds"
+       },
+       "bpm": {
+        "anyOf": [
+         {
+          "type": "integer"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "description": "The tempo that the model got. Null: the call gave none, and the model chose it.",
+        "title": "Bpm"
+       },
+       "bytes": {
+        "title": "Bytes",
+        "type": "integer"
+       },
+       "download_url": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "description": "Null: path is on your machine.",
+        "title": "Download Url"
+       },
+       "duration_seconds": {
+        "description": "The length of the file, read from its header.",
+        "title": "Duration Seconds",
+        "type": "number"
+       },
+       "job_id": {
+        "description": "The id of the job in the backend.",
+        "title": "Job Id",
+        "type": "string"
+       },
+       "key": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "description": "The key that the model got. Null: the call gave none, and the model chose it.",
+        "title": "Key"
+       },
+       "language": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "description": "The language that the model got. Null: the workflow takes none.",
+        "title": "Language"
+       },
+       "path": {
+        "description": "Absolute path of the FLAC file on the machine of horus.",
+        "title": "Path",
+        "type": "string"
+       },
+       "queue_seconds": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "description": "Null: no horus queue.",
+        "title": "Queue Seconds"
+       },
+       "requested_seconds": {
+        "description": "The length that the model got: duration_seconds of the call, or the default of the workflow.",
+        "title": "Requested Seconds",
+        "type": "number"
+       },
+       "seconds": {
+        "description": "Wall time of this call.",
+        "title": "Seconds",
+        "type": "number"
+       },
+       "seed": {
+        "description": "Pass the same seed and the same arguments again to get the same song.",
+        "title": "Seed",
+        "type": "integer"
+       },
+       "started_backend": {
+        "description": "True: this call had to start the backend first.",
+        "title": "Started Backend",
+        "type": "boolean"
+       },
+       "workflow": {
+        "title": "Workflow",
+        "type": "string"
+       }
+      },
+      "required": [
+       "workflow",
+       "path",
+       "bytes",
+       "duration_seconds",
+       "requested_seconds",
+       "language",
+       "bpm",
+       "key",
+       "seed",
+       "seconds",
+       "backend_seconds",
+       "started_backend",
+       "job_id",
+       "backend_job_id",
+       "queue_seconds",
+       "download_url"
+      ],
+      "title": "GenerateMusicResult",
+      "type": "object"
+     }
+    },
+    "properties": {
+     "error": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/ErrorInfo"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "ok": {
+      "title": "Ok",
+      "type": "boolean"
+     },
+     "result": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/GenerateMusicResult"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     }
+    },
+    "required": [
+     "ok"
+    ],
+    "title": "Envelope[GenerateMusicResult]",
+    "type": "object"
+   },
+   "title": "Generate music"
   }
  ],
  "version": "0.1.0"

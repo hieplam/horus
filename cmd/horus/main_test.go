@@ -21,8 +21,9 @@ var portMap = []string{"mcp", "workflow", "download-model", "check-setup", "inst
 	"api", "ready", // new in the job queue (epic #180, task T5)
 	"stack-mounts",                                                             // new in the job queue (epic #180, task T6)
 	"list-workflows", "describe-workflow", "generate-image", "generate-speech", // the tool commands (ADR 0056)
-	"edit-image", // the tool command of edit_image (ADR 0060)
-	"read-text"}  // the door of the reader of ADR 0063, for the controls
+	"edit-image",     // the tool command of edit_image (ADR 0060)
+	"generate-music", // the tool command of generate_music (ADR 0066)
+	"read-text"}      // the door of the reader of ADR 0063, for the controls
 
 func TestEveryPortMapRowHasACommand(t *testing.T) {
 	for _, name := range portMap {

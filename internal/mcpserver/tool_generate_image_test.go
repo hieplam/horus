@@ -37,6 +37,9 @@ type fakeImages struct {
 	// edits and editResult are the requests and the result of Edit.
 	edits      []generate.EditRequest
 	editResult *generate.EditResult
+	// songs and songResult are the requests and the result of Music.
+	songs      []generate.MusicRequest
+	songResult *generate.MusicResult
 }
 
 func (f *fakeImages) Generate(ctx context.Context, r generate.Request, o generate.Options) (*generate.Result, error) {
@@ -72,6 +75,19 @@ func (f *fakeImages) Edit(ctx context.Context, r generate.EditRequest, o generat
 // CheckEdit is the real argument check of internal/generate: it calls no backend.
 func (f *fakeImages) CheckEdit(r generate.EditRequest) (generate.EditPlan, error) {
 	return generate.New(nil, nil).CheckEdit(r)
+}
+
+// Music records the request, and returns songResult or err.
+func (f *fakeImages) Music(ctx context.Context, r generate.MusicRequest, o generate.Options) (*generate.MusicResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.songs = append(f.songs, r)
+	return f.songResult, f.err
+}
+
+// CheckMusic is the real argument check of internal/generate: it calls no backend.
+func (f *fakeImages) CheckMusic(r generate.MusicRequest) (generate.MusicPlan, error) {
+	return generate.New(nil, nil).CheckMusic(r)
 }
 
 func (f *fakeImages) Running(ctx context.Context) (bool, error) {

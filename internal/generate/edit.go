@@ -96,9 +96,9 @@ func ImageType(head []byte) (ext string, ok bool) {
 	return "", false
 }
 
-// megapixelsOf reads the argument megapixels: nil gives def. ok is false for
+// numberOf reads a number argument: nil gives def. ok is false for
 // a value that is not a number.
-func megapixelsOf(v any, def float64) (float64, bool) {
+func numberOf(v any, def float64) (float64, bool) {
 	switch x := v.(type) {
 	case nil:
 		return def, true
@@ -140,7 +140,7 @@ func validateEdit(w *catalog.Workflow, r EditRequest) (EditPlan, error) {
 			map[string]any{"field": "instruction", "min_chars": lo, "max_chars": hi, "got": n, "rules": list})
 	}
 	p := EditPlan{Workflow: w.Name, Instruction: r.Instruction}
-	mp, ok := megapixelsOf(r.Megapixels, out.DefaultMegapixels)
+	mp, ok := numberOf(r.Megapixels, out.DefaultMegapixels)
 	if !ok || mp < out.MinMegapixels || mp > out.MaxMegapixels {
 		return EditPlan{}, invalid(fmt.Sprintf("megapixels %v is not allowed", r.Megapixels),
 			map[string]any{"field": "megapixels", "min": out.MinMegapixels, "max": out.MaxMegapixels, "default": out.DefaultMegapixels})

@@ -292,19 +292,21 @@ type jobStatus struct {
 	Messages  []json.RawMessage `json:"messages"`
 }
 
-// Images returns the images of all output nodes, in the order of the nodes.
-func (e *historyEntry) Images() []graph.Image {
-	var out []graph.Image
+// Files returns the images and the audio files of all output nodes, in the
+// order of the nodes.
+func (e *historyEntry) Files() []graph.File {
+	var out []graph.File
 	if e.Outputs == nil {
 		return out
 	}
 	for _, k := range e.Outputs.Keys() {
 		var node struct {
 			Images []image `json:"images"`
+			Audio  []image `json:"audio"`
 		}
 		if json.Unmarshal(e.Outputs.Raw(k), &node) == nil {
-			for _, img := range node.Images {
-				out = append(out, graph.Image{Filename: img.Filename, Subfolder: img.Subfolder, Type: img.Type})
+			for _, img := range append(node.Images, node.Audio...) {
+				out = append(out, graph.File{Filename: img.Filename, Subfolder: img.Subfolder, Type: img.Type})
 			}
 		}
 	}
@@ -330,7 +332,7 @@ func (c *Client) entry(ctx context.Context, promptID string) (*historyEntry, err
 
 // History polls the job one time. It returns nil when /history does not know
 // the job yet, and the horus error of jobError when the job failed. A job that
-// is done has its images and its backend time. The end of the job also drops
+// is done has its output files and its backend time. The end of the job also drops
 // its steps.
 func (c *Client) History(ctx context.Context, promptID string) (*graph.Job, error) {
 	e, err := c.entry(ctx, promptID)
@@ -345,7 +347,7 @@ func (c *Client) History(ctx context.Context, promptID string) (*graph.Job, erro
 		return &graph.Job{}, nil
 	}
 	c.forget(promptID)
-	return &graph.Job{Done: true, Images: e.Images(), BackendSeconds: executionSeconds(e)}, nil
+	return &graph.Job{Done: true, Files: e.Files(), BackendSeconds: executionSeconds(e)}, nil
 }
 
 // QueueState reports where the job is in the queue: running, waiting at a
@@ -396,13 +398,13 @@ func (c *Client) Cancel(ctx context.Context, promptID string) {
 	}
 }
 
-// View downloads an output image.
-func (c *Client) View(ctx context.Context, img graph.Image) ([]byte, error) {
-	t := img.Type
+// View downloads an output file.
+func (c *Client) View(ctx context.Context, f graph.File) ([]byte, error) {
+	t := f.Type
 	if t == "" {
 		t = "output"
 	}
-	q := url.Values{"filename": {img.Filename}, "subfolder": {img.Subfolder}, "type": {t}}
+	q := url.Values{"filename": {f.Filename}, "subfolder": {f.Subfolder}, "type": {t}}
 	return c.open(ctx, http.MethodGet, "/view?"+q.Encode(), nil, 120*time.Second)
 }
 

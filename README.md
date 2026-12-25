@@ -1,6 +1,6 @@
 # horus
 
-horus gives an AI agent (Claude Code or Codex) tools to make images and Vietnamese
+horus gives an AI agent (Claude Code or Codex) tools to make images, music and Vietnamese
 speech with local AI models on your own machine. The machine is a Windows PC with an
 NVIDIA GPU, a Mac with Apple Silicon, or a Linux PC with an AMD or NVIDIA GPU. The agent calls the horus MCP server. MCP
 (Model Context Protocol) is the standard way an agent calls tools. horus sets up the
@@ -15,7 +15,8 @@ New here? Read Features, then Quick start.
 |---|---|---|
 | Images (`it-illustration`) | Text to image with FLUX 3 Image Klein. Size 1536×1024, PNG. Runs on your GPU. | [workflow](workflows/it-illustration/README.md) |
 | Vietnamese speech (`vi-speech`) | Vietnamese text to speech, 25 preset voices, WAV or MP3. Runs on the CPU. | [workflow](workflows/vi-speech/README.md) |
-| Tools for any agent | Six MCP tools. `horus register` gives them to an agent in any folder. | [`docs/mcp.md`](docs/mcp.md) |
+| Music (`music-fast`, `music-clear-voice`) | A song or a piece of music from a style, a theme and lyrics. FLAC, 10 to 300 seconds. Runs on your GPU. | [fast](workflows/music-fast/README.md), [clear voice](workflows/music-clear-voice/README.md) |
+| Tools for any agent | Eight MCP tools. `horus register` gives them to an agent in any folder. | [`docs/mcp.md`](docs/mcp.md) |
 | Safe setup and removal | A plan first, then `-yes`. SHA-256 checks. Consent before a package and before a license. `horus uninstall` removes what horus installed. | [`docs/setup.md`](docs/setup.md) |
 | Docker stack | A job queue, the Horus UI and MCP over HTTP. Images and speech. | [stack](docs/setup.md#run-horus-as-a-stack) |
 | Your own workflows | An agent in a clone of this repo builds a new workflow with the comfy MCP server. | [`docs/style-to-workflow.md`](docs/style-to-workflow.md) |
@@ -127,7 +128,7 @@ For an image, the agent returns the path of a PNG. For speech, it returns the pa
 the audio file, its transcript and the share of wrong words. Files go to
 `outputs/` in the user folder (`~/horus` or `%USERPROFILE%\horus`).
 
-A script has no agent. It runs `horus generate-image`, `horus generate-speech` or `horus edit-image`, and reads the
+A script has no agent. It runs `horus generate-image`, `horus generate-speech`, `horus edit-image` or `horus generate-music`, and reads the
 result of the tool as one JSON document from the standard output
 ([the tool commands](docs/mcp.md#the-tool-commands)).
 
@@ -135,16 +136,17 @@ result of the tool as one JSON document from the standard output
 
 | Tool | What it does |
 |---|---|
-| `list_workflows` | Lists the workflows and their kind (image, speech or image-edit). |
+| `list_workflows` | Lists the workflows and their kind (image, speech, image-edit or music). |
 | `describe_workflow` | Gives the rules and the inputs of one workflow. |
 | `install_workflow` | Sets up a workflow. It asks consent first. |
 | `uninstall_workflow` | Removes the files of a workflow. |
 | `generate_image` | Makes a PNG from a workflow and a subject. |
 | `generate_speech` | Makes an audio file and its transcript from a workflow, a text and a voice. |
 | `edit_image` | Edits an image by an instruction, for example cleans a scanned page, and makes a PNG. |
+| `generate_music` | Makes a song or a piece of music (FLAC) from a workflow, a style, a theme and lyrics. |
 
 The usual flow: `list_workflows`, `describe_workflow`, `install_workflow`, then
-`generate_image`, `generate_speech` or `edit_image`. `install_workflow` asks you before a package
+`generate_image`, `generate_speech`, `edit_image` or `generate_music`. `install_workflow` asks you before a package
 step (`accept_setup`) and before the model download (`accept_license`). An error has
 `error.code`, `error.next_step` and `error.action_by`, so the agent knows if it must
 retry, change its call or ask you. An agent in any folder can use the tools. Details:
@@ -156,13 +158,15 @@ retry, change its call or ask you. An agent in any folder can use the tools. Det
 |---|---|---|---|---|---|
 | [`it-illustration`](workflows/it-illustration/README.md) | Text to image, 1536×1024. No style of its own: the caller writes the look. | FLUX 3 Image Klein | image | GPU (ComfyUI) | 11 GB |
 | [`vi-speech`](workflows/vi-speech/README.md) | Vietnamese text to speech, 25 voices, 2 to 4,000 characters. | VieNeu-TTS v3 Turbo | speech | CPU | 1.1 GB |
+| [`music-fast`](workflows/music-fast/README.md) | A song or a piece of music in less than a minute. | ACE-Step 1.5 Turbo | music | GPU (ComfyUI) | 10 GB |
+| [`music-clear-voice`](workflows/music-clear-voice/README.md) | A song whose words are easy to understand, in minutes. | MiniMax Music 3 | music | GPU (ComfyUI) | 12 GB |
 
 Manage them with `horus workflow list`, `install <name>`, `check <name>` and
 `remove <name>`. See [manage workflows](docs/setup.md#manage-workflows-list-install-check-remove).
 
 ## Run horus as a Docker stack
 
-The stack adds a job queue, the Horus UI and MCP over HTTP. It makes images and speech.
+The stack adds a job queue, the Horus UI and MCP over HTTP. It makes images and speech, not music.
 It needs a clone of this repo and Docker (Docker Desktop on Windows or macOS).
 ComfyUI stays on the host: start it with `horus start-comfyui`. The stack never starts it.
 
@@ -258,6 +262,7 @@ and [`docs/style-to-workflow.md`](docs/style-to-workflow.md).
 | [`docs/models.md`](docs/models.md) | The verified model catalog |
 | [`docs/why-flux3-klein.md`](docs/why-flux3-klein.md) | Why FLUX 3 Image Klein, what else was tried, small-GPU traps |
 | [`workflows/vi-speech/README.md`](workflows/vi-speech/README.md) | The speech workflow: voices, tags, limits |
+| [`workflows/music-fast/README.md`](workflows/music-fast/README.md), [`workflows/music-clear-voice/README.md`](workflows/music-clear-voice/README.md) | The music workflows: how to write a song, limits |
 | [`docs/adr/README.md`](docs/adr/README.md) | Decision records |
 | [`ROADMAP.md`](ROADMAP.md) | Where horus goes next |
 
@@ -266,3 +271,4 @@ and [`docs/style-to-workflow.md`](docs/style-to-workflow.md).
 The code and docs in this repo are MIT ([`LICENSE`](LICENSE)). FLUX 3 Image Klein uses
 the FLUX Kommunity License, which you accept on Hugging Face before the download works.
 The vi-speech models use Apache-2.0 (VieNeu-TTS, MOSS Audio Tokenizer Nano) and MIT (Whisper).
+The music models use Apache-2.0 (ACE-Step 1.5, MiniMax Music 3).

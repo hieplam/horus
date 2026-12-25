@@ -31,11 +31,11 @@ func TestEditImageGivesTheArgumentsToTheService(t *testing.T) {
 		t.Fatalf("regions of the request: %s; of a call with none: %v", got, images.edits[0].Regions)
 	}
 	bad := callTool(t, cs, "edit_image", map[string]any{"workflow": "image-edit", "image": "/in/a.png", "instruction": "x", "regions": "all"})
-	if e, _ := envelopeOf(t, bad)["error"].(map[string]any); !bad.IsError || e["message"] != "regions must be a list" {
+	if e, _ := envelopeOf(t, bad)["error"].(map[string]any); !bad.IsError || e["message"] != `regions must be a list, not "all"` {
 		t.Fatalf("regions that is no list: %v", e)
 	}
 	res := callTool(t, cs, "edit_image", map[string]any{"workflow": "image-edit", "image": "/in/a.png", "instruction": "x", "megapixels": "big"})
-	if e, _ := envelopeOf(t, res)["error"].(map[string]any); !res.IsError || e["message"] != "megapixels must be a number" {
+	if e, _ := envelopeOf(t, res)["error"].(map[string]any); !res.IsError || e["message"] != `megapixels must be a number, not "big"` {
 		t.Fatalf("megapixels that is no number: %v", e)
 	}
 }

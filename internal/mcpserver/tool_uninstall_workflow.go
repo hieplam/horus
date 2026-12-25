@@ -24,7 +24,7 @@ func uninstallWorkflow(images Images, setup Setup, speech Speech, m *Models) too
 	return tool{
 		name:  "uninstall_workflow",
 		title: "Uninstall a workflow",
-		description: "Delete the model files of one workflow (image or speech) to free disk space. A file that another installed workflow also " +
+		description: "Delete the model files of one workflow to free disk space. A file that another installed workflow also " +
 			"uses is kept unless remove_shared=true. Without confirm=true nothing is deleted: the call returns the error " +
 			"CONFIRMATION_REQUIRED with the list of files and sizes. Show it to the user, then call again with confirm=true.",
 		annotations: &mcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: ptr(true), IdempotentHint: true, OpenWorldHint: ptr(false)},

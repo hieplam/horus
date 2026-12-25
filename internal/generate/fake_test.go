@@ -250,7 +250,7 @@ func (f *fakeComfy) History(ctx context.Context, id string) (*graph.Job, error) 
 	case job.Mode == NoImage:
 		return &graph.Job{Done: true, BackendSeconds: ptr(3.5)}, nil
 	}
-	return &graph.Job{Done: true, Images: []graph.Image{{Filename: id + ".png", Type: "output"}}, BackendSeconds: ptr(3.5)}, nil
+	return &graph.Job{Done: true, Files: []graph.File{{Filename: id + ".png", Type: "output"}}, BackendSeconds: ptr(3.5)}, nil
 }
 
 func (f *fakeComfy) QueueState(ctx context.Context, id string) (graph.Queue, error) {
@@ -276,7 +276,7 @@ func (f *fakeComfy) Cancel(ctx context.Context, id string) {
 }
 
 // View returns the 8 bytes of the PNG signature and the name of the image.
-func (f *fakeComfy) View(ctx context.Context, img graph.Image) ([]byte, error) {
+func (f *fakeComfy) View(ctx context.Context, img graph.File) ([]byte, error) {
 	return []byte("\x89PNG\r\n\x1a\n" + img.Filename), nil
 }
 

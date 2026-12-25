@@ -1,0 +1,206 @@
+{
+  "manifest_version": 1,
+  "name": "music-clear-voice",
+  "kind": "music",
+  "title": "Music, clear voice",
+  "summary": "Make a song whose words are easy to understand. It takes minutes for one song. You write the style (the sound), the theme (the mood and the story) and the lyrics. horus sends them to the model exactly as written and adds no style. Write enough lyrics for the length: with few lyrics the model ends the song early.",
+  "good_for": [
+    "A song whose words must be easy to understand",
+    "A calm or acoustic song with one clear voice in front"
+  ],
+  "not_good_for": [
+    "A song when time matters: music-fast takes less than a minute",
+    "Few lyrics and a long song: the model often ends early, and horus gives the error GENERATION_FAILED",
+    "Music with no voice: it ended early in the one run with no lyrics. Use music-fast",
+    "Many songs one after the other: some songs come out broken, also with the full length. Listen to each song",
+    "A copy of a real singer, a real band or a real song",
+    "A song longer than 300 seconds"
+  ],
+  "output": {
+    "format": "flac",
+    "min_seconds": 10,
+    "max_seconds": 300,
+    "default_seconds": 60,
+    "note": "Stereo. duration_seconds is the most that the model makes. It ends the song by itself when it has sung the lyrics. A song shorter than 80 % of the request is an error, so ask for a length that the lyrics fill. It also stops at duration_seconds in the middle of the lyrics."
+  },
+  "style": {
+    "min_chars": 1,
+    "max_chars": 1500,
+    "how_to_write": "Your words for the sound, in up to three paragraphs. horus writes the label 'Global Metadata: ', the BPM, the key and the theme on the first line, then your style as written. It adds no other word.",
+    "rules": [
+      "Write the genre, the mood of the sound and the kind of recording in the first line.",
+      "Start one line with 'Vocal Details:' and describe the voice: how many voices, male or female, how it sings. Write that the voice is clear and in front when the words matter.",
+      "Start one line with 'Arrangement:' and name the instruments, and what changes from the verse to the chorus.",
+      "Do not write the BPM or the key in the style: give the arguments bpm and key.",
+      "Describe the sound that you want. Do not name a real singer or a real band."
+    ],
+    "examples": [
+      "Acoustic folk pop. Warm studio recording, wide and clear.\nVocal Details: One young female voice, clear and close, each word easy to hear. Soft harmony in the chorus.\nArrangement: Nylon guitar and bamboo flute, light hand drums, upright bass. The verses are quiet, the chorus opens with strings.",
+      "Calm piano ballad. Close and dry studio recording.\nVocal Details: One warm male voice, soft and clear, in front of the piano.\nArrangement: Grand piano alone in the verses. A cello joins in the chorus."
+    ]
+  },
+  "theme": {
+    "min_chars": 0,
+    "max_chars": 400,
+    "how_to_write": "Optional. Your words for the mood and the story.",
+    "rules": [
+      "Write what the song is about and how it feels, in one to three sentences.",
+      "Do not repeat the style here: the genre and the instruments belong in the style.",
+      "Do not write the words of the song here: they belong in the lyrics."
+    ],
+    "examples": [
+      "A hopeful morning on a river harbour. A small boat leaves and will come home.",
+      "A quiet evening after the harvest. Two old friends remember a long road."
+    ]
+  },
+  "lyrics": {
+    "min_chars": 0,
+    "max_chars": 3000,
+    "how_to_write": "Optional. The words of the song with section tags. The song is as long as the lyrics. With no lyrics, horus sends the tag [Instrumental] and the music has no voice.",
+    "rules": [
+      "Put a section tag alone on its line before each part: [Intro], [Verse], [Pre-Chorus], [Chorus], [Bridge], [Instrumental], [Outro].",
+      "Write one sung line on each line, of 4 to 12 words, and an empty line between the parts.",
+      "Write the words with their marks, for example each Vietnamese tone mark. The model sings what is written.",
+      "Write enough lyrics for the length. For 60 seconds: 2 verses and the chorus two times, 16 lines or more. For 120 seconds: also a bridge and an outro, 28 lines or more.",
+      "Repeat the chorus in full each time that it is sung. Do not write 'chorus x2'."
+    ],
+    "examples": [
+      "[Verse]\nTrời vừa hửng sáng trên bến sông quê\nChiếc thuyền con nhẹ trôi theo gió về\nNgười gác đèn thổi tắt ngọn lửa đêm\nChào ngày mới với nụ cười dịu êm\n\n[Chorus]\nƠi con thuyền ra khơi cùng nắng sớm\nMang ước mơ đi qua ngàn con sóng\nDù xa xôi vẫn nhớ ánh đèn vàng\nĐợi ta về trong tiếng hát mênh mang\n\n[Verse]\nChợ sớm đông vui rộn tiếng nói cười\nMẹ gánh rau xanh, em bé vẫy người\nMùi bánh thơm bay khắp con đường nhỏ\nLá cờ trên mái nhà bay trong gió\n\n[Chorus]\nƠi con thuyền ra khơi cùng nắng sớm\nMang ước mơ đi qua ngàn con sóng\nDù xa xôi vẫn nhớ ánh đèn vàng\nĐợi ta về trong tiếng hát mênh mang\n\n[Outro]\nĐợi ta về trong tiếng hát mênh mang"
+    ]
+  },
+  "languages": [],
+  "default_language": null,
+  "language_note": "The model takes no language: it reads the language from the lyrics, so do not give the argument language. The makers do not state which languages it sings. Vietnamese and English ran on this machine.",
+  "bpm": {
+    "min": 30,
+    "max": 300,
+    "default": null,
+    "note": "Without bpm the model chooses the tempo."
+  },
+  "keys": [
+    "C major",
+    "C# major",
+    "Db major",
+    "D major",
+    "D# major",
+    "Eb major",
+    "E major",
+    "F major",
+    "F# major",
+    "Gb major",
+    "G major",
+    "G# major",
+    "Ab major",
+    "A major",
+    "A# major",
+    "Bb major",
+    "B major",
+    "C minor",
+    "C# minor",
+    "Db minor",
+    "D minor",
+    "D# minor",
+    "Eb minor",
+    "E minor",
+    "F minor",
+    "F# minor",
+    "Gb minor",
+    "G minor",
+    "G# minor",
+    "Ab minor",
+    "A minor",
+    "A# minor",
+    "Bb minor",
+    "B minor"
+  ],
+  "default_key": null,
+  "examples": [
+    {
+      "style": "Acoustic folk pop. Warm studio recording, wide and clear.\nVocal Details: One warm male voice, clear and close, each word easy to hear. Soft harmony in the chorus.\nArrangement: Fingerpicked steel guitar and upright bass, light brushes on the drums. The verses are quiet, the chorus opens with strings.",
+      "theme": "A hopeful morning on a river harbour. A small boat leaves and will come home.",
+      "lyrics": "[Verse]\nThe lamp is out, the harbour wakes\nA small boat turns to meet the day\nThe baker opens up his door\nAnd bread and salt are on the way\n\n[Verse]\nA red scarf waves above the wall\nThe gulls go round, the children run\nThe rope is loose, the oars are wet\nThe river carries us to the sun\n\n[Chorus]\nRow on, row on, the light is wide\nWe leave with morning and the tide\nRow on, row on, and when it's done\nWe bring the evening home as one\n\n[Verse]\nWe pass the mill, we pass the bridge\nThe fields are gold on either side\nAn old man lifts his hat to us\nAnd we sing back across the tide\n\n[Chorus]\nRow on, row on, the light is wide\nWe leave with morning and the tide\nRow on, row on, and when it's done\nWe bring the evening home as one\n\n[Outro]\nWe bring the evening home as one",
+      "duration_seconds": 60,
+      "bpm": 100,
+      "key": "D major",
+      "seed": 11,
+      "audio": "examples/river-harbour-en.mp3"
+    },
+    {
+      "style": "Acoustic folk pop. Warm studio recording, wide and clear.\nVocal Details: One young female voice, clear and close, each word easy to hear. Soft harmony in the chorus.\nArrangement: Nylon guitar and bamboo flute, light hand drums, upright bass. The verses are quiet, the chorus opens with strings.",
+      "theme": "A hopeful morning on a river harbour. A small boat leaves and will come home.",
+      "lyrics": "[Verse]\nTrời vừa hửng sáng trên bến sông quê\nChiếc thuyền con nhẹ trôi theo gió về\nNgười gác đèn thổi tắt ngọn lửa đêm\nChào ngày mới với nụ cười dịu êm\n\n[Chorus]\nƠi con thuyền ra khơi cùng nắng sớm\nMang ước mơ đi qua ngàn con sóng\nDù xa xôi vẫn nhớ ánh đèn vàng\nĐợi ta về trong tiếng hát mênh mang\n\n[Verse]\nChợ sớm đông vui rộn tiếng nói cười\nMẹ gánh rau xanh, em bé vẫy người\nMùi bánh thơm bay khắp con đường nhỏ\nLá cờ trên mái nhà bay trong gió\n\n[Chorus]\nƠi con thuyền ra khơi cùng nắng sớm\nMang ước mơ đi qua ngàn con sóng\nDù xa xôi vẫn nhớ ánh đèn vàng\nĐợi ta về trong tiếng hát mênh mang\n\n[Outro]\nĐợi ta về trong tiếng hát mênh mang",
+      "duration_seconds": 60,
+      "bpm": 96,
+      "key": "G major",
+      "seed": 7,
+      "audio": "examples/river-harbour-vi.mp3"
+    }
+  ],
+  "limit_sources": {
+    "texts": "The model takes at most 5,000 tokens (MAX_PROMPT_TOKENS of comfy/ldm/minimax_music/ar.py). Measured with the tokenizer of the text encoder file: 0.24 tokens for each character in English, 0.31 in Vietnamese and 0.98 in Hindi, the most of 6 languages. 1,500 + 400 + 3,000 = 4,900 characters.",
+    "seconds": "The node takes at most 360. The owner set 300 (docs/specs/2026-12-25-generate-music.md). The least of 10 and the default of 60 are assumed.",
+    "bpm_and_keys": "Assumed: the same as music-fast, so that one call fits both. The model reads them as text."
+  },
+  "timing": {
+    "measured_seconds": [
+      82,
+      600
+    ],
+    "hardware": "AMD GPU with 32 GB VRAM, ComfyUI 0.50.0: a song of 60 to 120 seconds",
+    "note": "A song of 60 seconds took 82 s. Songs of 90 to 120 seconds took 170 to 600 s. horus loads the model again for each song."
+  },
+  "graph": {
+    "file": "workflow.json",
+    "node_count": 9,
+    "no_lyrics": "[Instrumental]",
+    "free_memory_first": true,
+    "style_text": [
+      {
+        "before": "Global Metadata: "
+      },
+      {
+        "arg": "bpm",
+        "after": " BPM. "
+      },
+      {
+        "arg": "key",
+        "after": ". "
+      },
+      {
+        "arg": "theme",
+        "after": "\n"
+      },
+      {
+        "arg": "style"
+      }
+    ],
+    "inputs": {
+      "style_text": {
+        "class_type": "MiniMaxMusic3TextEncode",
+        "input": "caption"
+      },
+      "lyrics": {
+        "class_type": "MiniMaxMusic3TextEncode",
+        "input": "lyrics"
+      },
+      "seed": [
+        {
+          "class_type": "MiniMaxMusic3TextEncode",
+          "input": "seed"
+        },
+        {
+          "class_type": "KSampler",
+          "input": "seed"
+        }
+      ],
+      "duration_seconds": {
+        "class_type": "MiniMaxMusic3TextEncode",
+        "input": "max_duration"
+      },
+      "filename_prefix": {
+        "class_type": "SaveAudioAdvanced",
+        "input": "filename_prefix"
+      }
+    }
+  }
+}

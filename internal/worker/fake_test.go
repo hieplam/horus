@@ -224,7 +224,7 @@ func (f *fakeComfy) History(_ context.Context, id string) (*graph.Job, error) {
 	}
 	j.ended = true
 	secs := 3.5
-	return &graph.Job{Done: true, Images: []graph.Image{{Filename: id + ".png", Type: "output"}}, BackendSeconds: &secs}, nil
+	return &graph.Job{Done: true, Files: []graph.File{{Filename: id + ".png", Type: "output"}}, BackendSeconds: &secs}, nil
 }
 
 func (f *fakeComfy) QueueState(_ context.Context, id string) (graph.Queue, error) {
@@ -254,7 +254,7 @@ func (f *fakeComfy) Upload(ctx context.Context, name string, data []byte) (strin
 	return "horus/" + name, nil
 }
 
-func (f *fakeComfy) View(_ context.Context, img graph.Image) ([]byte, error) {
+func (f *fakeComfy) View(_ context.Context, img graph.File) ([]byte, error) {
 	return []byte("\x89PNG\r\n\x1a\n" + img.Filename), nil
 }
 

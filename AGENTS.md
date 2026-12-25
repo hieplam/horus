@@ -1,7 +1,7 @@
 # horus: rules for AI agents
 
 You are an agent (Claude Code, Codex, or similar) in a clone of this repo. The
-user describes an outcome. The user does not need to know ComfyUI. There are four
+user describes an outcome. The user does not need to know ComfyUI. There are five
 kinds of work:
 
 - **Make an image.** Call the horus MCP server: `list_workflows`,
@@ -15,6 +15,9 @@ kinds of work:
 - **Make speech.** Call the horus MCP server: `list_workflows`,
   `describe_workflow` of a workflow of the kind `speech`, then
   `generate_speech`. Compare the `transcript` of the result with your text.
+- **Make music.** Call the horus MCP server: `list_workflows`,
+  `describe_workflow` of a workflow of the kind `music`, then
+  `generate_music`. You cannot listen to the song: give the user the path.
 - **Build or debug a workflow, or change horus.** Use the comfy MCP tools and
   the `horus` program of this repo.
 
@@ -36,7 +39,9 @@ kinds of work:
 | Edit an image by an instruction, for example clean a scanned page | The horus MCP server: `list_workflows`, `describe_workflow`, `edit_image` ([`docs/mcp.md`](docs/mcp.md#edit_image)). [`workflows/image-edit/README.md`](workflows/image-edit/README.md) shows how to write the instruction, and [`prompts/flux3-klein/clean-scanned-page.md`](prompts/flux3-klein/clean-scanned-page.md) is the saved prompt for a scanned page. On the direct path, `image` is the absolute path of the file. In the stack, first send the file to [the upload route](docs/mcp.md#the-upload-route) and give its id, or give the `job_id` of an earlier image. For text that must stay right, give `regions` (a box and its text), and read `text_check` of the result: the words that the reader read differently ([the regions](docs/mcp.md#the-regions-and-the-check-of-the-text)). `text_check` needs `HORUS_READER=claude` on the machine of horus. |
 | Change the reader of the text of an image (`internal/textread`: its program, its model or its prompt) | [ADR 0063](docs/adr/0063-a-vision-model-reads-the-text-back-behind-controls.md). Run `python3 tests/edit/controls.py --horus <horus> <work folder>` with `HORUS_READER` set: the reader must qualify (8 of 8 and 8 of 8). Put the numbers in the pull request. |
 | Make speech with an existing speech workflow | The horus MCP server: `list_workflows`, `describe_workflow`, `generate_speech` ([`docs/mcp.md`](docs/mcp.md#generate_speech)). The result has the path of the audio file and its transcript. |
-| Make an image or speech, or edit an image, from a script, which has no agent | The 5 tool commands: `horus list-workflows`, `horus describe-workflow <workflow>`, `horus generate-image`, `horus generate-speech` and `horus edit-image`. Each one prints the envelope of the MCP tool with the same name as one JSON document on the standard output, and its exit code is 0 only when `ok` is `true`. `-docker` calls horus in the stack ([the tool commands](docs/mcp.md#the-tool-commands)). A change of the arguments of one of these 5 tools also changes the flags of its command (`internal/cli/tools.go`). |
+| Make music with an existing music workflow | The horus MCP server: `list_workflows`, `describe_workflow`, `generate_music` ([`docs/mcp.md`](docs/mcp.md#generate_music)). [`workflows/music-fast/README.md`](workflows/music-fast/README.md) and [`workflows/music-clear-voice/README.md`](workflows/music-clear-voice/README.md) show how to write the style, the theme and the lyrics. It runs on the direct path only, not in the stack. |
+| Change `generate_music`, a music workflow or its limits | [ADR 0066](docs/adr/0066-the-kind-music-and-the-tool-generate-music.md) and [ADR 0067](docs/adr/0067-a-call-over-a-limit-stops-before-any-work.md). With the model files on the machine, also run `HORUS_MUSIC_REAL=1 go test -tags goal -count=1 -timeout 60m -run TestMusicByDescription -v ./goals/2026-12-25-generate-music`. |
+| Make an image, speech or music, or edit an image, from a script, which has no agent | The 6 tool commands: `horus list-workflows`, `horus describe-workflow <workflow>`, `horus generate-image`, `horus generate-speech`, `horus edit-image` and `horus generate-music`. Each one prints the envelope of the MCP tool with the same name as one JSON document on the standard output, and its exit code is 0 only when `ok` is `true`. `-docker` calls horus in the stack ([the tool commands](docs/mcp.md#the-tool-commands)). A change of the arguments of one of these 6 tools also changes the flags of its command (`internal/cli/tools.go`). |
 | A new style, a new model, a new workflow | [`docs/style-to-workflow.md`](docs/style-to-workflow.md) |
 | `generate_image`, `generate_speech` or another horus tool fails | Read `error.code`, `error.action_by` and `error.next_step`. The codes: [`docs/mcp.md`](docs/mcp.md#error-codes) |
 | A comfy MCP run fails while you build a workflow | [`docs/running-workflows.md`](docs/running-workflows.md) |
@@ -59,8 +64,8 @@ text-to-image workflow. Its name does not mean a style. Its README tells you
 how to write the subject.
 
 **Two MCP servers.** The horus MCP server (`horus`, [`docs/mcp.md`](docs/mcp.md))
-is the product. Every agent makes images and speech with it: it calls `list_workflows`,
-`describe_workflow`, `generate_image` and `generate_speech`, and never sees ComfyUI or the speech worker. The comfy MCP
+is the product. Every agent makes images, speech and music with it: it calls `list_workflows`,
+`describe_workflow`, `generate_image`, `generate_speech` and `generate_music`, and never sees ComfyUI or the speech worker. The comfy MCP
 server (`comfy-mcp`) is the low-level tool for work on this repo only: build,
 check and debug a workflow. A user's agent never gets it: `horus register` adds only `horus`. When you change a workflow, keep its `manifest.json` true, because the
 horus server shows it to every caller.
@@ -128,12 +133,12 @@ docs/adr/                         the decision records (ADRs): one file for one 
 docs/specs/                       the spec of each piece of work: the ratified goal rows and the design
 goals/<spec stem>/                the goal suite of one spec: one test function for each goal row (go test -tags goal)
 goals/link_test.go                the link check: each suite has a spec, each goal row has a function, each ratchet has an entry in the baseline file of its suite
-cmd/horus/                        wiring: main.go (the command table), wiring.go (creates the adapters and gives them to the services) and toolcall.go (the MCP client of the 5 tool commands)
+cmd/horus/                        wiring: main.go (the command table), wiring.go (creates the adapters and gives them to the services) and toolcall.go (the MCP client of the 6 tool commands)
 internal/cli/                     handler: one file for each command group (flags in, text out)
-internal/mcpserver/               handler: the 7 MCP tools, the envelope, the progress notifications, the readiness of the stack (the 4 checks) and the NOT_READY gate, /mcp over Streamable HTTP (http.go), the download route (files.go) and the upload route (uploads.go)
+internal/mcpserver/               handler: the 8 MCP tools, the envelope, the progress notifications, the readiness of the stack (the 4 checks) and the NOT_READY gate, /mcp over Streamable HTTP (http.go), the download route (files.go) and the upload route (uploads.go)
 internal/webui/                   handler: the HTTP routes of horus api that are not MCP: the Horus UI (the page with go:embed, /api/summary, /api/events), /readyz and /livez; webui/uifixture holds the two fixtures of the page
 internal/worker/                  handler: the loop of horus worker: the image slots and the speech slots (each speech slot has its own speech worker), the gate of ComfyUI, the heartbeat, the worker lock, the sweep, the deletion of old jobs
-internal/generate/                service: make one image, edit one image by an instruction (edit.go), keep the input images that a caller uploads (input.go), the regions of an edit: the layout table and the words of two texts that differ (regions.go, pure), and the check of the text of a result with the reader (textcheck.go)
+internal/generate/                service: make one image, edit one image by an instruction (edit.go), keep the input images that a caller uploads (input.go), the regions of an edit: the layout table and the words of two texts that differ (regions.go, pure), the check of the text of a result with the reader (textcheck.go), and make one song: the limits, the join of the texts and the check of the length (music.go), with the length of a FLAC file (flac.go, pure)
 internal/speak/                   service: make one speech file (the checks of generate_speech and the plan of a speech job, the speech worker)
 internal/provision/               service: set up a machine (backend, model files, comfy-mcp and `horus comfy-mcp`, register, the plan of `horus setup`, the plan of `horus uninstall`)
 internal/doctor/                  service: the checks of `horus doctor`
@@ -154,10 +159,12 @@ scripts/                          check.sh (the check command: the fast tier and
 tests/                            mcp_contract.py (the contract test of the MCP server, fake ComfyUI, no GPU), stack-sandbox.yaml (the workflows folder of a test stack), peak_load.py (the peak tool: many agents at once), workflow_parity.py, requirements.txt
 tests/speech/                     the tests with the real speech models (not in CI): baseline.py, voices.py (measures each voice for voice_details of the manifest), worker_real.py (it runs only with HORUS_SPEECH_REAL=1), real_run.py and sentences.json (the real run of the goal suite), word_times.py (it measures the error of the field words of generate_speech)
 tests/edit/                       the tools of the mechanical proof of edit_image (not in CI): make_fixture.py and fixture/ (the synthetic scanned spread, its regions, the two instructions and regions.json: the argument regions of its 8 kept texts), controls.json (8 texts with one changed character), pixels.py (the pixel numbers of an edit; --check compares them with the limits of the spec), crops.py, blind.py (the blind set of the reader), score.py (the numbers of a reader; --check tells if it qualifies), controls.py (the 16 controls through horus read-text)
+tests/music/                      audio.py (the length and the mean volume of an audio file; --check compares them with the limits of the spec, --selftest runs its controls) and song/ (the style, the theme and the lyrics of the real run of the goal suite)
 tests/quality/                    blind_pairs.py: the blind test of two sets of pictures by a person (not in CI). `make` writes the page with the pairs in a random order, `check` applies the rule of the spec to the answers, `selftest` runs its controls
 workflows/embed.go                the go:embed line: the program holds each workflow folder (add a new folder there)
 workflows/<name>/                 an image workflow: manifest.json, workflow.json, models.json, README.md, examples/
 workflows/image-edit/             the image-edit workflow (kind image-edit): the same files as an image workflow; its graph takes an input image
+workflows/music-fast/, workflows/music-clear-voice/    the music workflows (kind music): the same files as an image workflow; examples/ holds short audio files
 workflows/vi-speech/              the speech workflow (kind speech): manifest.json, models.json, README.md, examples/ (two example audio files). No graph
 workflows/_template/README.md     template for a new workflow README
 prompts/<family>/<name>.md        one saved prompt each, with its result

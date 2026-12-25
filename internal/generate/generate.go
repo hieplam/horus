@@ -1,4 +1,5 @@
-// Package generate makes one image from one workflow.
+// Package generate makes one image, one edit of an image (edit.go) or one song
+// (music.go) from one workflow of ComfyUI.
 //
 // The steps:
 //  1. Check the arguments against the workflow manifest (subject length, size and seed).
@@ -76,8 +77,8 @@ type ComfyUI interface {
 	QueueState(ctx context.Context, jobID string) (graph.Queue, error)
 	// Cancel stops or removes the job. Errors are ignored.
 	Cancel(ctx context.Context, jobID string)
-	// View downloads one output image.
-	View(ctx context.Context, img graph.Image) ([]byte, error)
+	// View downloads one output file.
+	View(ctx context.Context, f graph.File) ([]byte, error)
 	// Upload gives the server one input image, and returns the name that a
 	// LoadImage node takes for it. A second upload with the same name
 	// replaces the first.
@@ -428,6 +429,13 @@ type render struct {
 	before func(ctx context.Context) (map[string]any, error)
 	// steps overrides the step count of the sampler node, or is nil.
 	steps *int64
+	// makes is what the job gives, for the text of an error. "": an image.
+	makes string
+	// accept, when it is not nil, checks the bytes of the result before horus
+	// writes a file. Its error is the error of the call, and no file is kept.
+	accept func(data []byte, jobID string) error
+	// freeFirst unloads the models of the backend just before the job goes in.
+	freeFirst bool
 	// path is the file to write.
 	path string
 }
@@ -437,7 +445,7 @@ type render struct {
 func wrongKind(w *catalog.Workflow, tool, makes, want string) *herr.Error {
 	k := w.Kind()
 	e := invalid(fmt.Sprintf("workflow %s is of the kind %s: %s %s only", pyQuote(w.Name), pyQuote(k), tool, makes),
-		map[string]any{"field": "workflow", "kind": k})
+		map[string]any{"field": "workflow", "got": w.Name, "kind": k, "allowed": catalog.NamesOf(want)})
 	e.NextStep = fmt.Sprintf("Call %s with workflow=%s, or choose a workflow of the kind %s from list_workflows.", catalog.ToolOf(k), pyQuote(w.Name), want)
 	return e
 }
@@ -458,9 +466,28 @@ func check(r Request) (*catalog.Workflow, Plan, error) {
 	return w, p, nil
 }
 
+// place is one input of one node: where a value of the call goes in the graph.
+type place struct {
+	ClassType string `json:"class_type"`
+	Input     string `json:"input"`
+}
+
+// placesOf reads an entry of graph.inputs: one place, or a list of places
+// that all get the same value.
+func placesOf(raw json.RawMessage) ([]place, error) {
+	if bytes.HasPrefix(bytes.TrimSpace(raw), []byte("[")) {
+		var list []place
+		err := json.Unmarshal(raw, &list)
+		return list, err
+	}
+	var one place
+	err := json.Unmarshal(raw, &one)
+	return []place{one}, err
+}
+
 // run is steps 2 to 7. t0 is the start of the call, for Result.Seconds. It
 // gives the result without the width, the height and the seed, which the
-// caller knows, and the bytes of the PNG.
+// caller knows, and the bytes of the file.
 func (s *Service) run(ctx context.Context, w *catalog.Workflow, req render, o Options, t0 time.Time) (*Result, []byte, error) {
 	report := o.Report
 	if report == nil {
@@ -536,23 +563,22 @@ func (s *Service) run(ctx context.Context, w *catalog.Workflow, req render, o Op
 		return nil, nil, fmt.Errorf("manifest.json of %s has no graph.inputs", w.Name)
 	}
 	for _, key := range inputs.Keys() {
-		var where struct {
-			ClassType string `json:"class_type"`
-			Input     string `json:"input"`
-		}
-		if err := inputs.Decode(key, &where); err != nil {
+		where, err := placesOf(inputs.Raw(key))
+		if err != nil {
 			return nil, nil, fmt.Errorf("manifest.json of %s: graph.inputs.%s: %w", w.Name, key, err)
 		}
 		v, ok := values[key]
 		if !ok {
 			return nil, nil, fmt.Errorf("KeyError: %s", pyQuote(key))
 		}
-		id, err := nodeID(api, where.ClassType)
-		if err != nil {
-			return nil, nil, err
-		}
-		if err := api.Node(id).Inputs.Set(where.Input, v); err != nil {
-			return nil, nil, err
+		for _, at := range where {
+			id, err := nodeID(api, at.ClassType)
+			if err != nil {
+				return nil, nil, err
+			}
+			if err := api.Node(id).Inputs.Set(at.Input, v); err != nil {
+				return nil, nil, err
+			}
 		}
 	}
 
@@ -571,6 +597,9 @@ func (s *Service) run(ctx context.Context, w *catalog.Workflow, req render, o Op
 		return nil, nil, err
 	}
 
+	if req.freeFirst {
+		c.Free(ctx)
+	}
 	promptID, err := c.Submit(ctx, api)
 	if err != nil {
 		return nil, nil, err
@@ -590,13 +619,22 @@ func (s *Service) run(ctx context.Context, w *catalog.Workflow, req render, o Op
 		return nil, nil, err
 	}
 
-	images := job.Images
-	if len(images) == 0 {
-		return nil, nil, herr.New("GENERATION_FAILED", "the job finished without an image", map[string]any{"job_id": promptID})
+	files := job.Files
+	if len(files) == 0 {
+		makes := req.makes
+		if makes == "" {
+			makes = "an image"
+		}
+		return nil, nil, herr.New("GENERATION_FAILED", "the job finished without "+makes, map[string]any{"job_id": promptID})
 	}
-	data, err := c.View(ctx, images[0])
+	data, err := c.View(ctx, files[0])
 	if err != nil {
 		return nil, nil, err
+	}
+	if req.accept != nil {
+		if err := req.accept(data, promptID); err != nil {
+			return nil, nil, err
+		}
 	}
 	if err := os.MkdirAll(filepath.Dir(req.path), 0o755); err != nil {
 		return nil, nil, err
@@ -618,7 +656,7 @@ func (s *Service) run(ctx context.Context, w *catalog.Workflow, req render, o Op
 		JobID:          promptID,
 		BackendJobID:   promptID,
 		Steps:          steps,
-		ComfyOutput:    images[0].Filename,
+		ComfyOutput:    files[0].Filename,
 	}, data, nil
 }
 

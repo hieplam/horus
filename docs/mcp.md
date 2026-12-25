@@ -1,14 +1,14 @@
 # horus as an MCP server
 
-The horus MCP server lets any AI agent on this PC make an image or speech, or
-edit an image, with a named workflow. The agent calls seven tools. It does not need to know ComfyUI,
+The horus MCP server lets any AI agent on this PC make an image, speech or
+music, or edit an image, with a named workflow. The agent calls eight tools. It does not need to know ComfyUI,
 the model files, the graph, the GPU, the speech model, Python or ffmpeg.
 
 Terms:
 
 - **MCP (Model Context Protocol):** the standard way for an agent to call the tools of another program.
 - **stdio:** the agent harness starts the server as a child process and sends messages through its standard input and output. Nothing listens on the network.
-- **Workflow:** one model and what it makes, a folder under `workflows/`. A workflow has a kind: `image` (a model and its ComfyUI graph), `speech`, or `image-edit` (a model and its ComfyUI graph that takes an input image). A workflow has no style of its own. The server offers each folder that has a `manifest.json`.
+- **Workflow:** one model and what it makes, a folder under `workflows/`. A workflow has a kind: `image` (a model and its ComfyUI graph), `speech`, `image-edit` (a model and its ComfyUI graph that takes an input image), or `music` (a model and its ComfyUI graph that makes an audio file). A workflow has no style of its own. The server offers each folder that has a `manifest.json`.
 - **Envelope:** the one result shape that every tool returns (below).
 
 The server is one process: `horus mcp`. It starts no other horus process.
@@ -323,23 +323,26 @@ it starts ComfyUI, and `horus stop-comfyui` reads it.
 
 | Tool | Does | Changes the PC |
 |---|---|---|
-| `list_workflows` | Lists the workflows: name, `kind` (`image`, `speech` or `image-edit`), summary, `good_for`, `not_good_for`, default size, measured time, `install_state`. | No |
-| `describe_workflow(workflow)` | One workflow in full, with its `kind`. An image workflow shows size limits and how to write the subject (rules and examples). A speech workflow shows `text` (limits), `voices`, `voice_details` (the gender, the accent, the style and the measured pitch of each voice), `default_voice`, `tags`, `formats` and `word_times` (the measured error of the field `words` of `generate_speech`), and no graph. An image-edit workflow shows `output` (the megapixels of the result) and `instruction` (limits, rules and examples with the input image and the result). Each kind shows the license and the state of each model file. | No |
+| `list_workflows` | Lists the workflows: name, `kind` (`image`, `speech`, `image-edit` or `music`), summary, `good_for`, `not_good_for`, default size, measured time, `install_state`. | No |
+| `describe_workflow(workflow)` | One workflow in full, with its `kind`. An image workflow shows size limits and how to write the subject (rules and examples). A speech workflow shows `text` (limits), `voices`, `voice_details` (the gender, the accent, the style and the measured pitch of each voice), `default_voice`, `tags`, `formats` and `word_times` (the measured error of the field `words` of `generate_speech`), and no graph. An image-edit workflow shows `output` (the megapixels of the result) and `instruction` (limits, rules and examples with the input image and the result). A music workflow shows `style`, `theme` and `lyrics` (limits, rules and examples of each text), `output` (the seconds), `languages`, `bpm`, `keys` and `examples` (whole calls with their audio). Each kind shows the license and the state of each model file. | No |
 | `install_workflow(workflow, accept_license=false, accept_setup=false)` | Downloads and verifies the model files. Without `accept_license=true` it returns `LICENSE_CONFIRMATION_REQUIRED` with the license, the size and the steps of the plan (`details.steps`: one step for each model file to download, with its folder). When the machine needs a setup step (ComfyUI for an image workflow; Python 3.12, FFmpeg or the speech venv for a speech workflow), it first runs the setup plan: without `accept_setup=true` it returns `SETUP_CONFIRMATION_REQUIRED` with the steps. In the stack, the plan holds only model files: in `HORUS_MODELS_DIR` for an image workflow, in the speech models folder for a speech workflow ([the model files in the stack](#the-model-files-in-the-stack)). | Yes: downloads GB, installs ComfyUI, a venv and a system package |
 | `uninstall_workflow(workflow, confirm=false, remove_shared=false)` | Deletes the model files of an image workflow or a speech workflow. Without `confirm=true` it returns `CONFIRMATION_REQUIRED` with the plan. A file that another workflow of the same kind lists is kept unless `remove_shared=true`. In the stack, it deletes only model files: in `HORUS_MODELS_DIR` for an image workflow, in the speech models folder for a speech workflow. | Yes: deletes files |
 | `generate_image(workflow, subject, seed?, width?, height?, idempotency_key?)` | Makes one PNG and waits until it is on disk. horus writes it into its output folder: the caller gives no file path ([ADR 0054](adr/0054-the-caller-gives-no-file-path-and-downloads-the-file.md)). Returns the absolute path, the seed, `job_id`, `backend_job_id`, `queue_seconds` and `download_url`. | Writes one PNG |
 | `generate_speech(workflow, text, voice?)` | Makes one audio file and waits until it is on disk. horus writes it into its output folder. Returns the absolute path, the transcript, `job_id` in the stack, and `download_url`. | Writes one audio file |
 | `edit_image(workflow, image, instruction, megapixels?, seed?, idempotency_key?)` | Edits one image by an instruction, and waits until the PNG is on disk. horus writes it into its output folder. Returns the absolute path, the size, the seed and the megapixels ([`edit_image`](#edit_image)). | Writes one PNG |
+| `generate_music(workflow, style, theme?, lyrics?, duration_seconds?, language?, bpm?, key?, seed?, idempotency_key?)` | Makes one song or one piece of music, and waits until the FLAC file is on disk. horus writes it into its output folder. Returns the absolute path, the measured length and the seed ([`generate_music`](#generate_music)). It runs on the direct path only. | Writes one FLAC file |
 
-The install state (`install_state`: `installed`, `partially_installed` or `not_installed`) counts the parts that the workflow needs. An image workflow has its model files in the model folders of ComfyUI. A speech workflow has its parts in the speech folder (ADR 0032): the speech venv, each model file of `models.json` at `<speech folder>/models/<folder>/<file>` with its size, and the programs `ffmpeg` and `ffprobe` on the PATH. `install_state` is `installed` only when `generate_speech` finds each part. `describe_workflow` shows each model file as `present`, `missing` or `wrong_size`.
+The install state (`install_state`: `installed`, `partially_installed` or `not_installed`) counts the parts that the workflow needs. An image workflow, an image-edit workflow and a music workflow have their model files in the model folders of ComfyUI. A speech workflow has its parts in the speech folder (ADR 0032): the speech venv, each model file of `models.json` at `<speech folder>/models/<folder>/<file>` with its size, and the programs `ffmpeg` and `ffprobe` on the PATH. `install_state` is `installed` only when `generate_speech` finds each part. `describe_workflow` shows each model file as `present`, `missing` or `wrong_size`.
 
-Each kind has its tool: `generate_image` for `image`, `generate_speech` for `speech` and `edit_image` for `image-edit`. A tool that gets a workflow of another kind answers `INVALID_ARGUMENT`, and `next_step` names the tool of the kind of that workflow.
+Each kind has its tool: `generate_image` for `image`, `generate_speech` for `speech`, `edit_image` for `image-edit` and `generate_music` for `music`. A tool that gets a workflow of another kind answers `INVALID_ARGUMENT`, and `next_step` names the tool of the kind of that workflow.
 
 The subject is the whole prompt. The server sends it to the model exactly as
 written and adds nothing. The caller owns the look: style, palette, light,
 composition and design system. A workflow never adds a style. The server
-refuses a `manifest.json` that has `theme` or `caption`, and
-`tests/mcp_contract.py` checks that the caption equals the subject.
+refuses a `manifest.json` that has `caption`, or `theme` in a kind other than
+`music`, and `tests/mcp_contract.py` checks that the caption equals the
+subject. In a music manifest, `theme` says how the caller writes the argument
+`theme`. It holds no theme of its own: the server refuses each other field.
 
 The caller gives no file path. horus writes the PNG into `HORUS_OUTPUT_DIR`
 (default `.scratch/outputs/<workflow>/` in this repo, or
@@ -516,9 +519,57 @@ speech folder (`HORUS_SPEECH_DIR`, default `<user folder>/speech`,
 A part that is not there gives `WORKFLOW_NOT_INSTALLED`, and `details.missing`
 names each missing part.
 
+### `generate_music`
+
+`generate_music` makes one song, or one piece of music with no voice, as a
+FLAC file ([ADR 0066](adr/0066-the-kind-music-and-the-tool-generate-music.md)).
+Two workflows have the kind `music`:
+
+- [`music-fast`](../workflows/music-fast/README.md) takes less than a minute.
+- [`music-clear-voice`](../workflows/music-clear-voice/README.md) sings words
+  that are easy to understand, and takes minutes.
+
+| Argument | What it is |
+|---|---|
+| `workflow` | A workflow of the kind `music`. |
+| `style` | How the song sounds: the genre, the instruments, the voice, the production. |
+| `theme` | Optional. The mood and the story of the song. |
+| `lyrics` | Optional. The words, with the section tags of the workflow, for example `[Verse]` and `[Chorus]`. No lyrics: music with no voice. |
+| `duration_seconds` | The length of the song. The limits and the default are in `output` of `describe_workflow`. |
+| `language` | The language of the lyrics, for a workflow whose `languages` is not empty. |
+| `bpm`, `key` | The tempo and the key, for example 96 and `G major`. The limits are in `bpm` and `keys` of `describe_workflow`. |
+| `seed` | An integer for a repeatable result. Default: a random seed. |
+
+**The texts.** horus sends the style, the theme and the lyrics to the model as
+written, with each space and each line end. A model takes the style and the
+theme as one text, so horus joins them, and adds only the fixed labels that
+the model needs, for example `96 BPM`. `graph.style_text` of the manifest
+holds the order and the labels. With no lyrics, the model gets the tag
+`[Instrumental]`.
+
+**The limits.** `describe_workflow` shows each limit before the call. A value
+over a limit gets `INVALID_ARGUMENT`, and horus does nothing for the call
+([a call that horus refuses](#a-call-that-horus-refuses)).
+
+**The result** has `workflow`, `path`, `bytes`, `duration_seconds` (measured in
+the file), `requested_seconds`, `seed`, `language`, `bpm`, `key`, `seconds`,
+`backend_seconds`, `started_backend`, `job_id`, `backend_job_id`,
+`queue_seconds` and `download_url`. A value of `null` in `language`, `bpm` or
+`key` means that the model chose it.
+
+**A song that ends too early.** A model can end a song before the length of the
+request. horus reads the length in the header of the FLAC file. A file shorter
+than 80 % of the request is `GENERATION_FAILED` with `action_by` `retry`, and
+`details` has `duration_seconds` and `requested_seconds`. horus keeps no file.
+A new call has a new random seed; with a fixed `seed`, give another one.
+
+**In the stack**, `generate_music` checks the arguments, then answers
+`BACKEND_UNAVAILABLE` with `retryable` `false`: it runs with horus on the
+direct path (`horus register` with no `-docker` and no `-http`).
+
 ## The tool commands
 
-A script has no MCP client. It runs one of 5 commands of the horus program,
+A script has no MCP client. It runs one of 6 commands of the horus program,
 and each command calls the MCP tool with the same name
 ([ADR 0056](adr/0056-a-script-calls-a-tool-through-a-command-that-is-an-mcp-client.md)).
 
@@ -529,6 +580,7 @@ and each command calls the MCP tool with the same name
 | `horus generate-image` | `generate_image` | `-workflow <name>`, `-subject <text>` or `-subject-file <file>`, `-seed <n>`, `-width <n>`, `-height <n>`, `-idempotency-key <key>` |
 | `horus generate-speech` | `generate_speech` | `-workflow <name>`, `-text <text>` or `-text-file <file>`, `-voice <name>` |
 | `horus edit-image` | `edit_image` | `-workflow <name>`, `-image <file>`, `-instruction <text>` or `-instruction-file <file>`, `-regions-file <file>` (a JSON list of regions), `-megapixels <n>`, `-seed <n>`, `-idempotency-key <key>`. `-image` takes a path of the folder of the script: the command gives the tool the absolute path. An upload id or a job id stays as it is. |
+| `horus generate-music` | `generate_music` | `-workflow <name>`, `-style <text>` or `-style-file <file>`, `-theme <text>` or `-theme-file <file>`, `-lyrics <text>` or `-lyrics-file <file>`, `-duration-seconds <n>`, `-language <code>`, `-bpm <n>`, `-key <key>`, `-seed <n>`, `-idempotency-key <key>` |
 
 **The output.** The standard output is one JSON document on one line:
 [the envelope](#the-envelope) of the tool, with the same fields as the tool
@@ -541,8 +593,8 @@ error. A command asks nothing on the terminal.
 | 1 | `ok` is `false` | the envelope with `error.code`, `error.action_by` and `error.next_step` |
 | 2 | a flag that does not parse, or a flag that is missing | empty; the reason is on the standard error |
 
-**The text.** Give `text`, `subject` and `instruction` in a UTF-8 file (`-text-file`,
-`-subject-file`, `-instruction-file`), because a Windows command line can lose the characters of
+**The text.** Give `text`, `subject`, `instruction`, `style`, `theme` and `lyrics` in a UTF-8 file (`-text-file`,
+`-subject-file`, `-instruction-file`, `-style-file`, `-theme-file`, `-lyrics-file`), because a Windows command line can lose the characters of
 a Vietnamese text. `-` in the place of the file is the standard input. The
 command removes a UTF-8 byte order mark at the start of the file and the line
 ends at the end of the file. It sends each other character as written.
@@ -645,7 +697,7 @@ The single source is the Go package `internal/herr`. It has 25 codes. `horus err
 |---|---|---|---|
 | `INVALID_ARGUMENT` | no | caller | Fix the argument named in `details.field`, then call again. `details` gives the limits. |
 | `WORKFLOW_NOT_FOUND` | no | caller | Call `list_workflows` and use one of the names in `details.known`. |
-| `WORKFLOW_NOT_INSTALLED` | no | caller | Call `install_workflow` for this workflow, then call `generate_image` (or `generate_speech`) again. For speech, `details.missing` names the missing parts: `speech venv`, `ffmpeg`, `ffprobe` or a model file. |
+| `WORKFLOW_NOT_INSTALLED` | no | caller | Call `install_workflow` for this workflow, then call the tool of its kind again. For speech, `details.missing` names the missing parts: `speech venv`, `ffmpeg`, `ffprobe` or a model file. |
 | `LICENSE_CONFIRMATION_REQUIRED` | no | human | Show the license and the download size to the user. When the user agrees, call `install_workflow` again with `accept_license=true`. |
 | `SETUP_CONFIRMATION_REQUIRED` | no | human | Show each step in `details.steps` to the user. When the user agrees, call `install_workflow` again with `accept_setup=true`. |
 | `CONFIRMATION_REQUIRED` | no | human | Show the plan in `details.files` to the user. When the user agrees, call again with `confirm=true`. |
@@ -660,7 +712,7 @@ The single source is the Go package `internal/herr`. It has 25 codes. `horus err
 | `FILE_IN_USE` | yes | human | Windows does not let horus delete a model file that ComfyUI has open. The user stops ComfyUI, then the caller calls again. |
 | `DOWNLOAD_FAILED` | yes | retry | Call `install_workflow` again. It resumes the partial download. |
 | `OUT_OF_MEMORY` | yes | caller | The GPU ran out of memory. Call again. If it fails again, use a smaller width and height. |
-| `GENERATION_FAILED` | yes | retry | Call again with the same arguments. If it fails twice, report `details.backend_message` to the user. Some causes are not retryable; then `retryable` is `false` and `next_step` says why. For speech, the speech worker stopped or answered with an error: report `details.worker_message`. The next call starts a new speech worker. |
+| `GENERATION_FAILED` | yes | retry | Call again with the same arguments. If it fails twice, report `details.backend_message` to the user. Some causes are not retryable; then `retryable` is `false` and `next_step` says why. For speech, the speech worker stopped or answered with an error: report `details.worker_message`. The next call starts a new speech worker. For music, the song ended too early (`details.duration_seconds`), or the file is no FLAC file. |
 | `GENERATION_TIMEOUT` | yes | retry | The job ran longer than `HORUS_GENERATE_TIMEOUT` (default 1800 s). horus removed it from the ComfyUI queue, or stopped the speech worker. Call again later. In the stack, `details.phase` is `running` (the run took too long) or `queued` (the job waited longer than `HORUS_QUEUE_TIMEOUT` and never started). |
 | `CANCELLED` | yes | retry | Someone cancelled the job in ComfyUI. Call again if the image is still needed. |
 | `NOT_READY` | yes | human | horus runs in the stack, and a dependency of horus is down: `details.down` names it, and `details.checks` gives each of the 4 checks. Tell the user, with `next_step`. The user starts it, then the caller calls again in the same session. See [the stack and its readiness](#the-stack-and-its-readiness). |
@@ -674,14 +726,15 @@ The single source is the Go package `internal/herr`. It has 25 codes. `horus err
 image takes 3 to 8 minutes on a 6 GB GPU, and longer when ComfyUI must start
 and load 11 GB of model files first. `generate_speech` is a direct call too: a
 sentence takes 5 to 9 s on the CPU, a text of 4,000 characters about 4.5
-minutes. `install_workflow` can take an hour.
+minutes. `generate_music` takes less than a minute with `music-fast`, and
+minutes with `music-clear-voice`. `install_workflow` can take an hour.
 
 What the harness does with a long call (Claude Code docs, read 2026-11-06,
 https://code.claude.com/docs/en/mcp.md):
 
 - A call in the main conversation that runs longer than 2 minutes moves to a background task. The agent gets a task id at once, continues with other work, and gets the result as a notification. `CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS` changes the 2 minutes.
 - The default tool-call time limit is about 28 hours (`MCP_TOOL_TIMEOUT`).
-- A stdio call that sends no result and no progress for 30 minutes is stopped (`CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT`). horus sends a progress notification every 10 s while it waits for an image or for a speech file, and every 5 s while it downloads. A progress notification needs a `progressToken` from the caller.
+- A stdio call that sends no result and no progress for 30 minutes is stopped (`CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT`). horus sends a progress notification every 10 s while it waits for an image, a song or a speech file, and every 5 s while it downloads. A progress notification needs a `progressToken` from the caller.
 - Measured 2026-11-10: headless Claude Code 2.1.322 (`claude -p --mcp-config <file> --strict-mcp-config`) sends a `progressToken` in `tools/call`. The server log shows `call generate_image progress_token=2`, then one `progress` line every 10 s for 211 s. An older measurement (2026-11-06, Claude Code 2.1.318) showed `progress_token=None`, so update an older Claude Code. An interactive session is not measured.
 - Not verified: that a progress notification resets the 30-minute idle timer of 2.1.322. The docs say only that a call stops after 30 minutes with "no response and no progress notification". No `install_workflow` run of more than 30 minutes is measured. So for a long install, keep `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT=0`, or run `horus workflow install <name>` once by hand.
 - In `claude -p` (headless), a backgrounded call loses its result when the run ends. A headless caller must wait for the call.
@@ -699,7 +752,7 @@ and change every field. The fields:
 | Field | What it is |
 |---|---|
 | `name` | Must equal the folder name. |
-| `kind` | `image`, `speech` or `image-edit`. Without it the kind is `image`. Any other value is refused. |
+| `kind` | `image`, `speech`, `image-edit` or `music`. Without it the kind is `image`. Any other value is refused. |
 | `title`, `summary`, `good_for`, `not_good_for` | What the caller reads to choose a workflow. Write what the model can and cannot draw. Do not describe a look: the caller owns the look. |
 | `output` | `default_width`, `default_height`, `min_side`, `max_side`, `multiple_of`. Set `max_side` to a size that you ran on the target GPU. |
 | `subject` | `min_chars`, `max_chars`, `how_to_write`, `rules`, `examples` (subject, image, seed). The caller writes the subject from these. |
@@ -722,6 +775,24 @@ differences. Copy
 Write in `not_good_for` what the model does badly with a part that the
 caller keeps. `tests/mcp_contract.py` fails when the manifest of
 `image-edit` does not say that the model draws the whole picture again.
+
+A manifest of the kind `music` has `name`, `title`, `summary`, `good_for`,
+`not_good_for`, `timing` and `graph` as an image manifest, and these fields.
+Copy [`workflows/music-fast/manifest.json`](../workflows/music-fast/manifest.json).
+
+| Field | What it is |
+|---|---|
+| `style`, `theme`, `lyrics` | How the caller writes each text: `min_chars`, `max_chars`, `how_to_write`, `rules`, `examples`. No other field: a workflow holds no style, no theme and no lyrics of its own. |
+| `output` | `format` (`flac`), `min_seconds`, `max_seconds`, `default_seconds`. |
+| `languages`, `default_language`, `language_note` | The values of the argument `language`. An empty list: the workflow takes no language. |
+| `bpm` | `min`, `max`, and `default` when the graph needs a value. |
+| `keys`, `default_key` | The values of the argument `key`. |
+| `examples` | Whole calls, each with `audio`: its file in `examples/`. |
+| `limit_sources` | The source of each limit: a document, a measurement, or the word "assumed". The caller does not see it. |
+| `graph.inputs` | For each argument that the graph takes: the node class and the input name that horus sets, or a list of them when one value goes to two nodes. |
+| `graph.style_text` | How the style, the theme and the numbers become one text: a list of parts, each with `arg` and the fixed text `before` and `after` it. Only the labels that `internal/catalog` lists pass. |
+| `graph.no_lyrics` | The tag that the model gets for a call with no lyrics. |
+| `graph.free_memory_first` | Optional. `true`: horus unloads the models of ComfyUI (`POST /free`) before each run. Use it for a model whose second run after a load gives a broken file. |
 
 A manifest of the kind `speech` has no `graph`, no `subject` and no `output`: the server refuses a speech manifest that has one. It has these fields instead:
 
@@ -939,7 +1010,7 @@ What an agent sees:
 
 ### MCP over HTTP (`/mcp`)
 
-`horus api` serves the same 7 tools, the same envelope and the same readiness
+`horus api` serves the same 8 tools, the same envelope and the same readiness
 gate at `/mcp`, over the Streamable HTTP transport of MCP
 ([ADR 0030](adr/0030-horus-api-serves-mcp-over-stdio-and-http.md),
 [ADR 0040](adr/0040-mcp-over-http-checks-the-host-the-origin-the-token-and-the-readiness.md)).
@@ -1505,8 +1576,8 @@ fake worker in the modes `die` and `error`.
 
 It ends with `contract: N of M passed` and exits 0 only when all pass. The total
 M is 44 server checks of the image tools, the kind and the code table, plus 14 speech checks,
-plus 7 checks of the speech setup, the install and the uninstall, plus 7 checks of `edit_image`, plus 2 for each shipped workflow (78 with the 3 shipped workflows). The second check of a workflow depends on its
-kind: an image workflow and an image-edit workflow have no style words in their graph, and a speech workflow
+plus 7 checks of the speech setup, the install and the uninstall, plus 7 checks of `edit_image`, plus 9 checks of `generate_music`, plus 2 for each shipped workflow (91 with the 5 shipped workflows). The second check of a workflow depends on its
+kind: an image workflow and an image-edit workflow have no style words in their graph, a music workflow has empty texts in its graph and only the fixed labels of its model, and a speech workflow
 has no graph, no subject and no output. `--report <file>` also writes each
 check, and the answers of the server to the speech checks, as JSON. The goal
 suite `goals/2026-11-20-text-to-speech` reads that file.
@@ -1584,6 +1655,7 @@ The run on the stack leaves out the checks that need the sandbox of the host:
 
 | Left out | Reason |
 |---|---|
+| The 9 checks of `generate_music` | It runs on the direct path only. |
 | The speech checks and the speech worker checks | The stand-in speech workflow and the fake speech worker are files of the sandbox. The container has no speech setup. |
 | `WORKFLOW_NOT_INSTALLED` for `absent-style` | `absent-style` is a copy in the sandbox. |
 | The setup checks and the speech setup checks, with the 2 uninstall checks of the speech workflow | They run `install_workflow` with a fake package manager on the PATH of a server on the host. The stack has no speech venv: the stack installs only the speech model files. |

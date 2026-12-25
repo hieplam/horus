@@ -135,7 +135,7 @@ func TestClientJobCalls(t *testing.T) {
 		t.Fatalf("IsUp: %v %v", up, err)
 	}
 	info, err := c.ObjectInfo(ctx)
-	if err != nil || len(info) != 12 {
+	if err != nil || len(info) != 21 {
 		t.Fatalf("ObjectInfo: %d %v", len(info), err)
 	}
 	api, err := graph.UIToAPI(readFile(t, "..", "..", "workflows", "it-illustration", "workflow.json"), info)
@@ -150,13 +150,13 @@ func TestClientJobCalls(t *testing.T) {
 		t.Fatalf("first poll must be empty: %v %v", e, err)
 	}
 	e, err := c.History(ctx, id)
-	if err != nil || e == nil || !e.Done || len(e.Images) != 1 || e.Images[0].Filename != "job-1.png" || e.Images[0].Type != "output" {
+	if err != nil || e == nil || !e.Done || len(e.Files) != 1 || e.Files[0].Filename != "job-1.png" || e.Files[0].Type != "output" {
 		t.Fatalf("History: %+v %v", e, err)
 	}
 	if e.BackendSeconds == nil || *e.BackendSeconds != 3.5 {
 		t.Fatalf("backend seconds of a done job: %v", e.BackendSeconds)
 	}
-	png, err := c.View(ctx, e.Images[0])
+	png, err := c.View(ctx, e.Files[0])
 	if err != nil || string(png[:8]) != "\x89PNG\r\n\x1a\n" {
 		t.Fatalf("View: %v", err)
 	}
@@ -235,7 +235,7 @@ func TestHistoryOfAFailedJobIsItsError(t *testing.T) {
 	f.SetMode(comfytest.NoImage)
 	id, _ = c.Submit(ctx, &graph.API{})
 	_, _ = c.History(ctx, id)
-	if e, err := c.History(ctx, id); err != nil || e == nil || !e.Done || len(e.Images) != 0 {
+	if e, err := c.History(ctx, id); err != nil || e == nil || !e.Done || len(e.Files) != 0 {
 		t.Fatalf("a done job without an image: %+v %v", e, err)
 	}
 }

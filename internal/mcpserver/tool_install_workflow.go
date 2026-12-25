@@ -45,7 +45,7 @@ func installWorkflow(setup Setup, m *Models) tool {
 	return tool{
 		name:  "install_workflow",
 		title: "Install a workflow",
-		description: "Download and verify (SHA-256) the model files of one workflow, so that generate_image or generate_speech can use it. " +
+		description: "Download and verify (SHA-256) the model files of one workflow, so that the tool of its kind can use it. " +
 			"Files that are already present are kept. Downloads are large (several GB) and can take 10 to 60 minutes. " +
 			"The models have their own license: the first call without accept_license=true returns the error " +
 			"LICENSE_CONFIRMATION_REQUIRED with the license and the size. Ask the user, then call again with " +

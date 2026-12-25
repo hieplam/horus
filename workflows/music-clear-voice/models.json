@@ -1,0 +1,28 @@
+{
+  "repo": "Comfy-Org/MiniMax-Music-3",
+  "revision": "9e364ccd290a401561091fb441ed19cd7de92550",
+  "license": "Apache-2.0",
+  "files": [
+    {
+      "role": "diffusion",
+      "repo_path": "diffusion_models/minimax_music3_dit_int8_convrot.safetensors",
+      "folder": "diffusion_models",
+      "bytes": 2502161682,
+      "sha256": "d6b959633e69899f99f3a92d6741c0fe79f26958a30811e50e372ef978b24d5f"
+    },
+    {
+      "role": "text_encoder",
+      "repo_path": "text_encoders/minimax_music3_text_encoder_pruned_int8_convrot.safetensors",
+      "folder": "text_encoders",
+      "bytes": 9196611886,
+      "sha256": "010b7416d2336a08c711bc22ee65849c9623069ddb7d89bec011a75699e52014"
+    },
+    {
+      "role": "vae",
+      "repo_path": "vae/minimax_music3_dav.safetensors",
+      "folder": "vae",
+      "bytes": 216696128,
+      "sha256": "2a32155b769be01445fcc2a8663b910fc9e1751e18dc1c3ec528064512d9ef0c"
+    }
+  ]
+}

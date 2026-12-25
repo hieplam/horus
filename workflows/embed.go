@@ -17,5 +17,5 @@ import "embed"
 
 // FS holds the built-in workflows. Its top folders are the workflow names.
 //
-//go:embed image-edit it-illustration vi-speech
+//go:embed image-edit it-illustration music-clear-voice music-fast vi-speech
 var FS embed.FS

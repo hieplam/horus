@@ -159,9 +159,9 @@ or the node is missing, the run fails. Quality can also drop a little.
 **What they are.** MCP is the Model Context Protocol. It lets an AI agent call
 tools. horus has two MCP servers:
 
-- The **horus MCP server** (`horus mcp`) is the tool for images and speech.
+- The **horus MCP server** (`horus mcp`) is the tool for images, speech and music.
   Every agent makes them with it: `list_workflows`, `describe_workflow`,
-  `generate_image`, `generate_speech`. The
+  `generate_image`, `generate_speech`, `generate_music`. The
   agent never sees ComfyUI. `horus register` adds it to Claude Code or Codex.
   See [`mcp.md`](mcp.md).
 - The **comfy MCP server** gives a developer low-level tools to control ComfyUI,
@@ -209,6 +209,23 @@ starts it at the first `generate_speech` call. See
 
 **If wrong.** A text with a `[tag]` that the model does not perform is read
 aloud, tag included. The model performs `[cười]`, `[thở dài]` and `[hắng giọng]`.
+
+## Style, theme, lyrics and FLAC
+
+**What they are.** The three texts of `generate_music`, and the file that it
+makes.
+
+- **Style:** how the song sounds: the genre, the instruments, the voice.
+- **Theme:** the mood and the story of the song.
+- **Lyrics:** the words that are sung. A **section tag** alone on a line, for
+  example `[Verse]` or `[Chorus]`, names each part.
+- **BPM:** beats per minute, the tempo. 60 is slow, 180 is very fast.
+- **FLAC:** an audio file that loses no sound. Its header holds the length, and
+  horus reads the length there.
+
+**What goes wrong.** Lyrics in the style are not sung. A style in the lyrics can
+be sung. With few lyrics for a long song, the workflow `music-clear-voice` ends
+the song early, and horus gives an error and no file.
 
 ## Slot
 

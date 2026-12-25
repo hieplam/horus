@@ -99,3 +99,4 @@ record. You do not need to remember it:
 | [0065](0065-it-illustration-draws-with-euler-and-6-steps.md) | `it-illustration` draws with the sampler `euler` and 6 steps | Accepted |
 | [0066](0066-the-kind-music-and-the-tool-generate-music.md) | The kind `music` has the tool `generate_music` | Accepted |
 | [0067](0067-a-call-over-a-limit-stops-before-any-work.md) | A call over a limit stops before any work, and the error is in the envelope | Accepted |
+| [0068](0068-the-download-route-also-gives-the-flac-file-of-a-music-job.md) | The download route also gives the FLAC file of a music job | Accepted |

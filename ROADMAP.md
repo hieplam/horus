@@ -121,7 +121,11 @@ another text than the input kept the text of the input in 2 runs.
 tool `generate_music` makes a song from a style, a theme and lyrics, with the
 workflows [`music-fast`](workflows/music-fast/README.md) and
 [`music-clear-voice`](workflows/music-clear-voice/README.md). It runs on the
-direct path. Next: the job queue and the download route of the stack.
+direct path, and in the stack through the job queue. A client on another device
+gets the FLAC file from `download_url`.
+
+Not built: a reference song as an input
+([issue #377](https://github.com/hieplam/horus/issues/377)).
 
 ## Later
 

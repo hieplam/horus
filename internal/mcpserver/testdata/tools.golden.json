@@ -1749,7 +1749,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Make one song or one piece of music with the given workflow of the kind music, from a style, a theme and lyrics. horus saves the result as a FLAC file, and gives no path to choose. The call waits until the file is done (typical_seconds of the workflow; the first call after a cold start takes longer) and reports progress. horus sends the style, the theme and the lyrics to the model exactly as written and adds no style: read the rules and the examples of describe_workflow first. With no lyrics, the music has no voice. A call over a limit is refused before any work, and horus never cuts a value to make it fit. A song that ends before 80 % of duration_seconds is the error GENERATION_FAILED: call again. The result has the absolute path of the file on the machine of horus. You cannot listen to the file, so horus gives no verdict on the music: the user listens and judges.",
+   "description": "Make one song or one piece of music with the given workflow of the kind music, from a style, a theme and lyrics. horus saves the result as a FLAC file, and gives no path to choose. The call waits until the file is done (typical_seconds of the workflow; the first call after a cold start takes longer) and reports progress. horus sends the style, the theme and the lyrics to the model exactly as written and adds no style: read the rules and the examples of describe_workflow first. With no lyrics, the music has no voice. A call over a limit is refused before any work, and horus never cuts a value to make it fit. A song that ends before 80 % of duration_seconds is the error GENERATION_FAILED: call again. The result has the absolute path of the file on the machine of horus, and download_url: when path is not on your machine, download the file from download_url with the header Authorization: Bearer <your HORUS_API_TOKEN>. You cannot listen to the file, so horus gives no verdict on the music: the user listens and judges.",
    "inputSchema": {
     "properties": {
      "bpm": {
@@ -1788,7 +1788,7 @@
        }
       ],
       "default": null,
-      "description": "Optional key of this request, for a later call again with the same request. horus makes a new song for each call. At most 200 characters.",
+      "description": "Optional key of this request, for a later call again with the same request. horus keeps it with the job in the stack, and makes a new song for each call. At most 200 characters.",
       "title": "Idempotency Key"
      },
      "key": {
@@ -1970,7 +1970,7 @@
           "type": "null"
          }
         ],
-        "description": "Null: path is on your machine.",
+        "description": "The URL of the FLAC file in the stack. Send GET with the header Authorization: Bearer <your HORUS_API_TOKEN>, and write the answer to a file. Null: the direct path (no stack), so path is on your machine.",
         "title": "Download Url"
        },
        "duration_seconds": {
@@ -1979,7 +1979,7 @@
         "type": "number"
        },
        "job_id": {
-        "description": "The id of the job in the backend.",
+        "description": "The id of the job: the horus job id in the stack, else the id of the job in the backend.",
         "title": "Job Id",
         "type": "string"
        },
@@ -2008,7 +2008,7 @@
         "title": "Language"
        },
        "path": {
-        "description": "Absolute path of the FLAC file on the machine of horus.",
+        "description": "Absolute path of the FLAC file on the machine of horus. When it is not on your machine, download the file from download_url.",
         "title": "Path",
         "type": "string"
        },
@@ -2021,7 +2021,7 @@
           "type": "null"
          }
         ],
-        "description": "Null: no horus queue.",
+        "description": "Time the job waited in the horus queue before its run. Null: no horus queue.",
         "title": "Queue Seconds"
        },
        "requested_seconds": {

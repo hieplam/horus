@@ -200,12 +200,12 @@ func requeue(ctx context.Context, d jobdata.Delivery, err error) (Outcome, error
 	return Requeued, errors.Join(err, d.Nack(ctx, true))
 }
 
-// jobError is the error of a job: the code, the message and the details of a
-// *herr.Error, else INTERNAL with the text of the error.
+// jobError is the error of a job: the code, the message, the details and the
+// next step of a *herr.Error, else INTERNAL with the text of the error.
 func jobError(err error) *jobdata.JobError {
 	var he *herr.Error
 	if errors.As(err, &he) {
-		return &jobdata.JobError{Code: he.Code, Message: he.Message, Details: he.Details}
+		return &jobdata.JobError{Code: he.Code, Message: he.Message, Details: he.Details, NextStep: he.NextStep, Retryable: he.Retryable}
 	}
 	return &jobdata.JobError{Code: "INTERNAL", Message: err.Error()}
 }

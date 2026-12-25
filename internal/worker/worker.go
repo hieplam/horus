@@ -1,8 +1,9 @@
 // Package worker is the handler of horus worker: the loop of the one worker
 // of the job queue. It joins the services internal/jobs, internal/generate
 // and internal/speak. It takes the deliveries of the work queue jobs.comfyui
-// into its image slots, and runs the plan of each image job (generate.Check
-// made it in the API process) with generate.Run. It takes the deliveries of
+// into its image slots, and runs the plan of each job (generate.Check,
+// CheckEdit or CheckMusic made it in the API process) with generate.Run,
+// RunEdit or RunMusic. It takes the deliveries of
 // the work queue jobs.speech into its speech slots, and runs the plan of each
 // speech job (speak.Check made it) with speak.Run (ADR 0048).
 //
@@ -584,21 +585,38 @@ func notInstalledInStack(err error) error {
 	return herr.New("BACKEND_NOT_INSTALLED", he.Message, he.Details)
 }
 
-// run runs one job: the plan of its payload, on ComfyUI.
-func (l *loop) run(ctx context.Context, j jobdata.Job, progress func(jobdata.Progress)) (json.RawMessage, error) {
-	var p generate.Plan
-	var edit generate.EditPlan
+// runOf gives the run of the plan of the job j on ComfyUI, for the tool of the
+// job.
+func (l *loop) runOf(j jobdata.Job) (func(context.Context, generate.Options) (any, error), error) {
+	bad := herr.New("INTERNAL", "the payload of the job is not a plan of "+j.Tool, map[string]any{"job_id": j.ID})
 	switch j.Tool {
 	case ToolImage:
+		var p generate.Plan
 		if err := json.Unmarshal(j.Payload, &p); err != nil || p.Workflow == "" {
-			return nil, herr.New("INTERNAL", "the payload of the job is not a plan of generate_image", map[string]any{"job_id": j.ID})
+			return nil, bad
 		}
+		return func(ctx context.Context, o generate.Options) (any, error) { return l.gen.Run(ctx, p, o) }, nil
 	case jobdata.ToolEdit:
-		if err := json.Unmarshal(j.Payload, &edit); err != nil || edit.Workflow == "" || edit.Image == "" {
-			return nil, herr.New("INTERNAL", "the payload of the job is not a plan of edit_image", map[string]any{"job_id": j.ID})
+		var p generate.EditPlan
+		if err := json.Unmarshal(j.Payload, &p); err != nil || p.Workflow == "" || p.Image == "" {
+			return nil, bad
 		}
-	default:
-		return nil, herr.New("INTERNAL", "the worker has no run for the tool "+j.Tool, map[string]any{"job_id": j.ID, "tool": j.Tool})
+		return func(ctx context.Context, o generate.Options) (any, error) { return l.gen.RunEdit(ctx, p, o) }, nil
+	case jobdata.ToolMusic:
+		var p generate.MusicPlan
+		if err := json.Unmarshal(j.Payload, &p); err != nil || p.Workflow == "" || p.Path == "" {
+			return nil, bad
+		}
+		return func(ctx context.Context, o generate.Options) (any, error) { return l.gen.RunMusic(ctx, p, o) }, nil
+	}
+	return nil, herr.New("INTERNAL", "the worker has no run for the tool "+j.Tool, map[string]any{"job_id": j.ID, "tool": j.Tool})
+}
+
+// run runs one job: the plan of its payload, on ComfyUI.
+func (l *loop) run(ctx context.Context, j jobdata.Job, progress func(jobdata.Progress)) (json.RawMessage, error) {
+	runPlan, err := l.runOf(j)
+	if err != nil {
+		return nil, err
 	}
 	// The step of the sampler node that ComfyUI reports: steps 0 means not
 	// known. Step and Report come from one goroutine.
@@ -621,13 +639,7 @@ func (l *loop) run(ctx context.Context, j jobdata.Job, progress func(jobdata.Pro
 			}
 		},
 	}
-	var res any
-	var err error
-	if j.Tool == jobdata.ToolEdit {
-		res, err = l.gen.RunEdit(ctx, edit, o)
-	} else {
-		res, err = l.gen.Run(ctx, p, o)
-	}
+	res, err := runPlan(ctx, o)
 	if err != nil {
 		return nil, err
 	}

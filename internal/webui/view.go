@@ -118,7 +118,8 @@ type RunningRow struct {
 	ID       string `json:"id"`
 	Workflow string `json:"workflow"`
 	Caller   string `json:"caller"`
-	// Subject is the subject of an image job, or the text of a speech job.
+	// Subject is the subject of an image job, the text of a speech job, or
+	// the style of a music job.
 	Subject string `json:"subject"`
 	// Step and Steps: the step of the sampler node that ComfyUI reports,
 	// and the total. Both are 0 while ComfyUI reports no step, and for a
@@ -160,7 +161,7 @@ type RecentRow struct {
 	State    jobdata.State `json:"state"`
 	Workflow string        `json:"workflow"`
 	// Path is the path of the file of a succeeded job (the PNG of an image
-	// job, the audio file of a speech job), on the machine of the owner: the
+	// job, the audio file of a speech or a music job), on the machine of the owner: the
 	// host path of a container path in a shared folder.
 	Path         string    `json:"path,omitempty"`
 	FinishedAt   time.Time `json:"finished_at"`
@@ -424,9 +425,9 @@ func plan(j jobdata.Job) generate.Plan {
 // isSpeech tells that the job is a job of generate_speech.
 func isSpeech(j jobdata.Job) bool { return j.Tool == jobdata.ToolSpeech }
 
-// subjectOf gives the subject of an image job, the text of a speech job, or
-// the instruction of an edit job: the page shows it in the place of the
-// subject.
+// subjectOf gives the subject of an image job, the text of a speech job, the
+// instruction of an edit job, or the style of a music job: the page shows it
+// in the place of the subject.
 func subjectOf(j jobdata.Job) string {
 	switch j.Tool {
 	case jobdata.ToolSpeech:
@@ -437,6 +438,10 @@ func subjectOf(j jobdata.Job) string {
 		var p generate.EditPlan
 		_ = json.Unmarshal(j.Payload, &p)
 		return p.Instruction
+	case jobdata.ToolMusic:
+		var p generate.MusicPlan
+		_ = json.Unmarshal(j.Payload, &p)
+		return p.Style
 	}
 	return plan(j).Subject
 }
@@ -522,7 +527,7 @@ func recentRow(j jobdata.Job, now time.Time, label string, paths jobs.Paths, red
 		_ = json.Unmarshal(j.Result, &res)
 		r.Pill, r.PillClass = "PNG", "ok"
 		r.PillTitle = "The job made a PNG file. The path is its path on this machine."
-		if isSpeech(j) {
+		if isSpeech(j) || j.Tool == jobdata.ToolMusic {
 			r.Pill = audioFormat(res.Format, res.Path)
 			r.PillTitle = "The job made an audio file in the format " + r.Pill + ". The path is its path on this machine."
 		}
@@ -563,7 +568,8 @@ func recentRow(j jobdata.Job, now time.Time, label string, paths jobs.Paths, red
 	return r
 }
 
-// audioFormat is the label of the audio file of a speech job: WAV or MP3.
+// audioFormat is the label of the audio file of a speech job or a music job:
+// WAV, MP3 or FLAC.
 // It is the format of the result, else the end of the file name.
 func audioFormat(format, path string) string {
 	if format == "" {

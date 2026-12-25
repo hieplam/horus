@@ -4,6 +4,17 @@ Date: 2026-12-25 (the ratification). The task:
 [issue #378](https://github.com/hieplam/horus/issues/378). The owner ratified
 the 7 goal rows in the session of the issue, on 2026-12-25.
 
+> **Record of a finished phase.** The 7 goal rows passed on 2026-12-25, on
+> Linux with an AMD GPU (32 GB of VRAM) and ComfyUI 0.50.0, on the branch of
+> the pull request of part 3: `Goal rows pass: 7 of 7`, in 378 s. The real
+> song of 60 seconds took 35 s with `music-fast` (60.00 s, -15.6 dB) and 88 s
+> with `music-clear-voice` (59.99 s, -17.0 dB). The rows of the stack ran on
+> a test stack in Docker with a fake ComfyUI: no real song ran in the stack.
+> There, the count of requests of a refused call leaves out
+> `GET /system_stats`, which is the readiness check of each call. MiniMax
+> Music 3 can still give a broken file of the full length:
+> [issue #381](https://github.com/hieplam/horus/issues/381).
+
 ## What this work delivers
 
 Before this work, horus makes an image, edits an image and makes speech. No

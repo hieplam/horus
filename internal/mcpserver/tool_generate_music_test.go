@@ -2,7 +2,6 @@ package mcpserver
 
 import (
 	"encoding/json"
-	"strings"
 	"testing"
 
 	"github.com/hieplam/horus/internal/generate"
@@ -33,27 +32,6 @@ func TestGenerateMusicGivesTheArgumentsToTheService(t *testing.T) {
 	}
 	if b.Theme != "" || b.Lyrics != "" || b.DurationSeconds != nil || b.Language != nil || b.BPM != nil || b.Key != nil || b.Seed != nil {
 		t.Errorf("the request of a call with a style alone %+v", b)
-	}
-}
-
-// TestGenerateMusicInTheStackIsRefused: with a queue, the tool checks the
-// arguments, then says that it runs on the direct path only. It makes no job.
-func TestGenerateMusicInTheStackIsRefused(t *testing.T) {
-	useRepoWorkflows(t)
-	images := &fakeImages{}
-	cs := connect(t, NewWith(images, nil, nil, Options{Queue: &Queue{}}), nil)
-	for _, c := range []struct {
-		seconds    int
-		code, next string
-	}{{301, "INVALID_ARGUMENT", "Give duration_seconds from 10 to 300."}, {60, "BACKEND_UNAVAILABLE", "Tell the user that generate_music works with horus on the direct path"}} {
-		e, _ := envelopeOf(t, callTool(t, cs, "generate_music", map[string]any{"workflow": "music-fast", "style": "s", "duration_seconds": c.seconds}))["error"].(map[string]any)
-		next, _ := e["next_step"].(string)
-		if e["code"] != c.code || e["retryable"] != false || !strings.HasPrefix(next, c.next) {
-			t.Errorf("%d seconds: %v, want %s and the next step %q", c.seconds, e, c.code, c.next)
-		}
-	}
-	if len(images.songs) != 0 {
-		t.Errorf("the service got %d requests, want 0", len(images.songs))
 	}
 }
 

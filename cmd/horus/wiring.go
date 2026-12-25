@@ -415,7 +415,7 @@ func queueConfig() (jobs.Config, error) {
 }
 
 // stackMCP gives the parts of horus mcp in the stack: the readiness gate and
-// the job queue of generate_image and generate_speech with the shared folders of
+// the job queue of the tools that make a file, with the shared folders of
 // HORUS_SHARED_DIRS. done closes the database pool.
 func stackMCP(ctx context.Context) (mcpserver.Options, func(), error) {
 	opts, _, done, err := stackParts(ctx, localAPI())

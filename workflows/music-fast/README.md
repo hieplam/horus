@@ -20,7 +20,7 @@ Files in this folder:
 
 1. `list_workflows`. Check that `music-fast` shows `install_state: installed`. If it does not, call `install_workflow`.
 2. `describe_workflow(workflow="music-fast")`. Read the rules and the examples of `style`, `theme` and `lyrics`.
-3. `generate_music(workflow="music-fast", style="...", theme="...", lyrics="...", duration_seconds=60, language="en")`. The call waits until the FLAC file is on disk and returns its path.
+3. `generate_music(workflow="music-fast", style="...", theme="...", lyrics="...", duration_seconds=60, language="en")`. The call waits until the FLAC file is on disk and returns its path. In the Docker stack, it also returns `download_url`, for an agent on another device.
 4. Listen to the file. An agent cannot listen, so it gives the path to the user.
 
 From a script:

@@ -228,7 +228,8 @@ func addMusic(t *testing.T, g *golden) {
 		"   A music workflow: read the rules and the examples of style, theme and lyrics, and each limit. horus sends your texts as written and adds no style.\n")
 	swap(&g.Instructions, "Every result has ok, result and error.", "6. For music, call generate_music with the style (the sound), the theme (the mood and the story) and the lyrics. It waits until the\n"+
 		"   FLAC file is on disk (typical_seconds of the workflow) and returns its absolute path. A song that ends too early is an error: call\n"+
-		"   again. You cannot listen to the file, so give the user the path, and let the user judge the song.\nEvery result has ok, result and error.")
+		"   again. You cannot listen to the file, so give the user the path, and let the user judge the song. When that path is not on your machine,\n"+
+		"   download the FLAC file from download_url with the header Authorization: Bearer <your HORUS_API_TOKEN>.\nEvery result has ok, result and error.")
 	seen := 0
 	for _, py := range g.Tools {
 		desc := py["description"].(string)

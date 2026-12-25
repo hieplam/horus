@@ -166,7 +166,7 @@ Manage them with `horus workflow list`, `install <name>`, `check <name>` and
 
 ## Run horus as a Docker stack
 
-The stack adds a job queue, the Horus UI and MCP over HTTP. It makes images and speech, not music.
+The stack adds a job queue, the Horus UI and MCP over HTTP. Each tool works in it.
 It needs a clone of this repo and Docker (Docker Desktop on Windows or macOS).
 ComfyUI stays on the host: start it with `horus start-comfyui`. The stack never starts it.
 

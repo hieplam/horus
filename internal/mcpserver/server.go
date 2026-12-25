@@ -1,6 +1,7 @@
 // Package mcpserver is the horus MCP server (stdio), the readiness of horus
-// in the stack (ready.go), and generate_image and generate_speech through the
-// job queue of the stack (queue.go, queue_speech.go).
+// in the stack (ready.go), and the 4 tools that make a file through the job
+// queue of the stack (queue.go, queue_edit.go, queue_speech.go and
+// queue_music.go).
 //
 // Tools (one file each, tool_<name>.go):
 //
@@ -11,7 +12,7 @@
 //	generate_image      make one image with an image workflow; waits until the PNG is on disk
 //	generate_speech     make one audio file with a speech workflow; waits until the file is on disk
 //	edit_image          edit one image with an image-edit workflow; waits until the PNG is on disk
-//	generate_music      make one song with a music workflow; waits until the file is on disk (direct path only)
+//	generate_music      make one song with a music workflow; waits until the file is on disk
 //
 // Every tool returns the same envelope, in structuredContent and as JSON text:
 //
@@ -58,7 +59,8 @@ const serverInstructions = `horus makes images, speech and music, and edits imag
    draws the whole picture again, so look at each part that you asked to keep, and read each text that must stay.
 6. For music, call generate_music with the style (the sound), the theme (the mood and the story) and the lyrics. It waits until the
    FLAC file is on disk (typical_seconds of the workflow) and returns its absolute path. A song that ends too early is an error: call
-   again. You cannot listen to the file, so give the user the path, and let the user judge the song.
+   again. You cannot listen to the file, so give the user the path, and let the user judge the song. When that path is not on your machine,
+   download the FLAC file from download_url with the header Authorization: Bearer <your HORUS_API_TOKEN>.
 Every result has ok, result and error. On ok=false, read error.code, error.action_by and error.next_step:
 action_by "retry" = call again, "caller" = change your arguments, "human" = ask the user to do error.next_step.
 Never install or uninstall a workflow without the user's consent: those tools ask for it.`
@@ -116,10 +118,10 @@ type Options struct {
 	// Ready is the readiness gate of the stack: each call first runs it, and
 	// a call while a dependency is down gets NOT_READY. nil: no gate.
 	Ready ReadyFunc
-	// Queue is the job queue of the stack. With it, generate_image goes
-	// through the queue and never calls ComfyUI, generate_speech goes through
-	// the queue and never starts a speech worker, and list_workflows shows
-	// the queue. nil: the direct path.
+	// Queue is the job queue of the stack. With it, each tool that makes a
+	// file goes through the queue: this process never calls ComfyUI and never
+	// starts a speech worker. list_workflows shows the queue. nil: the direct
+	// path.
 	Queue *Queue
 	// Models is the models folder of the stack (ADR 0041). With it,
 	// install_workflow and uninstall_workflow refuse a speech workflow, and

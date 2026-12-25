@@ -297,7 +297,7 @@ func (s *Service) runMusic(ctx context.Context, w *catalog.Workflow, p MusicPlan
 		path:      p.Path,
 	}, o, t0)
 	if err != nil {
-		return nil, musicError(err)
+		return nil, MusicError(err)
 	}
 	return &MusicResult{
 		Workflow: res.Workflow, Path: res.Path, Bytes: res.Bytes,
@@ -308,9 +308,9 @@ func (s *Service) runMusic(ctx context.Context, w *catalog.Workflow, p MusicPlan
 	}, nil
 }
 
-// musicError gives an error of a run the next step of a song, where the next
-// step of its code speaks of an image.
-func musicError(err error) error {
+// MusicError gives an error of a run, or of the job of a run, the next step of
+// a song, where the next step of its code speaks of an image.
+func MusicError(err error) error {
 	var e *herr.Error
 	if !errors.As(err, &e) || e.NextStep != "" {
 		return err
